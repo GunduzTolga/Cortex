@@ -17,6 +17,7 @@ import unicodedata
 
 MAX_PAYLOAD_BYTES = 1024 * 1024  # 1 MB
 INBOX_CANDIDATES = ("000-Inbox", "📥 000-Inbox", "Inbox", "inbox", "Gelen Kutusu")
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 
 
 def _find_inbox_dir(vault: Path) -> Path:
@@ -124,6 +125,9 @@ def save_capture(vault: Path, data: dict | str, now: datetime | None = None) -> 
 class IngestHandler(BaseHTTPRequestHandler):
     vault: Path
     token: str | None = None
+    # The loopback address this listener is bound to, or None where it is not loopback and a
+    # token is required instead (then any Host is a client's own business).
+    bound_host: str | None = None
 
     def setup(self):
         super().setup()
@@ -142,6 +146,24 @@ class IngestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _host_forbidden(self):
+        # A loopback listener answers to loopback names only. A page whose own domain was
+        # resolved to 127.0.0.1 (DNS rebinding) sends that domain in Host and is refused here,
+        # whatever it puts in Origin or Sec-Fetch-Site. A client that sends no Host at all
+        # (HTTP/1.0, native captures) is let through as before.
+        if self.bound_host is None:
+            return False
+        host = self.headers.get("Host")
+        if host is None:
+            return False
+        name = host.strip()
+        if name.startswith("["):
+            name = name[1:].split("]", 1)[0]
+        elif name.count(":") == 1:
+            name = name.rsplit(":", 1)[0]
+        name = name.strip().lower().rstrip(".")
+        return name not in {self.bound_host.lower(), *LOOPBACK_HOSTS}
+
     def _browser_write_forbidden(self):
         # Native local captures carry no Origin. Browser sites cannot write to a
         # tokenless loopback listener, including sandboxed origins ("null").
@@ -149,6 +171,9 @@ class IngestHandler(BaseHTTPRequestHandler):
                                    self.headers.get("Sec-Fetch-Site", "").lower() == "cross-site")
 
     def do_OPTIONS(self):
+        if self._host_forbidden():
+            self._send_json(403, {"error": "host_forbidden"})
+            return
         if self._browser_write_forbidden():
             self._send_json(403, {"error": "cross_origin_forbidden"})
             return
@@ -160,6 +185,9 @@ class IngestHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        if self._host_forbidden():
+            self._send_json(403, {"error": "host_forbidden"})
+            return
         path = self.path.split("?")[0].rstrip("/")
         if path in ("", "/health", "/durum"):
             self._send_json(200, {
@@ -173,6 +201,9 @@ class IngestHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "not_found", "message": "Only health and ingest endpoints are exposed."})
 
     def do_POST(self):
+        if self._host_forbidden():
+            self._send_json(403, {"error": "host_forbidden"})
+            return
         if self._browser_write_forbidden():
             self._send_json(403, {"error": "cross_origin_forbidden"})
             return
@@ -257,7 +288,8 @@ def create_server(vault: Path, host: str = "127.0.0.1", port: int = 8484, token:
 
     BoundHandler.vault = Path(vault).resolve()
     BoundHandler.token = token
-    if host not in ("127.0.0.1", "localhost", "::1") and not token:
+    BoundHandler.bound_host = host if host in LOOPBACK_HOSTS else None
+    if host not in LOOPBACK_HOSTS and not token:
         raise ValueError("Non-loopback ingest requires a Bearer token")
     return ThreadingHTTPServer((host, port), BoundHandler)
 

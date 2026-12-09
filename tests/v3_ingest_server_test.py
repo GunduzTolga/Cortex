@@ -230,6 +230,29 @@ class IngestServerTest(unittest.TestCase):
             self.assertEqual(response.status, 201)
             self.assertIsNone(response.headers.get('Access-Control-Allow-Origin'))
 
+    def test_loopback_refuses_a_foreign_host_header(self):
+        # A page whose own domain was resolved to 127.0.0.1 sends that domain in Host: refused,
+        # with or without a token, and nothing is written.
+        for token in (None, "test-secret-token"):
+            server = ingest_server.create_server(self.vault, port=0, token=token)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join(2)))
+            base = f'http://127.0.0.1:{server.server_address[1]}'
+            for path, data in (('/health', None), ('/ingest', b'rebound capture'), ('/ingest', None)):
+                request = urllib.request.Request(base + path, data=data, method='POST' if data else 'GET',
+                                                 headers={'Host': 'attacker.example'})
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    urllib.request.urlopen(request)
+                self.assertEqual(caught.exception.code, 403)
+                caught.exception.close()
+            self.assertFalse((self.vault / '000-Inbox').exists())
+            with urllib.request.urlopen(urllib.request.Request(base + '/health')) as response:
+                self.assertEqual(response.status, 200)
+            server.shutdown()
+            server.server_close()
+            thread.join(2)
+
     def test_cli_ingest_server_help(self):
         import subprocess
         proc = subprocess.run([sys.executable, str(ROOT / 'scripts/beyin_v3.py'), '--vault', str(self.vault),
