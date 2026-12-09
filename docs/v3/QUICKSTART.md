@@ -10,6 +10,10 @@ commands below from this repository root. On Windows, `py -3` can replace
 `python3`. All command arguments are portable; the longer smoke example uses
 Python rather than shell-specific temporary directory commands.
 
+The commands below run the source CLI (`scripts/beyin_v3.py`). `mcp`, `telegram`, `yakala`, `ses`,
+`esitle`, `eslestir`, `pyn`, `tema`, `update`, `rollback` and `recover` are not in it: they exist
+only in an installed vault's `beyin.py`.
+
 ## Initialize an existing vault
 
 ```text
