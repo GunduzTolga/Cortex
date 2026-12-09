@@ -30,7 +30,10 @@ npm run e2e                             # gizli pencerede uçtan uca
 - Satır sonu LF'dir (`.gitattributes`, `.editorconfig`); girinti Python'da 4, TypeScript ve
   YAML/JSON'da 2 boşluktur.
 - Sürüm değişikliği `VERSION`, `desktop/package.json` ve `docs/v3/releases/<sürüm>.md` birlikte
-  güncellenir; CI üçünün uyumunu denetler.
+  güncellenir; CI üçünün uyumunu denetler. Motor dosyaları değiştiyse sürüm, yayımlanmış son
+  sürümden yukarıda olmalıdır; `release.yml` bunu da denetler.
+- İş akışlarındaki her `uses:` bir işleme (SHA) sabitlenir, yanına `# vN` yorumu yazılır;
+  `actions-pinned.yml` etikete bağlı eylem bırakmaz. Dependabot bu sabitlemeleri günceller.
 
 ## Marka
 

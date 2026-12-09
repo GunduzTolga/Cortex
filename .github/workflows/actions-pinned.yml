@@ -1,0 +1,56 @@
+name: Actions pinned
+
+# Etiketle cagrilan bir eylem, etiket tasindiginda sahibinin haberi olmadan degisir. Her
+# `uses:` bir isleme sabitlenir (`.github/workflows/actions-pinned.yml`); bu is akisi da ayni
+# kurali her degisiklikte denetler, ki bir dalda unutulmus bir etiket main'e girmesin.
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pinned:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Every action is pinned to a commit
+        run: |
+          python3 - <<'PY'
+          import re, sys
+          from pathlib import Path
+
+          pinned = re.compile(r'@[0-9a-f]{40}$')
+          loose = []
+          for path in sorted(Path('.github/workflows').glob('*.y*ml')):
+              for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+                  if line.lstrip().startswith('#'):
+                      continue
+                  found = re.match(r'\s*(?:-\s*)?uses:\s*(\S+)', line)
+                  if not found:
+                      continue
+                  action = found.group(1).strip('\'"')
+                  # Bu deponun kendi eylemi ve Docker imaji adresi bir etikete baglanmaz.
+                  if action.startswith('./') or action.startswith('docker://'):
+                      continue
+                  if not pinned.search(action):
+                      loose.append(f'{path}:{number}: {action}')
+
+          if loose:
+              print('Etikete bagli eylemler var; islemi (SHA) yazin ve yanina `# vN` yorumu ekleyin:')
+              print('\n'.join(loose))
+              sys.exit(1)
+          print('every action is pinned to a commit')
+          PY
