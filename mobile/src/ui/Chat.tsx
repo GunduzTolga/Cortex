@@ -13,6 +13,20 @@ import { Banner, Button, Sheet, Spinner } from './kit';
  */
 
 const KEPT = 'cortex.chat';
+const SESSION = 'cortex.chat.session';
+
+/** The conversation's id, kept with it; a new one for every new conversation. */
+function sessionId(fresh = false): string {
+  try {
+    const kept = fresh ? null : localStorage.getItem(SESSION);
+    if (kept) return kept;
+    const made = crypto.randomUUID();
+    localStorage.setItem(SESSION, made);
+    return made;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
 
 interface Shown {
   role: 'user' | 'assistant' | 'step';
@@ -56,6 +70,7 @@ function shownOf(messages: Message[]): Shown[] {
 
 export function Chat({ model, tools, core, onSettings, onOpen }: { model: Model | null; tools: VaultTools; core: string | null; onSettings: () => void; onOpen: (path: string) => void }) {
   const [messages, setMessages] = useState<Message[]>(load);
+  const [session, setSession] = useState(() => sessionId());
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -88,7 +103,7 @@ export function Chat({ model, tools, core, onSettings, onOpen }: { model: Model 
     setError(null);
     setLive([]);
     try {
-      const added = await turn(model, [{ role: 'system', content: systemPrompt(null, core, new Date()) }, ...before], confirmTools, (step) => setLive((now) => [...now, step]));
+      const added = await turn({ ...model, session }, [{ role: 'system', content: systemPrompt(null, core, new Date()) }, ...before], confirmTools, (step) => setLive((now) => [...now, step]));
       setMessages([...before, ...added]);
     } catch (err) {
       setError(err instanceof ChatError ? err.message : err instanceof Error ? err.message : 'Bir şey ters gitti.');
@@ -154,7 +169,12 @@ export function Chat({ model, tools, core, onSettings, onOpen }: { model: Model 
       <div className="border-t border-line bg-paper px-3 pt-2 pb-2">
         <div className="flex items-end gap-2">
           {messages.length ? (
-            <button type="button" onClick={() => setMessages([])} disabled={busy} className="mb-1 rounded-lg p-2 text-muted active:bg-panel-2" aria-label="Yeni sohbet">
+            <button type="button" onClick={() => {
+                setMessages([]);
+                setError(null);
+                setSession(sessionId(true));
+              }}
+              disabled={busy} className="mb-1 rounded-lg p-2 text-muted active:bg-panel-2" aria-label="Yeni sohbet">
               <RotateCcw size={20} />
             </button>
           ) : null}

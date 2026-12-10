@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { type Message, type ToolCall, type VaultTools, fenced, runTool, systemPrompt, turn } from '../src/lib/chat';
+import { type Message, type ToolCall, type VaultTools, fenced, runTool, sessionHeaders, systemPrompt, turn } from '../src/lib/chat';
 
 const call = (name: string, args: unknown, id = 'c1'): ToolCall => ({ id, type: 'function', function: { name, arguments: typeof args === 'string' ? args : JSON.stringify(args) } });
 
@@ -104,4 +104,17 @@ test('a turn: a tool call, its result sent back, then the answer', async () => {
 test('a refused key is said plainly', async () => {
   globalThis.fetch = (async () => new Response(JSON.stringify({ error: { message: 'invalid key' } }), { status: 401 })) as typeof fetch;
   await assert.rejects(turn({ base: 'https://example.test', model: 'm', key: 'k' }, [], tools(), () => undefined), /anahtarı kabul edilmedi: invalid key/);
+});
+
+test('the conversation id goes to OpenCode on every request, and to no other endpoint', async () => {
+  const seen: Array<string | null> = [];
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    seen.push(new Headers(init.headers).get('x-opencode-session'));
+    return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'Selam!' } }] }), { status: 200 });
+  }) as typeof fetch;
+  await turn({ base: 'https://opencode.ai/inference/go/openai/v1', model: 'm', key: 'k', session: 's-1' }, [{ role: 'user', content: 'Selam' }], tools(), () => undefined);
+  await turn({ base: 'https://example.test/v1', model: 'm', key: 'k', session: 's-1' }, [{ role: 'user', content: 'Selam' }], tools(), () => undefined);
+  assert.deepEqual(seen, ['s-1', null]);
+  assert.deepEqual(sessionHeaders({ base: 'https://opencode.ai.evil.test/v1', model: 'm', key: 'k', session: 's' }), {});
+  assert.deepEqual(sessionHeaders({ base: 'https://opencode.ai/v1', model: 'm', key: 'k' }), {});
 });

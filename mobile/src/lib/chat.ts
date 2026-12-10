@@ -43,6 +43,20 @@ export interface Model {
   base: string;
   model: string;
   key: string;
+  /** The conversation's id: OpenCode keeps one conversation's requests together by it. */
+  session?: string;
+}
+
+/** OpenCode refuses a request without the conversation's id ("missing x-opencode-session"); other endpoints never get it. */
+export function sessionHeaders(model: Model): Record<string, string> {
+  if (!model.session) return {};
+  let host = '';
+  try {
+    host = new URL(model.base).hostname;
+  } catch {
+    return {};
+  }
+  return host === 'opencode.ai' || host.endsWith('.opencode.ai') ? { 'x-opencode-session': model.session } : {};
 }
 
 export class ChatError extends Error {}
@@ -115,7 +129,7 @@ async function complete(model: Model, messages: Message[], signal?: AbortSignal)
   try {
     response = await fetch(model.base.replace(/\/+$/, '') + '/chat/completions', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${model.key}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: { Authorization: `Bearer ${model.key}`, 'Content-Type': 'application/json', Accept: 'application/json', ...sessionHeaders(model) },
       body: JSON.stringify({ model: model.model, messages, tools: TOOLS, tool_choice: 'auto' }),
       signal,
     });
