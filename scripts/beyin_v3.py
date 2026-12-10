@@ -1020,6 +1020,32 @@ def recap_bounds_inverted(since, until):
     return first > last
 
 
+def print_compact_json(value) -> None:
+    """context --compact-json: the same JSON on one line with real characters, about half the
+    tokens of the indented ASCII default an agent otherwise reads. A piped Windows console writes
+    the ANSI code page, so the output is switched to UTF-8 first; a stream that still cannot take
+    UTF-8 (a caller capturing the output) gets ASCII. Characters a terminal acts on, hides or
+    reorders (control characters such as DEL and the C1 range, bidi and other format controls,
+    line separators) and lone surrogates stay escaped, as ensure_ascii writes them.
+    From AvenoxBeyin 3.21.1 (#1332), MIT License, Copyright (c) 2026 Avenox."""
+    import codecs
+    import unicodedata
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8")
+        except (OSError, ValueError):
+            pass  # the stream keeps its encoding and gets ASCII below
+    try:
+        utf8 = codecs.lookup(getattr(sys.stdout, "encoding", None) or "ascii").name == "utf-8"
+    except LookupError:
+        utf8 = False
+    text = json.dumps(value, ensure_ascii=not utf8, separators=(",", ":"))
+    if utf8:
+        text = "".join(json.dumps(ch)[1:-1] if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") else ch
+                       for ch in text)
+    print(text)
+
+
 def parser():
     root = argparse.ArgumentParser(description=__doc__)
     root.add_argument("--vault", required=True, type=Path, help="Existing vault directory")
@@ -1126,6 +1152,8 @@ def parser():
     context.add_argument("--budget-chars", type=int, default=8000)
     context.add_argument("--no-sync", action="store_true", help="Read an existing index without writing to the vault or runtime")
     context.add_argument("--jev", action="store_true", help="Explicit optional remote advisor; requires state/jev.json and --project")
+    context.add_argument("--compact-json", action="store_true",
+                         help="Print the result as one line of UTF-8 JSON: the same data in fewer tokens")
     review = sub.add_parser("jev-review", help="Advisory source review; never saves or approves a candidate")
     review.add_argument("--file", required=True, help="JSON proposal (maximum 24,000 characters)")
     review.add_argument("--project", required=True)
@@ -1781,7 +1809,10 @@ def main(argv=None, return_result=False):
             mark_session_edit(state)
         if return_result:
             return result, 0
-        print(json.dumps(result, ensure_ascii=True, indent=2))
+        if args.command == "context" and args.compact_json:
+            print_compact_json(result)
+        else:
+            print(json.dumps(result, ensure_ascii=True, indent=2))
         return 0
     except Exception as exc:
         # No traceback or raw input dump: callers retain their local source files.

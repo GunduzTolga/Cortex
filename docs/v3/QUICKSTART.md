@@ -143,6 +143,12 @@ write to either the vault or runtime. It can therefore miss newly added sources;
 changed or deleted sources are still excluded by the normal source-hash checks.
 The option fails when no bound index exists and cannot be combined with `--jev`.
 
+`context --compact-json` prints the same result as one line of UTF-8 JSON with real
+characters instead of indented JSON with `\u` escapes: the parsed result is equal and
+an agent reads roughly half the tokens. Control, bidirectional and line-separator
+characters stay escaped, and a stream that cannot take UTF-8 gets ASCII. Without the
+option the output is unchanged.
+
 Results are JSON; command failures return a nonzero exit code. Check both process
 status and returned data. An abstained retrieval is a valid empty answer, not
 evidence that a fact is false. `--audience internal` includes internal and public
