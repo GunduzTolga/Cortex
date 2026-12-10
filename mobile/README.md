@@ -31,8 +31,12 @@ Tasarım: [docs/superpowers/specs/2026-12-10-telefon-github-design.md](../docs/s
    Cortex'e geri dön; giriş kendiliğinden tamamlanır. Masaüstündeki "GitHub ile bağlan"ın kullandığı uygulama
    aynısıdır. Tarayıcıdayken telefon uygulamanın internetini kesse ya da uygulamayı kapatsa da giriş kaybolmaz:
    uygulamaya dönünce kaldığı yerden sürer.
-3. Kasanın deposunu seç. Depo listede yoksa **Depo ekle** ile Cortex Kasa'yı o depoya kur.
-4. İlk eşitleme notları indirir. Sonra Pyn için **Ayarlar › Pyn: OpenCode Go**'ya anahtarını gir.
+3. Kasanın deposunu seç: Cortex kasası olan depo yeşil kalkanla en üstte durur, boş depolar seçilemez.
+   Depo listede yoksa **GitHub'da hangi depoları görsün**'e bas, açılan sayfada **Only select repositories**
+   altında kasanın deposunu ekle, **Save**'e bas, sonra uygulamada **Yenile**. Yanlış depo seçildiyse
+   **Ayarlar › Depoyu değiştir** listeye geri götürür.
+4. İlk eşitleme notları indirir. Sonra Pyn için **Ayarlar › Pyn: OpenCode Go**'ya anahtarını gir. Model,
+   **Pyn'in modeli**'ne dokununca açılan listeden seçilir; listede olmayan bir ad da yazılabilir.
 
 ### Güncelleme
 

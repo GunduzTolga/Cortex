@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { App as Native } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
 import { Clipboard } from '@capacitor/clipboard';
-import { Check, Copy, Github, WifiOff } from 'lucide-react';
+import { Check, CircleDashed, Copy, Github, Settings2, ShieldCheck, WifiOff } from 'lucide-react';
 import {
   type DeviceCode,
   GithubError,
   type Repo,
+  type RepoList,
   checkSignIn,
   forgetPendingSignIn,
   installUrl,
@@ -27,10 +28,11 @@ import { Banner, Button, Spinner } from './kit';
  * are in the browser Android may hold back this app's network or close it: a failed ask is tried again, the app asks
  * at once when it comes back to the front, and the code is kept so a restarted app carries on with it.
  */
-export function Setup({ onRepo }: { onRepo: (repo: Repo) => void }) {
+export function Setup({ onRepo, current, onBack }: { onRepo: (repo: Repo) => void; current?: string | null; onBack?: () => void }) {
   const [step, setStep] = useState<'start' | 'code' | 'repos'>('start');
   const [code, setCode] = useState<DeviceCode | null>(null);
-  const [repos, setRepos] = useState<Repo[] | null>(null);
+  const [list, setList] = useState<RepoList | null>(null);
+  const repos = list?.repos ?? null;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -42,7 +44,7 @@ export function Setup({ onRepo }: { onRepo: (repo: Repo) => void }) {
     setBusy(true);
     setError(null);
     try {
-      setRepos(await listRepos());
+      setList(await listRepos());
       setStep('repos');
     } catch (err) {
       setError(err instanceof GithubError ? err.message : 'Depolar okunamadı.');
@@ -230,26 +232,56 @@ export function Setup({ onRepo }: { onRepo: (repo: Repo) => void }) {
       ) : null}
       {step === 'repos' ? (
         <div className="space-y-3">
-          <p className="text-[15px] font-semibold">Kasanın deposu hangisi?</p>
-          {busy ? <Spinner /> : null}
+          <p className="text-[17px] font-semibold">Kasanın deposu hangisi?</p>
+          <p className="text-[14px] leading-relaxed text-muted">
+            Masaüstünde Ayarlar › GitHub’da yazan depo. Cortex kasası olan depo yeşil işaretli.
+          </p>
+          {busy ? (
+            <p className="flex items-center gap-2 text-[14px] text-muted">
+              <Spinner size={14} /> Depolara bakılıyor…
+            </p>
+          ) : null}
           {repos && repos.length === 0 ? (
-            <Banner tone="warn">
-              “Cortex Kasa” uygulaması hiçbir depoya kurulu değil. Masaüstünde GitHub yedeğini açtıysan aynı hesapla giriş yaptığından emin ol; yoksa uygulamayı kasanın deposuna kur.
-            </Banner>
+            <Banner tone="warn">“Cortex Kasa” hiçbir depoyu göremiyor. Aşağıdan GitHub’da kasanın deposunu seç, sonra Yenile’ye bas.</Banner>
+          ) : null}
+          {repos && repos.length > 0 && !repos.some((repo) => repo.kind === 'vault') ? (
+            <Banner tone="warn">Bu depoların hiçbiri Cortex kasası gibi görünmüyor. Kasanın deposu listede yoksa aşağıdan GitHub’da ekle.</Banner>
           ) : null}
           {(repos ?? []).map((repo) => (
-            <button key={repo.fullName} type="button" onClick={() => onRepo(repo)} className="flex w-full items-center justify-between rounded-xl border border-line bg-paper-2 px-4 py-3.5 text-left active:bg-panel-2">
-              <span className="font-semibold">{repo.fullName}</span>
-              <span className="text-[12px] text-muted">{repo.private ? 'özel' : 'herkese açık'}</span>
+            <button
+              key={repo.fullName}
+              type="button"
+              disabled={repo.kind === 'empty'}
+              onClick={() => onRepo(repo)}
+              className={`flex w-full items-center gap-3 rounded-xl border px-4 py-3.5 text-left active:bg-panel-2 disabled:opacity-50 ${
+                repo.kind === 'vault' ? 'border-good/60 bg-good/10' : 'border-line bg-paper-2'
+              }`}
+            >
+              {repo.kind === 'vault' ? <ShieldCheck size={20} className="shrink-0 text-good" /> : <CircleDashed size={20} className="shrink-0 text-dim" />}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-semibold">{repo.fullName}</span>
+                <span className="block text-[12.5px] text-muted">
+                  {repo.kind === 'vault' ? 'Cortex kasası' : repo.kind === 'empty' ? 'Boş depo: seçilemez' : 'Kasa gibi görünmüyor'}
+                  {repo.fullName === current ? ' · şu an seçili' : ''}
+                </span>
+              </span>
             </button>
           ))}
-          <div className="flex gap-2 pt-2">
-            <Button className="flex-1" onClick={() => void loadRepos()}>
+          <div className="space-y-2 pt-2">
+            <Button className="w-full" onClick={() => void Browser.open({ url: list?.manageUrl ?? installUrl() })}>
+              <Settings2 size={16} /> GitHub’da hangi depoları görsün
+            </Button>
+            <p className="text-[12.5px] leading-relaxed text-muted">
+              Açılan sayfada “Only select repositories” altında kasanın deposunu ekle, <b>Save</b>’e bas, sonra buraya dönüp Yenile’ye bas.
+            </p>
+            <Button tone="quiet" className="w-full" onClick={() => void loadRepos()} disabled={busy}>
               Yenile
             </Button>
-            <Button className="flex-1" onClick={() => void Browser.open({ url: installUrl() })}>
-              Depo ekle
-            </Button>
+            {onBack ? (
+              <Button tone="quiet" className="w-full" onClick={onBack}>
+                Vazgeç, geri dön
+              </Button>
+            ) : null}
           </div>
         </div>
       ) : null}

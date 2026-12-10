@@ -10,7 +10,7 @@ import { type Task, sortTasks } from './lib/tasks';
 import { type SyncProgress, captureNote, forgetVault, loadVault, noteText, openTasks, searchable, syncVault, vaultState } from './lib/vault';
 import { Capture } from './ui/Capture';
 import { Chat } from './ui/Chat';
-import { Banner, Spinner } from './ui/kit';
+import { Banner, Button, Spinner } from './ui/kit';
 import { NoteView } from './ui/NoteView';
 import { Notes } from './ui/Notes';
 import { Settings } from './ui/Settings';
@@ -36,15 +36,22 @@ const TABS: Array<{ id: Tab; label: string; Icon: typeof MessageCircle }> = [
   { id: 'ayarlar', label: 'Ayarlar', Icon: Gear },
 ];
 
-function syncError(err: unknown): string {
+interface Problem {
+  text: string;
+  /** The way out is another repository. */
+  repo?: boolean;
+}
+
+function syncError(err: unknown): Problem {
   if (err instanceof GithubError) {
-    if (err.status === 0) return 'İnternete ulaşılamadı; telefondaki notlarla devam ediliyor.';
-    if (err.status === 401) return 'GitHub oturumu düştü: Ayarlar’dan çıkıp yeniden giriş yap.';
-    if (err.status === 404) return 'Depo ya da dal bulunamadı: Cortex Kasa uygulamasının bu depoya erişimi kalkmış olabilir.';
-    return `GitHub: ${err.message}`;
+    if (err.status === 0) return { text: 'İnternete ulaşılamadı; telefondaki notlarla devam ediliyor.' };
+    if (err.status === 401) return { text: 'GitHub oturumu düştü: Ayarlar’dan çıkıp yeniden giriş yap.' };
+    // GitHub answers an empty repository's branch with 409 ("Git Repository is empty.").
+    if (err.status === 409) return { text: 'Seçtiğin depo boş: kasanın deposu bu değil. Kasanın deposunu seç.', repo: true };
+    if (err.status === 404) return { text: 'Depo ya da dalı bulunamadı: Cortex Kasa bu depoyu artık göremiyor olabilir. Kasanın deposunu yeniden seç.', repo: true };
+    return { text: `GitHub: ${err.message}` };
   }
-  if (err instanceof Error && /fetch|network|internet/i.test(err.message)) return 'İnternete ulaşılamadı; telefondaki notlarla devam ediliyor.';
-  return err instanceof Error ? err.message : 'Eşitleme yapılamadı.';
+  return { text: err instanceof Error ? err.message : 'Eşitleme yapılamadı.' };
 }
 
 export function App() {
@@ -56,7 +63,7 @@ export function App() {
   const [core, setCore] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [progress, setProgress] = useState<SyncProgress | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Problem | null>(null);
   const [syncedAt, setSyncedAt] = useState<number | null>(null);
   const [reminders, setReminders] = useState(0);
   const [opened, setOpened] = useState<string[]>([]);
@@ -131,6 +138,7 @@ export function App() {
   back.current = () => {
     if (opened.length) setOpened((now) => now.slice(0, -1));
     else if (capturing) setCapturing(false);
+    else if (phase === 'setup' && repo) setPhase('main');
     else if (tab !== 'pyn') setTab('pyn');
     else void Native.exitApp();
   };
@@ -217,7 +225,7 @@ export function App() {
   if (phase === 'setup') {
     return (
       <div className="safe-top safe-bottom h-[100dvh] overflow-y-auto">
-        <Setup onRepo={(chosen) => void chooseRepo(chosen)} />
+        <Setup onRepo={(chosen) => void chooseRepo(chosen)} current={repo} onBack={repo ? () => setPhase('main') : undefined} />
       </div>
     );
   }
@@ -251,8 +259,13 @@ export function App() {
       </header>
 
       {error ? (
-        <div className="px-4 pt-3">
-          <Banner tone="bad">{error}</Banner>
+        <div className="space-y-2 px-4 pt-3">
+          <Banner tone="bad">{error.text}</Banner>
+          {error.repo ? (
+            <Button tone="gold" className="w-full" onClick={() => setPhase('setup')}>
+              Depoyu değiştir
+            </Button>
+          ) : null}
         </div>
       ) : null}
 

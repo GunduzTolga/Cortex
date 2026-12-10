@@ -198,19 +198,49 @@ export interface Repo {
   fullName: string;
   defaultBranch: string;
   private: boolean;
+  /** What is in it: a Cortex vault, nothing at all, or something else. */
+  kind: 'vault' | 'empty' | 'other';
 }
 
-/** The repositories the App is installed on, for the person signed in. */
-export async function listRepos(): Promise<Repo[]> {
-  const installs = await api<{ installations: Array<{ id: number }> }>('/user/installations?per_page=100');
-  const repos: Repo[] = [];
+export interface RepoList {
+  repos: Repo[];
+  /** Where the person picks which repositories the App may see (the installation's settings on GitHub). */
+  manageUrl: string;
+}
+
+/** The names a Cortex vault's top folder holds (template/): one of them, and it is a vault. */
+const VAULT_MARKS = ['📥 000-Inbox', '🔮 850-Companion', '🎯 100-Command-Center', '🧠 500-Knowledge', '🏰 300-Projects', '.beyin'];
+
+/** Whether a repository is a Cortex vault, empty, or neither, from its top folder. */
+async function kindOf(fullName: string): Promise<Repo['kind']> {
+  try {
+    const top = await api<Array<{ name: string }>>(`/repos/${fullName}/contents/`);
+    const names = new Set(top.map((one) => one.name.normalize('NFC')));
+    return VAULT_MARKS.some((mark) => names.has(mark.normalize('NFC'))) ? 'vault' : 'other';
+  } catch (err) {
+    // GitHub answers an empty repository's contents with 404 ("This repository is empty.").
+    if (err instanceof GithubError && err.status === 404) return 'empty';
+    if (err instanceof GithubError && err.status === 0) throw err;
+    return 'other';
+  }
+}
+
+/** The repositories the App is installed on, for the person signed in: the vaults first. */
+export async function listRepos(): Promise<RepoList> {
+  const installs = await api<{ installations: Array<{ id: number; html_url?: string }> }>('/user/installations?per_page=100');
+  const found: Array<Omit<Repo, 'kind'>> = [];
   for (const install of installs.installations) {
     const page = await api<{ repositories: Array<{ full_name: string; default_branch: string; private: boolean }> }>(
       `/user/installations/${install.id}/repositories?per_page=100`,
     );
-    for (const repo of page.repositories) repos.push({ fullName: repo.full_name, defaultBranch: repo.default_branch, private: repo.private });
+    for (const repo of page.repositories) found.push({ fullName: repo.full_name, defaultBranch: repo.default_branch, private: repo.private });
   }
-  return repos.sort((a, b) => a.fullName.localeCompare(b.fullName));
+  const kinds = await Promise.all(found.map((repo) => kindOf(repo.fullName)));
+  const order = { vault: 0, other: 1, empty: 2 } as const;
+  const repos = found.map((repo, index) => ({ ...repo, kind: kinds[index] }));
+  repos.sort((a, b) => order[a.kind] - order[b.kind] || a.fullName.localeCompare(b.fullName));
+  const first = installs.installations[0];
+  return { repos, manageUrl: first?.html_url ?? installUrl() };
 }
 
 /** Where the person installs the App on their vault's repository. */
