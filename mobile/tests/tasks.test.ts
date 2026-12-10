@@ -37,6 +37,9 @@ test('open tasks with their fields; closed ones left out', () => {
   assert.equal(taskFrom('tasks/c.md', '---\ndurum: iptal\n---\n'), null);
   assert.equal(taskFrom('notes/d.md', '---\nstatus: open\n---\n'), null);
   assert.equal(taskFrom('tasks/e.md', '---\ndue: yarın\n---\n')?.due, null);
+  // A day that does not exist is no date (it showed "Invalid Date" and the reminder rolled to another day).
+  assert.equal(taskFrom('tasks/f.md', '---\ndue: 2026-02-31\n---\n')?.due, null);
+  assert.equal(taskFrom('tasks/g.md', '---\ndue: 2028-02-29T09:00+0300\n---\n')?.due, '2028-02-29T09:00+0300');
 });
 
 const task = (title: string, due: string | null): Task => ({ path: title, title, status: 'open', due, priority: null, next: null, project: null });

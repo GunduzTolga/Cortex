@@ -52,12 +52,12 @@ Kurallarla ilişkisi:
 | `mobile/src/lib/github.ts` | Cihaz kodu girişi (Faz 1'in `cortex-kasa` App'i, istemci sırrı yok), jeton yenileme, uygulamanın kurulu olduğu depolar, ağaç, blob, yeni dosya |
 | `mobile/src/lib/vault.ts` | Ağaçtan `.md` dosyaları; değişen blob'lar indirilir, IndexedDB'de tutulur; `private` notun yalnız adresi ve özeti tutulur, metni tutulmaz |
 | `mobile/src/lib/frontmatter.ts` | Ön bilginin `anahtar: değer` satırları (motorun `_front`'unun basit hali) |
-| `mobile/src/lib/search.ts` | Türkçe katlamalı (ı/i, ş/s…) sözcük araması, başlığa ağırlık, gelen kutusu güvenilmez işaretli |
+| `mobile/src/lib/search.ts` | Türkçe katlamalı (ı/i, ş/s…) sözcük araması, başlığa ağırlık, gelen kutusu güvenilmez işaretli; sorudaki bağlantının şema/`www`/uzantı/port kısmı terim sayılmaz (motorun `_clean_query_urls`'i) |
 | `mobile/src/lib/capture.ts` | Yakala kartı: motorun `capture`'ıyla aynı ön bilgi ve gövde (`tur: yakala`, `durum: bekliyor`, `arac: telefon`, `visibility: internal`, `untrusted: true`, `## Icerik`), aynı dosya adı (`YYYY-AA-GG-SSDD-<slug>.md`, `📥 000-Inbox/Yakala/`), aynı ad çakışırsa `-2`… |
 | `mobile/src/lib/secrets.ts` | Motorun sır maskesinin biçimli desenleri (gh*_, github_pat_, sk-, AKIA, özel anahtar, bearer, glpat-, JWT…); kasaya yazılmadan önce `[REDACTED]` |
 | `mobile/src/lib/tasks.ts` | Görev klasörleri (`tasks/`, `500-Tasks`, `Görevler`, `✅ 500-Tasks`, adında task/görev geçen üst klasör: triage'ın kuralı); bitmiş durumlar (`done`, `cancelled`, `kapandi`, `completed`, `tamamlandi`, `iptal`, `closed`) dışarıda |
 | `mobile/src/lib/reminders.ts`, `notify.ts` | `due_at`'i gelecek olan açık görevler için yerel bildirim (o gün 09.00, en yakın 40'ı), her eşitlemede yeniden kurulur; tam saatli alarm izni istenmez |
-| `mobile/src/lib/chat.ts` | OpenAI uyumlu `chat/completions` (OpenCode Go: `https://opencode.ai/inference/go/openai/v1`); araçlar `search_notes`, `read_note`, `list_tasks`, `capture_note`; `capture_note` her seferinde kişiye onay kartıyla sorulur |
+| `mobile/src/lib/chat.ts` | OpenAI uyumlu `chat/completions` (OpenCode Go: `https://opencode.ai/inference/go/openai/v1`); araçlar `search_notes`, `read_note`, `list_tasks`, `capture_note`; `capture_note` her seferinde kişiye onay kartıyla sorulur; modele giden metin önce sır maskesinden geçer |
 | `mobile/src/lib/folders.ts`, `ui/icons.tsx` | Klasörlerin görünüşü Ananas temasının tablosundan (`tema/ananas/ananas.css`): sistem klasörünün Türkçe adı, `tema/ananas/ikonlar` ikonu ve tonu; diskteki ad değişmez. Klasörler tek tek açılır |
 | `mobile/android/` | Capacitor'ın Android projesi: Pyn simgesi (temalı ikonlar için tek renk katmanı da), bildirim simgesi, yedekleme kapalı (notlar ve anahtarlar Google yedeğine gitmez) |
 | `.github/workflows/mobile.yml` | Tip denetimi, testler, derleme ve APK (`cortex-telefon-apk` yapıtı); her dala itişte |

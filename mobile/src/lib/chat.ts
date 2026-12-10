@@ -1,4 +1,5 @@
 import type { Hit } from './search';
+import { redact } from './secrets';
 import type { Task } from './tasks';
 
 /**
@@ -155,6 +156,9 @@ async function complete(model: Model, messages: Message[], signal?: AbortSignal)
   return { role: 'assistant', content: message.content ?? null, ...(message.tool_calls?.length ? { tool_calls: message.tool_calls } : {}) };
 }
 
+/** Text the model gets, with known secret shapes masked first, as the engine's MCP and Jev mask before delivery. */
+const masked = (text: string) => redact(text).text;
+
 /** One tool call answered: its result as the text the model gets. */
 export async function runTool(call: ToolCall, tools: VaultTools): Promise<string> {
   let args: Record<string, unknown> = {};
@@ -167,18 +171,26 @@ export async function runTool(call: ToolCall, tools: VaultTools): Promise<string
     case 'search_notes': {
       const query = typeof args.query === 'string' ? args.query : '';
       const hits = await tools.search(query);
-      return JSON.stringify(hits.slice(0, 10).map((hit) => ({ path: hit.path, title: hit.title, snippet: hit.untrusted ? fenced(hit.snippet) : hit.snippet, untrusted: hit.untrusted })));
+      return JSON.stringify(
+        hits.slice(0, 10).map((hit) => {
+          const snippet = masked(hit.snippet);
+          return { path: hit.path, title: masked(hit.title), snippet: hit.untrusted ? fenced(snippet) : snippet, untrusted: hit.untrusted };
+        }),
+      );
     }
     case 'read_note': {
       const path = typeof args.path === 'string' ? args.path : '';
       const note = await tools.read(path);
       if (!note) return JSON.stringify({ error: 'no such note (or it is private)' });
-      const text = note.text.length > READ_LIMIT ? note.text.slice(0, READ_LIMIT) + '\n…(kesildi)' : note.text;
+      const whole = masked(note.text);
+      const text = whole.length > READ_LIMIT ? whole.slice(0, READ_LIMIT) + '\n…(kesildi)' : whole;
       return JSON.stringify({ path, untrusted: note.untrusted, text: note.untrusted ? fenced(text) : text });
     }
     case 'list_tasks': {
       const tasks = await tools.tasks();
-      return JSON.stringify(tasks.slice(0, 50).map(({ title, status, due, next, project, path }) => ({ title, status, due, next_action: next, project, path })));
+      return JSON.stringify(
+        tasks.slice(0, 50).map(({ title, status, due, next, project, path }) => ({ title: masked(title), status, due, next_action: next === null ? null : masked(next), project, path })),
+      );
     }
     case 'capture_note': {
       const title = typeof args.title === 'string' ? args.title : '';

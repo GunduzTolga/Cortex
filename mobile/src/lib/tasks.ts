@@ -49,6 +49,15 @@ export function statusOf(front: Front, body: string): string {
 
 export const isOpen = (status: string) => !TERMINAL.has(status);
 
+/** Whether a date starts with a day that exists: `2026-02-31` does not (Date rolls it into March). */
+function realDay(value: string): boolean {
+  const found = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if (!found) return false;
+  const [year, month, day] = [Number(found[1]), Number(found[2]), Number(found[3])];
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+}
+
 export function taskOf(path: string, title: string, front: Front, body: string): Task | null {
   if (!inTaskFolder(path)) return null;
   const status = statusOf(front, body);
@@ -58,7 +67,7 @@ export function taskOf(path: string, title: string, front: Front, body: string):
     path,
     title,
     status,
-    due: typeof due === 'string' && /^\d{4}-\d{2}-\d{2}/.test(due) ? due : null,
+    due: typeof due === 'string' && realDay(due) ? due : null,
     priority: frontText(front, 'priority') ?? frontText(front, 'oncelik'),
     next: frontText(front, 'next_action'),
     project: frontText(front, 'project'),

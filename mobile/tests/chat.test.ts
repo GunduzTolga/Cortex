@@ -58,6 +58,22 @@ test('capture: written only when the person approves', async () => {
   assert.deepEqual(JSON.parse(await runTool(call('capture_note', { title: 'N', text: ' ' }), approved)), { error: 'text is empty' });
 });
 
+test('secrets in what the model gets are masked, as the engine masks before delivery', async () => {
+  const token = 'ghp_' + 'a'.repeat(36);
+  const leaky = tools({
+    search: async () => [{ path: 'a.md', title: 'A', snippet: `anahtar ${token}`, untrusted: false, score: 1 }],
+    read: async () => ({ text: `GitHub: ${token}`, untrusted: false }),
+    tasks: async () => [{ path: 't.md', title: `Döndür ${token}`, status: 'open', due: null, priority: null, next: `Eski ${token} sil`, project: null }],
+  });
+  const found = await runTool(call('search_notes', { query: 'x' }), leaky);
+  const read = await runTool(call('read_note', { path: 'a.md' }), leaky);
+  const listed = await runTool(call('list_tasks', ''), leaky);
+  for (const result of [found, read, listed]) {
+    assert.ok(!result.includes(token), result);
+    assert.match(result, /\[REDACTED\]/);
+  }
+});
+
 test('bad arguments and unknown tools are answered, not thrown', async () => {
   assert.deepEqual(JSON.parse(await runTool(call('search_notes', '{oops'), tools())), { error: 'arguments are not JSON' });
   assert.deepEqual(JSON.parse(await runTool(call('rm_rf', {}), tools())), { error: 'unknown tool' });

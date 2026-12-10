@@ -24,6 +24,8 @@ tek renk görünür.
 
 - **Özel notları almaz:** `visibility: private`, `gizli: evet` ya da `gizli`/`private` etiketli bir not telefona
   hiç gelmez: ne metni, ne başlığı. Pyn'e ve modele de gitmez. Tanınmayan bir `visibility` değeri de özel sayılır.
+- **Anahtarı modele vermez:** Pyn'in araçlarından modele giden not metni, arama parçası ve görev alanlarındaki
+  tanınan anahtar biçimleri (GitHub, OpenAI, AWS, özel anahtar…) önce `[REDACTED]` olur; motorun MCP'de yaptığı gibi.
 - **Not değiştirmez, silmez:** telefon yalnız gelen kutusuna yeni dosya açar. Masaüstüyle ya da sunucuyla çakışma
   çıkmaz.
 - **Yedeğe vermez:** Android yedeği kapalı. Telefondaki notlar ve anahtarlar Google'ın yedeğine gitmez.

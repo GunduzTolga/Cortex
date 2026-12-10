@@ -45,8 +45,34 @@ export function words(text: string): string[] {
     .filter((word) => word.length > 1);
 }
 
+// A link pasted into a question: its scheme, `www`, a generic ending (.com, .co.uk), port and a numeric address
+// are noise; with them every note holding a link matched, and `com` matched "commit" by prefix. The engine's
+// _clean_query_urls (beyin_v3.py), from AvenoxBeyin 3.21.0, MIT License, Copyright (c) 2026 Avenox.
+const QUERY_URL =
+  /(?<![\p{L}\p{N}_.@/-])(?:(?<scheme>[a-z][a-z0-9+.-]*:\/\/)(?:[^\s/@]+@)?(?<host>[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)(?::\d+)?|(?<bare>(?:[a-z0-9-]+\.)+[a-z]{2,6}))(?![\p{L}\p{N}_-]|\.[a-z0-9])/giu;
+const GENERIC_TLDS = new Set(['com', 'net', 'org', 'io', 'dev', 'app', 'ai', 'info', 'xyz']);
+const SECOND_LEVELS = new Set(['co', 'com', 'net', 'org', 'gov', 'edu', 'ac']);
+
+/** The query with link hosts cut to their meaningful labels; file names, e-mail addresses and other text unchanged. */
+export function cleanQueryUrls(query: string): string {
+  return query.replace(QUERY_URL, (...args: unknown[]) => {
+    const match = args[0] as string;
+    const groups = args[args.length - 1] as { scheme?: string; host?: string; bare?: string };
+    const labels = (groups.host ?? groups.bare ?? '').toLowerCase().split('.');
+    const last = labels[labels.length - 1];
+    const countryEnding = last.length === 2 && labels.length > 1 && SECOND_LEVELS.has(labels[labels.length - 2]);
+    if (!groups.scheme && labels[0] !== 'www' && !GENERIC_TLDS.has(last) && !countryEnding) return match;
+    if (labels.length === 4 && labels.every((label) => /^\d+$/.test(label))) return ' ';
+    if (labels.length > 1) {
+      const tld = labels.pop() as string;
+      if (tld.length === 2 && SECOND_LEVELS.has(labels[labels.length - 1])) labels.pop();
+    }
+    return labels.filter((label) => label !== 'www').join(' ') + ' ';
+  });
+}
+
 export function queryWords(query: string): string[] {
-  const all = words(query);
+  const all = words(cleanQueryUrls(query));
   const meaningful = all.filter((word) => !STOP.has(word));
   return [...new Set(meaningful.length ? meaningful : all)];
 }
