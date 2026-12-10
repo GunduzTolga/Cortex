@@ -30,6 +30,7 @@ def default_state(vault: Path) -> Path:
 
 
 SOURCE_WRITE_COMMANDS = ("note-create", "note-edit", "task-create", "task-update")
+RECEIPT_HARNESSES = ("codex", "claude", "antigravity", "hermes", "opencode", "omp", "kiro", "gemini", "qwen")
 # A JSON contract on stdout, the failure too: exit 0 read or written, 2 conflict, 1 error.
 NOTE_JSON_COMMANDS = ("note-read", "note-edit")
 
@@ -1145,7 +1146,8 @@ def parser():
     answer.add_argument("--project", required=True)
     receipt = sub.add_parser("receipt", help="Submit an idempotent source-linked receipt")
     receipt.add_argument("--file", help="JSON input path, or - for stdin (default without receipt flags)")
-    receipt.add_argument("--harness", choices=("codex", "claude", "antigravity", "hermes", "opencode", "omp", "kiro", "gemini", "qwen"), default="codex")
+    receipt.add_argument("--harness", choices=RECEIPT_HARNESSES, default=None,
+                         help="Client that wrote the receipt; JSON mode may name it in a harness field (default codex)")
     receipt.add_argument("--event-id", help="Required receipt event identifier in flag mode")
     receipt.add_argument("--summary", help="Receipt summary text, preserving literal newlines")
     receipt.add_argument("--summary-file", type=Path, metavar="PATH", help="Read the receipt summary from a UTF-8 file")
@@ -1212,6 +1214,17 @@ def main(argv=None, return_result=False):
             sys.dont_write_bytecode = True
         if read_only_context and args.jev:
             raise ValueError("context --no-sync cannot be combined with --jev")
+        receipt_payload, receipt_harness = None, getattr(args, "harness", None) or "codex"
+        if args.command == "receipt" and not receipt_flags and args.harness is None:
+            # JSON mode can name its client in a harness field, so a receipt from Antigravity or
+            # Claude was no longer recorded as codex. --harness still wins. An invalid field is
+            # refused here, before the index is opened. From AvenoxBeyin 3.22.0 (#1350),
+            # MIT License, Copyright (c) 2026 Avenox.
+            receipt_payload = read_json(args.file if args.file is not None else "-")
+            if isinstance(receipt_payload, dict) and "harness" in receipt_payload:
+                if not isinstance(receipt_payload["harness"], str) or receipt_payload["harness"] not in RECEIPT_HARNESSES:
+                    raise ValueError("invalid receipt harness")
+                receipt_harness = receipt_payload["harness"]
         # The advisor switch reads and writes one small file; it needs no index or sync engine.
         # relocate mends the binding the store would refuse to open with ("runtime belongs to another vault").
         engine = load_engine() if args.command not in ("jev", "project-scope", "ingest-server", "relocate") else None
@@ -1753,10 +1766,12 @@ def main(argv=None, return_result=False):
                     payload["session"] = args.session
                 if args.link:
                     payload["links"] = args.link
+            elif receipt_payload is not None:
+                payload = receipt_payload
             else:
                 payload = read_json(args.file if args.file is not None else "-")
             result = sync.receipt(payload["event_id"], payload["summary"],
-                                          payload["refs"], args.harness, session=payload.get('session'),
+                                          payload["refs"], receipt_harness, session=payload.get('session'),
                                           links=payload.get('links'))
         elif args.command == "history":
             # History is source-verified, so refresh first like context: an edit
