@@ -55,6 +55,19 @@ test('an engine from before the codes is known by its English words, and said in
   assert.equal(readEngineError(asPython({ error: 'OSError', message: '[Errno 28] No space left on device' }))?.code, 'disk_full');
 });
 
+test('an update stopped by many files changed by hand is said whole, with where a skill’s own text goes', () => {
+  const copies = ['.agents', '.claude', '.kiro'].flatMap((root) => ['beyin', 'beyin-doktor'].map((skill) => `${root}/skills/${skill}/SKILL.md`));
+  const message =
+    `Cortex'in yönettiği şu dosyalar elle değiştirilmiş: ${copies.join(', ')}, .claude/settings.local.json. Hiçbirinin üzerine yazılmadı. ` +
+    'Beceriye eklediğin metni `.agents/skills-local/<beceri-adı>.md` dosyasına taşı ve beceri dosyalarını kurulu haline döndür; Cortex bu eki beceriyle birlikte okur. Sonra yeniden dene.';
+  assert.ok(message.length > 400);
+  const line = asPython({ error: 'ValueError', message, code: 'update_conflict' });
+  assert.equal(engineFailureText(line, 'tr'), message, 'not cut at 400: the next step is at its end');
+  const english = engineFailureText(line, 'en') ?? '';
+  assert.match(english, /\(\.agents\/skills\/beyin\/SKILL\.md\)/, 'the first file it names');
+  assert.match(english, /skills-local/);
+});
+
 test('anything else is the engine’s sentence with its hint, or the line as it came; a code no one knows is no code', () => {
   assert.equal(engineFailureText(asPython({ error: 'ValueError', message: 'laya_shadow_only', hint: 'Laya yalniz golge modda calisir.' }), 'en'), 'laya_shadow_only Laya yalniz golge modda calisir.');
   assert.equal(engineFailureText('bilinmeyen komut', 'en'), 'bilinmeyen komut');
