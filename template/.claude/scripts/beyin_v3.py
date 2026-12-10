@@ -524,7 +524,9 @@ def _link_keys(record):
         keys.append((match.group(0), _supersedes_key(match.group(0))))
     folder = posixpath.dirname(str(record.get("source", "")).replace("\\", "/"))
     for match in _MARKDOWN_LINK.finditer(text):
-        target = urllib.parse.unquote((match.group(1) or match.group(2)).split("#", 1)[0]).strip()
+        # The heading and a ?query are cut before the path is decoded: %23 and %3F are the file
+        # name's own # and ?. From AvenoxBeyin 3.23.0 (#1364), MIT License, Copyright (c) 2026 Avenox.
+        target = urllib.parse.unquote((match.group(1) or match.group(2)).split("#", 1)[0].split("?", 1)[0]).strip()
         if not target or re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", target):
             continue
         path = posixpath.normpath(target.lstrip("/") if target.startswith("/") else posixpath.join(folder, target))
