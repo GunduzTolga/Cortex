@@ -86,42 +86,49 @@ export function foldToken(value: unknown): string {
 }
 
 const PRIVACY_ALIAS_KEYS = ['private', 'gizli'];
-// An explicit no; anything else on a private/gizli flag keeps the note private (fail closed).
-const PRIVACY_FALSY = ['', 'false', 'no', 'n', 'off', '0', 'hayir', 'hayır', 'yok', 'yanlis', 'yanlış'];
+const VISIBILITIES = ['public', 'internal', 'private'];
+// An explicit no; anything else on a private/gizli flag keeps the note private (fail closed). As folded: `hayır` is
+// "hayir", `yanlış` is "yanliş" (the engine's PRIVACY_FALSY_VALUES).
+const PRIVACY_FALSY = ['', 'false', 'no', 'n', 'off', '0', 'hayir', 'yok', 'yanlis', 'yanliş'];
 const TAG_KEYS = ['tags', 'tag'];
 
-const truthy = (value: FrontValue): boolean => {
+const flagOn = (value: FrontValue): boolean => {
   if (value === null || value === false) return false;
   if (value === true) return true;
   if (typeof value === 'number') return value !== 0;
   if (typeof value === 'string') return !PRIVACY_FALSY.includes(foldToken(value));
-  if (Array.isArray(value)) return value.length > 0;
   return true;
 };
 
+const tagMarks = (value: FrontValue): boolean => {
+  const items = typeof value === 'string' ? value.split(',') : Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+  return items.some((item) => {
+    const token = foldToken(item.trim().replace(/^#+/, ''));
+    return PRIVACY_ALIAS_KEYS.includes(token) || token.startsWith('private/') || token.startsWith('gizli/');
+  });
+};
+
 /**
- * Whether a note is private, by the predecessor's fail-closed rule (AvenoxBeyin 3.19, #963), stricter than Cortex's
- * engine today: `visibility: private` in any case, a `private`/`gizli` flag that is not an explicit no, or a
- * private/gizli tag (`private`, `#gizli`, `private/finans`). A private note never reaches the phone: not its text,
- * not its title.
+ * Whether a note is private, by the engine's fail-closed rule (beyin_v3 effective_visibility, from AvenoxBeyin 3.19,
+ * #963), key for key: a `visibility` (in any case) that is not the text public or internal, two visibility keys that
+ * disagree, a `private`/`gizli` flag that is not an explicit no, or a private/gizli tag (`private`, `#gizli`,
+ * `private/finans`). A private note never reaches the phone: not its text, not its title.
  */
 export function isPrivate(front: Front): boolean {
+  const visibilities: Array<string | null> = [];
   for (const [key, value] of front) {
     const name = foldToken(key);
-    if (name === 'visibility' && typeof value === 'string' && foldToken(value) !== 'public' && foldToken(value) !== 'internal') {
-      // `private`, or a value Cortex does not know: kept back.
+    if (name === 'visibility') {
+      const folded = foldToken(value);
+      visibilities.push(typeof value === 'string' && VISIBILITIES.includes(folded) ? folded : null);
+    } else if (PRIVACY_ALIAS_KEYS.includes(name)) {
+      if (flagOn(value)) return true;
+    } else if (TAG_KEYS.includes(name) && tagMarks(value)) {
       return true;
     }
-    if (PRIVACY_ALIAS_KEYS.includes(name) && truthy(value)) return true;
-    if (TAG_KEYS.includes(name)) {
-      const items = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : [];
-      for (const item of items) {
-        const token = foldToken(String(item ?? '').replace(/^#/, ''));
-        if (PRIVACY_ALIAS_KEYS.includes(token) || token.startsWith('private/') || token.startsWith('gizli/')) return true;
-      }
-    }
   }
-  return false;
+  if (visibilities.includes(null) || new Set(visibilities).size > 1) return true;
+  return visibilities[0] === 'private';
 }
 
 /**

@@ -40,6 +40,19 @@ test('private by a private/gizli flag unless it is an explicit no', () => {
   assert.equal(isPrivate(front('private: 0')), false);
 });
 
+test('the same answers as the engine (beyin_v3 effective_visibility) where the two had differed', () => {
+  assert.equal(isPrivate(front('gizli: yanlış')), false, 'an explicit no in Turkish, ı and ş as written');
+  assert.equal(isPrivate(front('GİZLİ: YANLIŞ')), false);
+  assert.equal(isPrivate(front('private: []')), true, 'a value that is not a plain no keeps it private');
+  assert.equal(isPrivate(front('visibility: [private]')), true, 'a visibility that is not text');
+  assert.equal(isPrivate(front('visibility: 5')), true);
+  assert.equal(isPrivate(front('visibility:')), true, 'an empty visibility');
+  assert.equal(isPrivate(front('visibility: internal\nVisibility: public')), true, 'two spellings that disagree');
+  assert.equal(isPrivate(front('visibility: internal\nVISIBILITY: Internal')), false, 'two that agree');
+  assert.equal(isPrivate(front('tags: ["##gizli"]')), true, 'every # before a tag');
+  assert.equal(isPrivate(front('tags: [3, proje]')), false, 'a tag that is not text is no tag');
+});
+
 test('a note saved with a BOM (Notepad, PowerShell 5.1) keeps its frontmatter, so a private one stays private', () => {
   const parsed = parseNote('\uFEFF---\ngizli: evet\ntitle: Banka\n---\nmetin');
   assert.equal(isPrivate(parsed.front), true);
