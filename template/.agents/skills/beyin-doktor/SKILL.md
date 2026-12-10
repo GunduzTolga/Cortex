@@ -17,6 +17,8 @@ Kaynak değişikliği indekslenmemişse `python3 beyin.py sync`; skill dosyalar�
 
 `companion_rules_opening` Claude Code açılışının Kurallar.md'den ne kadarını tam gösterdiğini hook'un kendi hesabıyla verir. `status: clipped` ise kural metni (`chars`) bu ayarlarla açılışın tam gösterebildiği `share` karakterini aşıyor ve aradaki kurallar her oturumda atlanıyor; bu bir arıza değildir. Kullanıcıya iki sayıyı söyle, kuralları kısaltmayı ve uzun gerekçeyle ayrıntıyı ayrı bir nota (ör. `Kurallar-Detay.md`) taşımayı öner. Kurallar.md'yi kendiliğinden yeniden yazma.
 
+`companion_rules_opening.pinned_omitted`, `<!-- beyin:pin -->` ile sabitlenip açılışa sığmayan kural sayısıdır; sabitlenenler kural payının en fazla yarısını kullanır. Kullanıcıya işareti en önemli birkaç kurala indirmeyi öner; işareti kendiliğinden ekleme ya da kaldırma.
+
 `instruction_references` bölümü AGENTS.md, CLAUDE.md, companion Kurallar.md ve skill klasörlerindeki `[[wikilink]]` ve `[metin](yol)` bağlantılarından vault içinde karşılığı olmayanları dosya ve satırıyla listeler; kod blokları sayılmaz. Bu bilgi amaçlıdır, durumu `needs_attention` yapmaz: kullanıcıya hangi talimatın artık olmayan bir nota işaret ettiğini söyle, hedef taşındıysa bağlantıyı düzeltmeyi öner, kendiliğinden not uydurma.
 
 `scheduled_check` kullanıcının kendi kurduğu zamanlayıcının son `scheduled-check` koşusunu gösterir. `never_run` bir arıza değildir; kullanıcı istemciler kapalıyken de denetim ya da bildirim isterse `docs/v3/PREFERENCES.md` içindeki zamanlayıcı örneğini öner, kendiliğinden görev kurma. `error` ya da beklenenden büyük `age_hours` görürsen zamanlayıcının çalışmadığını söyle.

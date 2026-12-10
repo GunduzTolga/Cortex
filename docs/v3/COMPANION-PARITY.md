@@ -216,4 +216,23 @@ kural metnini göstermeden `companion_rules_opening.omitted_rules` alanında bil
 standart bir referans açılışındır (`measurement: reference_opening`); canlı oturuma özel
 bildirimler kural metnine kalan payı ve atlanan aralığı değiştirebilir.
 
+Her açılışta görünmesi gereken birkaç kural maddesine `<!-- beyin:pin -->` işareti
+koyabilirsiniz (upstream #890, #924): maddenin herhangi bir satırına, `**neden:**` gerekçesinden
+sonra da yazılabilir; gerekçeler açılışa sığmadığı için atıldığında işaret maddede kalır.
+Obsidian'ın okuma görünümünde görünmez. Kod bloğu (liste içinde girintili olanlar dahil) ya da
+satır içi kod içinde örnek olarak yazılan işaret maddeyi sabitlemez. Gerekçeler atılırken kod
+olduğu gibi kalır: kod içinde yazılan `**neden:**` gerekçe sayılmaz ve bir gerekçe kod bloğunu
+ortadan bölmez; böylece örnek işaret canlıya dönüşmez, canlı işaret de maddesinde kalır. Kırpma
+gerektiğinde işaretli maddeler önce yer alır: atlanan aralıktan gelenler kırpma işaretinin hemen
+önünde, madde olarak (ardından gelen başlık ya da girintisiz paragraf olmadan) gösterilir;
+işaretteki sayı ve `doctor`'ın `omitted_rules` alanı yalnız gerçekten gösterilmeyen maddeleri
+sayar. Aralıktaki maddelerin hepsi gösterilen sabit maddelerse yalnız kural olmayan metin
+atlanmıştır: kural aralığı adlandırılmaz, düz kırpma işareti sabit maddelerin önünde durur. Bu,
+iki düzende de (baştan ve sondan ya da `rules-order=latest`) ve proje klasörlerindeki
+`Kurallar.md` dosyalarında aynı çalışır. Sabitlenenler kural payının en fazla yarısını kullanır
+(dosyadaki sırayla, sığanlar); sığmayan işaretli maddeler normal kırpılır ve `doctor` bunları
+`companion_rules_opening.pinned_omitted` alanında ve `--human` çıktısında bildirir. İşaretsiz
+dosyada kırpma eskisiyle aynıdır. Cortex'in baştan ve sondan düzeni satır sınırında keser
+(upstream madde sınırında keser); sabit maddeler bu düzenin üstüne eklenir.
+
 Doctor, kaynak doğrulamasından geçmeyen Kurallar.md için açılış ölçümünü `stale` olarak bildirir; `beyin.py sync` sonrasında yeniden kontrol edin. Bu tanı salt okunurdur, dışlanan kural metnini göstermez ve kuralları arşive taşımaz.
