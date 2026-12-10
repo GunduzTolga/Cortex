@@ -69,6 +69,13 @@ class ExternalContentRuleTest(unittest.TestCase):
         self.assertIn(SUMMARY, block)
         self.assertNotIn(OLD, block)
 
+    def test_block_says_where_vault_specific_skill_additions_go(self):
+        # The managed skills carry the same sentence; an agent that reads only AGENTS.md learns it too.
+        # From AvenoxBeyin 3.19.0 (#995), MIT License, Copyright (c) 2026 Avenox.
+        self.run_cli(ROOT / 'scripts/install_v3.py', '--vault', self.vault, '--state', self.state)
+        self.assertIn('Vault-specific additions to a shared skill go in `.agents/skills-local/<skill>.md`, never in '
+                      'the managed skill files; read that file with the skill when it exists.', self.block())
+
     def test_update_adopts_the_sentence_and_rollback_restores_the_older_block(self):
         self.run_cli(ROOT / 'scripts/install_v3.py', '--vault', self.vault, '--state', self.state)
         self.as_older_block()
