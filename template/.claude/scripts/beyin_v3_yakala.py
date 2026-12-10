@@ -1023,15 +1023,88 @@ def _without_section(body, name, replacement):
     return re.sub(r'^## ' + name + r'\s*$.*?(?=^## |\Z)', '## ' + name + '\n\n' + replacement + '\n\n', body, count=1, flags=re.M | re.S)
 
 
+# From AvenoxBeyin 3.18.0 (#908, #911) and 3.19.0, MIT License, Copyright (c) 2026 Avenox.
+# The Web Clipper template ends with `## Icerik`, and `{{content}}` carries the page's own `##`
+# headings. The section therefore runs to the next heading that this module itself appends to a
+# card: a re-capture note (`capture`) or the `## Islendi` summary (`finish`). Anything else is page text.
+_CLIPPER_SECTION = re.compile(r'^## (Icerik|\u0130\u00e7erik)\s*$(.*?)'
+                              r'(?=^## (?:Islendi|Yeniden yakalandi \(\d{4}-\d{2}-\d{2} \d{2}:\d{2}\))[ \t]*$|\Z)',
+                              re.M | re.S)
+
+
+def _clipper_section(body):
+    """The clipped page body under `## Icerik`, including its internal ## headings."""
+    match = _CLIPPER_SECTION.search(body)
+    return match.group(2).strip() if match else ''
+
+
+def _without_clipper_section(body, replacement):
+    """Replace the whole clipped page body; the card's own later sections stay in the card."""
+    return _CLIPPER_SECTION.sub(lambda match: '## ' + match.group(1) + '\n\n' + replacement + '\n\n', body, count=1)
+
+
+_CLIPPER_POINTER = re.compile(r'Tam metin ham dosyaya tasindi: `([^`\n]+)`[ \t]*(?:\n|\Z)')
+_CLIPPER_LEGACY_NOTE = ('Onceki surumde ilk alt baslikta kesilen Web Clipper metni, ham dosyadaki '
+                        'girisle birlestirilerek yeniden yazildi.')
+_CLIPPER_EXISTING_NOTE = 'Tam metin zaten ham dosyada; Web Clipper icerigi korundu.'
+_CLIPPER_PRESERVED = object()
+
+
+def _clipper_text(vault, card, clipped):
+    """Return (page text, note) for the `## Icerik` section of a card that may already be processed.
+
+    After `isle`, the section holds only the pointer to the raw file; when that pointer still
+    matches this card's intact `web-clipper` raw file, running `isle <id>` again keeps it instead
+    of falling through to the network fetchers and overwriting the clipped text with whatever a
+    login wall returns. Earlier releases cut the page at its first `##` heading: the intro went to
+    the raw file and the rest stayed in the card under the pointer. Such a card is rebuilt from
+    both halves, so another `isle` repairs it instead of overwriting the raw intro with the rest.
+    """
+    pointer = _CLIPPER_POINTER.match(clipped)
+    if not pointer:
+        return clipped, None
+    rest = clipped[pointer.end():].strip()
+    vault = Path(vault)
+    raw = inbox(vault) / RAW / (card['id'] + '.md')
+    try:
+        if pointer.group(1) != raw.relative_to(vault).as_posix() or raw.is_symlink() or not raw.is_file():
+            return '', None
+        stored = raw.read_text(encoding='utf-8').replace('\r\n', '\n')
+    except (OSError, ValueError, UnicodeDecodeError):
+        return '', None
+    head = stored.split('\n---\n', 1)[0] + '\n'
+    kart = card['path'].relative_to(vault).as_posix()
+    boundary = re.search(r'^<!-- yakala-kaynak:([0-9a-f]{32}):baslangic -->\n', stored, re.M)
+    if not boundary or '\nkart: ' + json.dumps(kart, ensure_ascii=False) + '\n' not in head \
+            or '\nyontem: "web-clipper"\n' not in head:
+        return '', None  # not this card's clipped intro: the old fallback, the raw file stays as it is
+    closing = '\n<!-- yakala-kaynak:' + boundary.group(1) + ':bitis -->'
+    intro = stored[boundary.end():]
+    if closing not in intro:
+        return '', None
+    intro = intro.rsplit(closing, 1)[0].strip()
+    if not intro:
+        return '', None
+    if not rest:
+        return _CLIPPER_PRESERVED, _CLIPPER_EXISTING_NOTE
+    if rest in intro:
+        return intro, _CLIPPER_LEGACY_NOTE  # repaired by hand already
+    return intro + '\n\n' + rest, _CLIPPER_LEGACY_NOTE
+
+
 def extract(vault, card, found, allow_audio=True, info=None):
     """Return (text, method, note). Prefer what is already captured, then the cheapest fetch."""
     meta, body = card['meta'], card['body']
     url, kind = meta.get('url'), meta.get('kaynak_turu') or kind_of(meta.get('url'))
     if url:
         _safe_source_url(str(url))  # cards can also be edited, clipped or synced
-    clipped = _section(body, 'Icerik') or _section(body, 'İçerik')
+    clipped, legacy = _clipper_text(vault, card, _clipper_section(body))
+    if clipped is _CLIPPER_PRESERVED:
+        if kind != 'youtube':
+            return None, 'web-clipper-mevcut', legacy
+        clipped, legacy = '', None  # a YouTube card is transcribed as before; the marker has no length
     if clipped and len(clipped) > 200 and kind != 'youtube':
-        return clipped, 'web-clipper', None
+        return clipped, 'web-clipper', legacy
     if kind == 'youtube' and url:
         _safe_network_url(url)
         return via_youtube(url, found, allow_audio, info)
@@ -1171,8 +1244,8 @@ def process(vault, card_ids=None, allow_audio=True, retry=False):
                 _write_raw(raw, '\n'.join(header) + warning + text.strip() + '\n' + closing + '\n',
                            encoding='utf-8', newline='\n')
                 if method == 'web-clipper':
-                    body = _without_section(body, 'Icerik' if _section(body, 'Icerik') else 'İçerik',
-                                            'Tam metin ham dosyaya tasindi: `' + raw.relative_to(vault).as_posix() + '`')
+                    body = _without_clipper_section(body,
+                                                    'Tam metin ham dosyaya tasindi: `' + raw.relative_to(vault).as_posix() + '`')
                 meta.update(durum='cikarildi', yontem=method, ham=raw.relative_to(vault).as_posix())
                 meta.pop('hata', None)
                 for key in ('dil', 'altyazi', 'uyari'):  # extraction warnings/language; a rerun replaces its own
@@ -1182,6 +1255,12 @@ def process(vault, card_ids=None, allow_audio=True, retry=False):
                             meta[key] = info[key]
                 entry.update(durum='cikarildi', yontem=method, ham=meta['ham'], karakter=len(text))
                 entry.update({key: info[key] for key in ('dil', 'altyazi') if info.get(key)})
+            elif method == 'web-clipper-mevcut':
+                # The clipped page is already in this card's raw file: nothing is fetched or rewritten.
+                raw_rel = (inbox(vault) / RAW / (card['id'] + '.md')).relative_to(vault).as_posix()
+                meta.update(durum='cikarildi', yontem='web-clipper', ham=raw_rel)
+                meta.pop('hata', None)
+                entry.update(durum='cikarildi', yontem='web-clipper', ham=raw_rel)
             elif method == 'ajan-okusun':
                 meta.update(durum='cikarildi', yontem=method)
                 entry.update(durum='cikarildi', yontem=method)

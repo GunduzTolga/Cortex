@@ -177,17 +177,37 @@ def receipt_context(vault, state):
     # Short read-only timeout: a busy worker must not push SessionStart past the host limit.
     db = sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
     try:
-        source = next((found for found, _ in latest_receipts(db, vault)), None)
+        found = next(latest_receipts(db, vault), None)
     except sqlite3.Error:
-        source = None
+        found = None
     finally:
         db.close()
-    if source is None:
+    if found is None:
         return ""
+    source, indexed = found
     path = Path(vault) / source
     budget, marker = 1200, "\n[truncated: read source]\n"
-    with path.open(encoding="utf-8") as reader:
-        content = reader.read(budget + 1)
+    # From AvenoxBeyin 3.19.0, MIT License, Copyright (c) 2026 Avenox.
+    # latest_receipts checked the indexed refs and summary, not today's file: an edit can point a
+    # ref at a private note or add text. Show the file only where it reads as the indexed event
+    # was written, else the indexed summary. A byte that is not UTF-8 costs the file, never the
+    # whole opening (this runs for SessionStart and every prompt).
+    try:
+        with path.open(encoding="utf-8") as reader:
+            content = reader.read(budget + 1)
+    except UnicodeDecodeError:
+        content = "[Receipt source contains invalid UTF-8. Showing the indexed summary.]\n" + indexed["summary"]
+    except OSError:
+        content = "[Receipt source could not be read.]\n"
+    else:
+        from beyin_v3_projections import render_receipt
+        try:
+            # Text mode reads a CRLF checkout (git autocrlf) as LF; fold the indexed text the same way.
+            expected = render_receipt(indexed).replace("\r\n", "\n").replace("\r", "\n")[:budget + 1]
+        except (KeyError, TypeError, ValueError):
+            expected = None
+        if content != expected:
+            content = "[Receipt source differs from index. Showing the indexed summary.]\n" + indexed["summary"]
     if len(content) > budget:
         content = content[:budget - len(marker)] + marker
     # Name the source in the header: callers clip this block from the end, which would
@@ -428,19 +448,62 @@ def housekeeping(store):
         pass
 
 
+def _read_queue_event(path):
+    """One queued event, with only typed metadata reaching checkpoint sorting and SQLite bindings.
+
+    From AvenoxBeyin 3.20.0, MIT License, Copyright (c) 2026 Avenox.
+    """
+    event = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(event, dict):
+        raise ValueError("invalid hook event")
+    at = event.get('at')
+    # REAL affinity takes an integer epoch too, but SQLite cannot bind an arbitrary Python int.
+    # The upper bound is the last second of year 9999 UTC.
+    if type(at) not in (int, float) or not 0 < at < 253402300800:
+        raise ValueError("invalid hook event timestamp")
+    for key in ('event', 'harness', 'session', 'project', 'project_id'):
+        value = event.get(key)
+        # enqueue_event stores a payload without hook_event_name as event None; it is only
+        # compared, never bound, and opens no checkpoint, so it is valid, unlike a missing session.
+        if value is None and key in ('event', 'project', 'project_id'):
+            continue
+        if not isinstance(value, str):
+            raise ValueError("invalid hook event metadata")
+        value.encode('utf-8')  # SQLite cannot bind a lone surrogate from a JSON escape.
+    return event
+
+
 def drain_queue(vault, state, housekeep=True):
     """Sync, then acknowledge the queued events; then housekeeping() unless housekeep is False."""
     state = Path(state)
     from beyin_v3_sync import SyncEngine
     pending = list((state / "hook-queue").glob("*.json"))
+    events, quarantined = {}, 0
     try:
         if (state / 'v3-install.json').exists():
             from beyin_v3_companion import initialize
             initialize(vault, state)
         engine = SyncEngine(vault, state)
         from beyin_v3_projections import record_checkpoints
-        record_checkpoints(engine, [json.loads(path.read_text(encoding='utf-8')) for path in pending if path.exists()])
+        for path in pending:
+            try:
+                events[path] = _read_queue_event(path)
+            except FileNotFoundError:
+                continue  # Another worker already acknowledged it.
+            except (ValueError, RecursionError):
+                # One damaged entry failed every drain: nothing was recorded or acknowledged and the
+                # queue only grew. Its bytes are kept beside the queue, outside the *.json pattern, for
+                # doctor and a person to look at. A read error (a locked file) is not data and stays
+                # queued for the next drain.
+                try:
+                    path.rename(path.with_suffix('.' + uuid.uuid4().hex + '.invalid'))
+                except FileNotFoundError:
+                    continue
+                quarantined += 1
+        record_checkpoints(engine, list(events.values()))
         result = engine.sync()
+        if quarantined:
+            result['quarantined_hook_events'] = quarantined
         from beyin_v3_secrets import health as secret_filter_health
         result['secrets_redacted'] = secret_filter_health(state)['total']
         gap_path = state/'receipt-gaps.json'
@@ -460,7 +523,8 @@ def drain_queue(vault, state, housekeep=True):
             result = dict(result, skill_unmanaged=skills["unmanaged"])
     except Exception as exc:
         atomic(state / "hook-error.json", {"at": time.time(), "error": type(exc).__name__})
-        return {"processed": 0, "failed": len(pending), "pending": len(pending)}
+        remaining = len(list((state / "hook-queue").glob("*.json")))
+        return {"processed": 0, "failed": remaining, "pending": remaining}
     atomic(state / "hook-health.json", {"at": time.time(), "worker_pid": os.getpid(), "sync": result})
     # A degraded scan is complete but excluded one or more invalid sources. The
     # fresh healthy subset may be injected with an explicit warning. Source
@@ -484,7 +548,7 @@ def drain_queue(vault, state, housekeep=True):
         # moved file), so one event was counted twice once syncs got fast enough to overlap.
         with engine.store._connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            for path in pending:
+            for path in events:
                 (state / "hook-done").mkdir(parents=True, exist_ok=True)
                 try:
                     os.replace(path, state / "hook-done" / path.name)
@@ -505,8 +569,12 @@ def drain_queue(vault, state, housekeep=True):
             pass
         if housekeep:
             housekeeping(engine.store)
-        return {"processed": processed, "failed": 0, "pending": len(list((state / "hook-queue").glob("*.json")))}
-    return {"processed": 0, "failed": len(pending), "pending": len(pending)}
+        drained = {"processed": processed, "failed": 0, "pending": len(list((state / "hook-queue").glob("*.json")))}
+        if quarantined:
+            drained["quarantined"] = quarantined
+        return drained
+    remaining = len(list((state / "hook-queue").glob("*.json")))
+    return {"processed": 0, "failed": remaining, "pending": remaining}
 
 
 def main():
@@ -737,11 +805,44 @@ def main():
             if event == 'SessionStart' or relevant(query):
                 # The opening may carry its own machine-local budget (#140); never a vault preference.
                 limit = client_budget(args.harness, opening_budget(state, settings['context_chars']))
-                text = companion_context(store, limit, session, args.harness, query, receipt, warning, project=project)
+                own_notice, own_card = '', ''
+                if event == 'SessionStart' and payload.get('source') == 'compact':
+                    # The compaction summary can drop the open step. This session's own handoff card
+                    # holds it, while the opening shows Last-Session.md from the top, often another
+                    # session's card (#906). Read through the opening's own gated snapshot; its room
+                    # is taken from the opening, so the whole text stays inside the client's limit.
+                    try:
+                        from beyin_v3_companion import compact_card_notice
+                        own_notice, own_card = compact_card_notice(store, payload.get('session_id'))
+                    except Exception:
+                        own_notice, own_card = '', ''
+
+                def render(budget):
+                    return companion_context(store, max(0, budget - len(own_notice)), session, args.harness,
+                                             query, receipt, warning, project=project)
+
+                def shows_card(before, opening):
+                    # Whole in the text the client is finally given: cut at limit, fitted to its measure.
+                    return own_card in fit_client(args.harness, (before + opening)[:limit])
+
+                text = render(limit)
+                if own_notice and own_card in text:
+                    # The opening already shows the whole card: draw it again without the copy's room,
+                    # so the copy never costs the opening (#1409). Keep the first render if the roomier
+                    # one no longer shows the card, or is over the client's own measure: the smaller
+                    # render below could cut the card, and the session would lose its open step (#1420).
+                    roomy = companion_context(store, limit, session, args.harness, query, receipt, warning,
+                                              project=project)
+                    if shows_card(notice, roomy) and client_rebudget(args.harness, limit, notice + roomy) is None:
+                        text, own_notice = roomy, ''
+                notice += own_notice
                 smaller = client_rebudget(args.harness, limit, notice + text)
                 if smaller is not None:
                     limit = smaller
-                    text = companion_context(store, limit, session, args.harness, query, receipt, warning, project=project)
+                    text = render(limit)
+                if own_notice and shows_card(notice.replace(own_notice, '', 1), text):
+                    # An opening that still shows the whole card needs no copy of it.
+                    notice = notice.replace(own_notice, '', 1)
             else:
                 # Per-turn automatic context is strict: only meaningful lexical matches are
                 # injected, and an empty match injects nothing at all instead of a receipt

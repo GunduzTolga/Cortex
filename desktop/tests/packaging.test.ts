@@ -296,7 +296,8 @@ test('the installer CI builds is installed, opened and uninstalled on the same r
   // It cannot hold the job for ever, and what it saw is kept whether it passed or not: a Windows runner cannot be watched.
   assert.match(own, /^\s+timeout-minutes: \d+$/m);
   const kept = step.slice(own.length);
-  assert.match(kept, /^\n      - uses: actions\/upload-artifact@v4\n\s+if: \$\{\{ !cancelled\(\) \}\}\n\s+with:\n\s+name: desktop-kurulu-uygulama\n\s+path: desktop\/e2e\/screenshots\/kurulu\/\n/);
+  // Pinned to a commit like every action (actions-pinned.yml).
+  assert.match(kept, /^\n      - uses: actions\/upload-artifact@[0-9a-f]{40} # v4\n\s+if: \$\{\{ !cancelled\(\) \}\}\n\s+with:\n\s+name: desktop-kurulu-uygulama\n\s+path: desktop\/e2e\/screenshots\/kurulu\/\n/);
   // The installer itself is kept before the run, as it was: a run that fails does not take the week's copy with it.
   const uploads = [...workflow.matchAll(/name: (cortex-setup-windows|desktop-kurulu-uygulama|desktop-smoke-screenshots)/g)].map((found) => found[1]);
   assert.deepEqual(uploads, ['desktop-smoke-screenshots', 'cortex-setup-windows', 'desktop-kurulu-uygulama']);

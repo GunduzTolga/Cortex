@@ -243,5 +243,51 @@ class HookDoneLedgerTest(unittest.TestCase):
         self.assertTrue(path1.exists())
         self.assertFalse(path2.exists())
 
+    # From AvenoxBeyin 3.22.0 (#1311), MIT License, Copyright (c) 2026 Avenox: a scan stamp that
+    # cannot be read, is not finite or lies in the future (the clock stepped back) never stops cleanup.
+    def last_scan(self, value=None):
+        with closing(sqlite3.connect(self.store.database)) as db:
+            if value is not None:
+                db.execute("INSERT OR REPLACE INTO metadata(key,value) VALUES('hook_done_last_scan', ?)", (value,))
+                db.commit()
+            row = db.execute("SELECT value FROM metadata WHERE key='hook_done_last_scan'").fetchone()
+        return row[0] if row else None
+
+    def test_prune_recovers_from_malformed_and_nonfinite_last_scan_metadata(self):
+        for index, bad in enumerate(("corrupt", "inf", "-inf", "nan", "")):
+            with self.subTest(bad=bad):
+                key, old = self.marker(f"bad-meta-{index}")
+                self.last_scan(bad)
+                now = time.time() + index * (ledger.CHECK_INTERVAL_SECONDS + 120)
+                try:
+                    self.assertEqual(ledger.prune(self.store, now=now), 1)
+                    self.assertFalse(old.exists())
+                    self.assertTrue(ledger.acknowledged(self.state, key))
+                    # The next scan finds nothing left and records a readable stamp, which throttles again.
+                    self.assertEqual(ledger.prune(self.store, now=now + 1), 0)
+                    self.assertEqual(float(self.last_scan()), now + 1)
+                    with patch.object(Path, "glob", side_effect=AssertionError("unexpected directory scan")):
+                        self.assertEqual(ledger.prune(self.store, now=now + 2), 0)
+                finally:
+                    old.unlink(missing_ok=True)
+
+    def test_prune_recovers_from_future_last_scan_after_clock_step_back(self):
+        now = time.time()
+        key, old = self.marker("future-meta")
+        self.last_scan(str(now + 7 * 86400))
+        self.assertEqual(ledger.prune(self.store, now=now), 1)
+        self.assertFalse(old.exists())
+        self.assertTrue(ledger.acknowledged(self.state, key))
+        self.assertEqual(ledger.prune(self.store, now=now + 1), 0)
+        self.assertEqual(float(self.last_scan()), now + 1)
+        with patch.object(Path, "glob", side_effect=AssertionError("unexpected directory scan")):
+            self.assertEqual(ledger.prune(self.store, now=now + 2), 0)
+        # An empty hook-done directory with a future stamp also takes this clock's time.
+        self.last_scan(str(now + 7 * 86400))
+        self.assertEqual(ledger.prune(self.store, now=now + 5), 0)
+        self.assertEqual(float(self.last_scan()), now + 5)
+        with patch.object(Path, "glob", side_effect=AssertionError("unexpected directory scan")):
+            self.assertEqual(ledger.prune(self.store, now=now + 6), 0)
+
 if __name__ == "__main__":
     unittest.main()

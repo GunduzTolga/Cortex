@@ -9,45 +9,20 @@ import re
 import sys
 import time
 
-try:
-    from beyin_v3_hygiene import (
-        fold,
-        sensitive_excluded,
-        companion_names,
-        INBOX_WORDS,
-        TERMINAL_STATUSES,
-        _inbox_folder,
-        CODE_DIRS,
-        inbox_report,
-        read_inbox_settings,
-    )
-except ImportError:
-    _TR_FOLD = str.maketrans({'ş': 's', 'ğ': 'g', 'ü': 'u', 'ö': 'o', 'ç': 'c', 'ı': 'i', 'â': 'a', 'î': 'i', 'û': 'u'})
-
-    def fold(text):
-        import unicodedata
-        t = unicodedata.normalize('NFC', str(text or '')).replace('İ', 'i').replace('I', 'i').lower()
-        return unicodedata.normalize('NFC', t.replace('\u0307', '')).translate(_TR_FOLD)
-
-    def sensitive_excluded(name):
-        return False
-
-    def companion_names(vault, state=None):
-        return {'🔮 850-Companion', 'Companion', '850-Companion'}
-
-    INBOX_WORDS = re.compile(r'(?:inbox|inboxes|gelenkutusu|gelenkutum)')
-    TERMINAL_STATUSES = {'done', 'cancelled', 'kapandi'}
-    CODE_DIRS = {'node_modules', 'venv', '.venv', '__pycache__'}
-
-    def _inbox_folder(name, configured=None):
-        f = fold(name)
-        return 'inbox' in f or 'gelen' in f or 'kaynak' in f or 'source' in f or 'yakala' in f
-
-    def read_inbox_settings(state):
-        return {'enabled': False, 'max_items': 10, 'max_days': 7, 'folders': []}, False
-
-    def inbox_report(vault, state=None, max_items=10, max_days=7, now=None, folders=None):
-        return {'folders': [], 'attention': False, 'max_items': max_items, 'max_days': max_days}
+# Required: a fallback here once turned a failed import into an empty, healthy-looking inbox
+# report. The import error now reaches the caller. From AvenoxBeyin 3.22.0 (#1292),
+# MIT License, Copyright (c) 2026 Avenox.
+from beyin_v3_hygiene import (
+    fold,
+    sensitive_excluded,
+    companion_names,
+    INBOX_WORDS,
+    TERMINAL_STATUSES,
+    _inbox_folder,
+    CODE_DIRS,
+    inbox_report,
+    read_inbox_settings,
+)
 
 EXTENDED_TERMINAL_STATUSES = frozenset(TERMINAL_STATUSES | {'completed', 'tamamlandi', 'iptal', 'closed'})
 
@@ -92,6 +67,7 @@ def _is_safe_file(path: Path) -> bool:
 
 def _front_values(text: str, keys: tuple[str, ...], fold_values: bool = True) -> dict[str, str]:
     """Frontmatter values for given keys from JSON or flat YAML."""
+    text = text.lstrip('\ufeff')  # Notepad's UTF-8 BOM; sync's parser strips it before the --- line too
     if not text.startswith('---'):
         return {}
     lines = text.splitlines()
@@ -125,7 +101,16 @@ def _parse_timestamp(val: str) -> float | None:
     if not val or not isinstance(val, str):
         return None
     val_str = val.strip()
-    if re.fullmatch(r'\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?', val_str):
+    # +0300 (`date +%FT%T%z`, Templater's ZZ) is an offset as much as +03:00. An invalid one
+    # (+0360, +03:60) leaves the task undated here, before the legacy day-month-year search can
+    # read a fragment such as "17.09-1260" as a date. From AvenoxBeyin 3.22.0 (#1287),
+    # MIT License, Copyright (c) 2026 Avenox.
+    iso_match = re.fullmatch(r'\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?'
+                             r'(?:Z|([+-]\d{2}:?\d{2}))?', val_str)
+    if iso_match:
+        offset = iso_match[1]
+        if offset is not None and not re.fullmatch(r'[+-](?:[01][0-9]|2[0-3]):?[0-5][0-9]', offset):
+            return None
         try:
             dt = datetime.fromisoformat(val_str.replace('Z', '+00:00'))
             return dt.replace(tzinfo=timezone.utc).timestamp() if dt.tzinfo is None else dt.timestamp()
@@ -138,14 +123,14 @@ def _parse_timestamp(val: str) -> float | None:
             d, m, y = int(m_tr[1]), int(m_tr[2]), int(m_tr[3])
             try:
                 return datetime(y, m, d).timestamp()
-            except (ValueError, OverflowError):
+            except (ValueError, OverflowError, OSError):
                 return None
         m_slash = re.search(r'(\d{4})/(\d{2})/(\d{2})', val_str)
         if m_slash:
             y, m, d = int(m_slash[1]), int(m_slash[2]), int(m_slash[3])
             try:
                 return datetime(y, m, d).timestamp()
-            except (ValueError, OverflowError):
+            except (ValueError, OverflowError, OSError):
                 return None
         return None
 
@@ -162,7 +147,9 @@ def _parse_timestamp(val: str) -> float | None:
             # Naive datetime evaluates to start of local calendar day (#229 compatibility)
             dt = datetime(year, month, day)
             return dt.timestamp()
-    except (ValueError, OverflowError):
+    except (ValueError, OverflowError, OSError):
+        # Windows has no local timestamp before 1970 (1900-01-01): an undated task, not a failed
+        # scan. From AvenoxBeyin 3.23.0 (#1378), MIT License, Copyright (c) 2026 Avenox.
         return None
 
 
@@ -309,6 +296,32 @@ def _scan_keys(vault, state):
     return exclusions(state, vault)[0]
 
 
+def _head_private(head):
+    """Whether a note's opening frontmatter keeps it private, by the rule sync applies (#963).
+
+    `Visibility: Private`, `private: true`, `gizli: evet` and `tags: [gizli]` count, and a
+    visibility other than public or internal does too. Read without the sync engine.
+    """
+    try:
+        from beyin_v3 import effective_visibility, header_marks_private
+    except ImportError:
+        return True  # without the rule nothing is shown
+    if not head.startswith('---'):
+        return False
+    lines = head.splitlines()
+    end = next((i for i in range(1, len(lines)) if lines[i].strip() == '---'), None)
+    if end is None:
+        return False  # as _front_values: a header longer than the head is not read here
+    header = '\n'.join(lines[1:end]).strip()
+    if header.startswith('{'):
+        try:
+            data = json.loads(header)
+        except ValueError:
+            return False
+        return not isinstance(data, dict) or effective_visibility(data) not in ('public', 'internal')
+    return header_marks_private(lines[1:end])
+
+
 def _scan_allowed(path, vault, excluded, onerror=None):
     from beyin_v3_index import dir_key
     try:
@@ -318,8 +331,9 @@ def _scan_allowed(path, vault, excluded, onerror=None):
         if not _is_safe_file(path):
             return False
         with path.open(encoding='utf-8', errors='replace') as handle:
-            values = _front_values(handle.read(4096), ('visibility', 'trust', 'trusted'))
-        return values.get('visibility') != 'private' and values.get('trust') != 'untrusted' and values.get('trusted') != 'false'
+            head = handle.read(4096)
+        values = _front_values(head, ('trust', 'trusted'))
+        return (not _head_private(head) and values.get('trust') != 'untrusted' and values.get('trusted') != 'false')
     except OSError as exc:
         if onerror is not None:
             onerror(exc)
@@ -397,8 +411,18 @@ def scan_stale_tasks(vault: Path, now: float, stale_days: int = 14, state: Path 
                 except OSError as exc:
                     scan_error(exc)
                     continue
-                # A fenced example (`status: done`, `# Heading`) is not the task's own status or title.
-                live_lines = list(_live_lines(text.splitlines()))
+                # A fenced example (`status: done`, `# Heading`) is not the task's own status or title,
+                # nor is a line indented by four spaces or a tab: an indented code example, also under a
+                # list item or a paragraph line, where Markdown would not call it code but reading it
+                # would let an example close a live task. Frontmatter (a `# yaml comment`) is not body.
+                # From AvenoxBeyin 3.22.1 (#1369), MIT License, Copyright (c) 2026 Avenox.
+                lines = text.splitlines()
+                if lines and lines[0].strip() == '---':
+                    end = next((i for i in range(1, len(lines)) if lines[i].strip() == '---'), None)
+                    if end is not None:
+                        lines = lines[end + 1:]
+                live_lines = [line.strip() for line in _live_lines(lines)
+                              if not re.match(r'^(?: {4}| {0,3}\t)', line)]
 
                 status_val = _front_values(text[:4096], ('status', 'durum'), fold_values=True)
                 status = status_val.get('status') or status_val.get('durum') or 'open'
@@ -408,7 +432,7 @@ def scan_stale_tasks(vault: Path, now: float, stale_days: int = 14, state: Path 
                 # Check markdown content for status / checkboxes if not terminal from frontmatter
                 if status not in EXTENDED_TERMINAL_STATUSES:
                     for line in live_lines:
-                        m = re.match(r'(?i)^status:\s*([a-zA-Z_-]+)', line.strip())
+                        m = re.match(r'(?i)^status:\s*([a-zA-Z_-]+)', line)
                         if m:
                             st = m.group(1).lower()
                             if st in EXTENDED_TERMINAL_STATUSES:
@@ -423,9 +447,8 @@ def scan_stale_tasks(vault: Path, now: float, stale_days: int = 14, state: Path 
                 title = raw_title_val.get('title') or raw_title_val.get('baslik') or ''
                 if not title:
                     for line in live_lines:
-                        sline = line.strip()
-                        if sline.startswith('#'):
-                            title = sline.lstrip('#').strip()
+                        if line.startswith('#'):
+                            title = line.lstrip('#').strip()
                             break
                 if not title:
                     title = f.replace('.md', '')

@@ -38,19 +38,25 @@ jobs:
     env:
       HAS_KEY: ${{ secrets.CORTEX_KEYSTORE_BASE64 != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       # Capacitor's CLI asks for Node 24.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: mobile/package-lock.json
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
+      # Gradle wants JDK 21. The runner image ships Temurin 21 (JAVA_HOME_21_X64), so no setup action is needed and
+      # nothing here has to be pinned to a commit (actions-pinned.yml).
+      - name: Java 21
+        run: |
+          test -x "$JAVA_HOME_21_X64/bin/java"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          "$JAVA_HOME_21_X64/bin/java" -version
 
       - name: Bagimliliklar
         run: npm ci
@@ -72,7 +78,8 @@ jobs:
 
       - name: APK (debug)
         working-directory: mobile/android
-        run: ./gradlew --no-daemon assembleDebug -PcortexVersionCode=${{ github.run_number }} -PcortexVersionName=$CORTEX_VERSION
+        # Through scripts/gradle-ci.sh: a 429 from Maven Central is tried again, up to three times.
+        run: ../scripts/gradle-ci.sh assembleDebug -PcortexVersionCode=${{ github.run_number }} -PcortexVersionName=$CORTEX_VERSION
 
       - name: Imzali APK (release)
         if: env.HAS_KEY == 'true' && github.event_name != 'pull_request'
@@ -85,7 +92,7 @@ jobs:
         run: |
           export CORTEX_KEYSTORE="$RUNNER_TEMP/cortex.jks"
           echo "$KEYSTORE_BASE64" | base64 -d > "$CORTEX_KEYSTORE"
-          ./gradlew --no-daemon assembleRelease -PcortexVersionCode=${{ github.run_number }} -PcortexVersionName=$CORTEX_VERSION
+          ../scripts/gradle-ci.sh assembleRelease -PcortexVersionCode=${{ github.run_number }} -PcortexVersionName=$CORTEX_VERSION
           rm -f "$CORTEX_KEYSTORE"
 
       - name: Dosya adlari
@@ -97,7 +104,7 @@ jobs:
           fi
           (cd apk && sha256sum *.apk | tee SHA256SUMS.txt)
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: cortex-telefon-apk
           path: mobile/apk/

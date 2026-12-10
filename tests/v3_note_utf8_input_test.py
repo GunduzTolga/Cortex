@@ -206,6 +206,55 @@ class NoteUtf8InputTest(unittest.TestCase):
             self.assertRegex(output['message'], r'source is not valid UTF-8: CESU-8 encoded U\+1F600')
         self.nothing_written()
 
+    def test_nul_bytes_are_rejected_on_write_but_existing_corrupt_notes_can_be_repaired(self):
+        # From AvenoxBeyin 3.22.0 (#1306), MIT License, Copyright (c) 2026 Avenox.
+        # An agent that writes "\x003_file.json" for "03_file.json" left a NUL in the note: most
+        # editors show it as nothing, git takes the note for a binary file, and search breaks there.
+        # 1. A new note (note-edit content, note-create text or metadata) or task is refused.
+        with self.assertRaisesRegex(ValueError, r'content .*NUL'):
+            self.engine.note_edit({'source': 'new.md', 'expected_sha256': None, 'content': 'ok \x003_file.json\n'})
+        with self.assertRaisesRegex(ValueError, r'text .*NUL'):
+            self.engine.note_create('notes/bad-nul.md', 'body \x00 end')
+        with self.assertRaisesRegex(ValueError, r'metadata\.title .*NUL'):
+            self.engine.note_create('notes/bad-nul.md', 'body', {'title': 'bad\x00title'})
+        with self.assertRaisesRegex(ValueError, r'metadata\.facts key .*NUL'):
+            self.engine.note_create('notes/bad-nul.md', 'body', {'facts': {'k\x00': 'v'}})
+        with self.assertRaisesRegex(ValueError, r'text .*NUL'):
+            self.engine.task_create('tasks/bad-nul.md', 'body \x00',
+                                    {'id': 'nul-task', 'owner': 'Synthetic', 'status': 'active'})
+        # The CLI answers with a clean JSON error and no traceback.
+        for args, payload in (
+            (('note-edit',), {'source': 'new.md', 'expected_sha256': None, 'content': 'a\x00b'}),
+            (('note-create',), {'source': 'notes/bad-nul.md', 'text': 'a\x00b'}),
+        ):
+            with self.subTest(cli=args):
+                done = self.run_raw(*args, data=json.dumps(payload).encode('utf-8'))
+                self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+                output = json.loads(done.stdout if args[0] == 'note-edit' else done.stderr)
+                self.assertEqual(output['error'], 'ValueError')
+                self.assertIn('NUL', output['message'])
+                self.assertNotIn(b'Traceback', done.stderr)
+        self.nothing_written()
+
+        # 2. A NUL in edits[].new leaves the existing note byte for byte.
+        path = self.vault / 'Threads.md'
+        path.write_bytes(b'alpha\nbeta\n')
+        request = {'source': 'Threads.md', 'expected_sha256': self.engine.note_read('Threads.md')['sha256']}
+        with self.assertRaisesRegex(ValueError, r'edits\[0\]\.new .*NUL'):
+            self.engine.note_edit(dict(request, edits=[{'old': 'alpha', 'new': 'alpha\x00'}]))
+        self.assertEqual(path.read_bytes(), b'alpha\nbeta\n')
+        self.assertFalse((self.vault / LOCAL_DIRECTORY / 'backups').exists())
+
+        # 3. A note that already holds a NUL is repaired with it in edits[].old and a clean edits[].new.
+        corrupt = self.vault / 'corrupt.md'
+        corrupt.write_bytes(b'before \x003_file.json\nafter\n')
+        read_back = self.engine.note_read('corrupt.md')
+        self.assertIn('\x00', read_back['content'])
+        repaired = self.engine.note_edit({'source': 'corrupt.md', 'expected_sha256': read_back['sha256'],
+                                          'edits': [{'old': 'before \x003_file.json', 'new': 'before 03_file.json'}]})
+        self.assertEqual(repaired['status'], 'written')
+        self.assertEqual(corrupt.read_bytes(), b'before 03_file.json\nafter\n')
+
 
 if __name__ == '__main__':
     unittest.main()

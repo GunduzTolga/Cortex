@@ -279,6 +279,64 @@ class NoteEditTest(unittest.TestCase):
         self.assertEqual(error.returncode, 1)
         self.assertEqual(json.loads(error.stdout)['status'], 'error')
 
+    # From AvenoxBeyin 3.22.0 (#1271), MIT License, Copyright (c) 2026 Avenox.
+    def test_note_edit_reply_carries_the_opening_hygiene_line_when_over_limit(self):
+        from beyin_v3_companion import DEFAULT_DIRECTORY, hygiene, hygiene_notice, save_limits
+
+        source = f'{DEFAULT_DIRECTORY}/Threads.md'
+        self.write(source, b'seed\r\n')
+        save_limits(self.state, {'Threads.md': 1000})
+        # Characters as stored, not bytes: Turkish letters count once, CRLF twice.
+        at_limit = ('# Threads\r\n' + 'şğüöçıİ' * 140).ljust(998, 'ğ') + '\r\n'
+        result = self.engine.note_edit(self.request('seed\r\n', at_limit, source))
+        self.assertEqual(result['status'], 'written')
+        self.assertNotIn('hygiene_notice', result)
+
+        longer = at_limit[:-2] + '🔮\r\n'
+        file = Path(self.temp.name) / 'request.json'
+        file.write_text(json.dumps(self.request(at_limit, longer, source)), encoding='utf-8')
+        done = self.run_cli('note-edit', None, '--file', str(file))
+        self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+        result = json.loads(done.stdout)
+        self.assertEqual(result['status'], 'written')
+        expected = hygiene_notice(hygiene(self.vault, self.state, ('Threads.md',)))
+        self.assertIn('Memory hygiene: Threads.md is 1001 chars (limit 1000).', expected)
+        self.assertEqual(result.get('hygiene_notice'), expected.strip())
+
+        unchanged = self.engine.note_edit(self.request(longer, longer, source))
+        self.assertEqual(unchanged['status'], 'unchanged')
+        self.assertNotIn('hygiene_notice', unchanged)
+
+    def test_note_edit_uses_parallel_last_session_guidance_and_respects_disabled_limit(self):
+        from beyin_v3_companion import DEFAULT_DIRECTORY, save_limits
+        from beyin_v3_parallel import save_settings
+
+        source = f'{DEFAULT_DIRECTORY}/Last-Session.md'
+        self.write(source, b'seed')
+        save_limits(self.state, {'Last-Session.md': 1200})
+        save_settings(self.state, True)
+        result = self.engine.note_edit(self.request('seed', 'ş' * 1243, source))
+        notice = result.get('hygiene_notice', '')
+        self.assertIn('Memory hygiene: Last-Session.md is 1243 chars (limit 1200).', notice)
+        self.assertIn('Only edit your own card', notice)
+        self.assertNotIn('companion-compact', notice)
+
+        save_limits(self.state, {'Last-Session.md': 0})
+        disabled = self.engine.note_edit(self.request('ş' * 1243, 'ğ' * 1244, source))
+        self.assertEqual(disabled['status'], 'written')
+        self.assertNotIn('hygiene_notice', disabled)
+
+    def test_note_edit_ignores_same_named_file_outside_main_companion(self):
+        from beyin_v3_companion import DEFAULT_DIRECTORY, save_limits
+
+        self.write(f'{DEFAULT_DIRECTORY}/Last-Session.md', b'seed')
+        source = 'projects/örnek/Last-Session.md'
+        self.write(source, b'seed')
+        save_limits(self.state, {'Last-Session.md': 1200})
+        result = self.engine.note_edit(self.request('seed', 'ş' * 1243, source))
+        self.assertEqual(result['status'], 'written')
+        self.assertNotIn('hygiene_notice', result)
+
     def test_installed_entry_ships_helper_and_keeps_json_in_human_mode(self):
         installed = subprocess.run(
             [sys.executable, str(ROOT / 'scripts/install_v3.py'), '--vault', str(self.vault),

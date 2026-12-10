@@ -7,6 +7,7 @@ would make a delayed duplicate eligible again.
 """
 from contextlib import contextmanager, closing
 import json
+import math
 from pathlib import Path
 import re
 import sqlite3
@@ -69,7 +70,16 @@ def prune(store, now=None):
     with store._connect() as db:
         db.execute("BEGIN IMMEDIATE")
         previous = db.execute("SELECT value FROM metadata WHERE key='hook_done_last_scan'").fetchone()
-        if previous is not None and now - float(previous[0]) < CHECK_INTERVAL_SECONDS:
+        # Only a readable stamp from this clock's past throttles the scan. A damaged value used to
+        # stop every later cleanup with an error, and a stamp from the future (the clock stepped
+        # back, or another machine's clock) held it off until that time came; the next empty scan
+        # writes this clock's time again. From AvenoxBeyin 3.22.0 (#1311), MIT License,
+        # Copyright (c) 2026 Avenox.
+        try:
+            last = float(previous[0]) if previous is not None else None
+        except (TypeError, ValueError):
+            last = None
+        if last is not None and math.isfinite(last) and 0 <= now - last < CHECK_INTERVAL_SECONDS:
             return 0
         db.execute(_CREATE)
         for path in done.glob("*.json"):
@@ -149,6 +159,9 @@ def summary(state, harnesses):
             except sqlite3.OperationalError as exc:
                 if not _missing_table(exc):
                     raise
+    # enqueue_event stores a payload without hook_event_name as event None (JSON null, NULL in the
+    # ledger); beside a named event, sorting that set raised TypeError and doctor failed.
     lifecycle = {name: {"status": "observed_metadata" if events else "never_seen",
-                        "events": sorted(events)} for name, events in observed.items()}
+                        "events": sorted({e if isinstance(e, str) else "unknown" for e in events})}
+                 for name, events in observed.items()}
     return {"acknowledged_events": count, "lifecycle": lifecycle}

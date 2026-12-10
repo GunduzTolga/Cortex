@@ -1,4 +1,5 @@
 """Unit tests for mobile / external ingest server (Issue #288 Item 4)."""
+from io import BytesIO
 import json
 from pathlib import Path
 import sys
@@ -8,6 +9,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from unittest.mock import Mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'template/.claude/scripts'))
@@ -229,6 +231,79 @@ class IngestServerTest(unittest.TestCase):
         with urllib.request.urlopen(urllib.request.Request(url, data=b'native capture')) as response:
             self.assertEqual(response.status, 201)
             self.assertIsNone(response.headers.get('Access-Control-Allow-Origin'))
+
+    # From AvenoxBeyin 3.22.0 (#1238), MIT License, Copyright (c) 2026 Avenox.
+    def test_plain_text_that_also_reads_as_json_is_saved_as_written(self):
+        server = ingest_server.create_server(self.vault, port=0)
+        thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.01}, daemon=True)
+        thread.start()
+        self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join(2)))
+        url = f'http://127.0.0.1:{server.server_address[1]}/ingest'
+        # A year, a list or a quoted line is valid JSON, but text/plain asks for the text itself.
+        for body in ('2026', '[1, 2, 3]', 'true', '"Hayal gücü bilgiden önemlidir"'):
+            with self.subTest(body=body):
+                request = urllib.request.Request(url, data=body.encode('utf-8'),
+                                                 headers={'Content-Type': 'text/plain; charset=utf-8'})
+                with urllib.request.urlopen(request) as response:
+                    self.assertEqual(response.status, 201)
+                    saved = self.vault / json.loads(response.read().decode('utf-8'))['file']
+                self.assertEqual(saved.read_text(encoding='utf-8').rstrip().splitlines()[-1], body)
+        # A JSON object keeps its fields whatever the header says, as before.
+        request = urllib.request.Request(url, data=json.dumps({'title': 'Başlık', 'text': 'gövde'}).encode('utf-8'),
+                                         headers={'Content-Type': 'text/plain'})
+        with urllib.request.urlopen(request) as response:
+            saved = self.vault / json.loads(response.read().decode('utf-8'))['file']
+        self.assertIn('# Başlık', saved.read_text(encoding='utf-8'))
+
+    def post_in_memory(self, body, content_type):
+        handler = object.__new__(ingest_server.IngestHandler)
+        handler.path = '/ingest'
+        handler.vault = self.vault
+        handler.headers = {'Content-Type': content_type, 'Content-Length': str(len(body))}
+        handler._send_json = Mock()
+        with BytesIO(body) as handler.rfile:
+            handler.do_POST()
+        handler._send_json.assert_called_once()
+        return handler._send_json.call_args.args
+
+    def test_long_plain_text_number_is_saved_without_json_conversion(self):
+        body = b'7' * 5000
+        status, response = self.post_in_memory(body, 'text/plain')
+        self.assertEqual(status, 201)
+        self.assertTrue((self.vault / response['file']).read_bytes().endswith(body + b'\n'))
+
+    def test_ingest_content_type_uses_media_type_only(self):
+        for content_type, expected in (
+            ('Application/JSON; charset=utf-8', b'capture'),
+            ('text/plain; profile="application/json"', b'"capture"'),
+        ):
+            with self.subTest(content_type=content_type):
+                status, response = self.post_in_memory(b'"capture"', content_type)
+                self.assertEqual(status, 201)
+                self.assertEqual((self.vault / response['file']).read_bytes().splitlines()[-1], expected)
+
+    def test_loopback_refuses_a_foreign_host_header(self):
+        # A page whose own domain was resolved to 127.0.0.1 sends that domain in Host: refused,
+        # with or without a token, and nothing is written.
+        for token in (None, "test-secret-token"):
+            server = ingest_server.create_server(self.vault, port=0, token=token)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            self.addCleanup(lambda: (server.shutdown(), server.server_close(), thread.join(2)))
+            base = f'http://127.0.0.1:{server.server_address[1]}'
+            for path, data in (('/health', None), ('/ingest', b'rebound capture'), ('/ingest', None)):
+                request = urllib.request.Request(base + path, data=data, method='POST' if data else 'GET',
+                                                 headers={'Host': 'attacker.example'})
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    urllib.request.urlopen(request)
+                self.assertEqual(caught.exception.code, 403)
+                caught.exception.close()
+            self.assertFalse((self.vault / '000-Inbox').exists())
+            with urllib.request.urlopen(urllib.request.Request(base + '/health')) as response:
+                self.assertEqual(response.status, 200)
+            server.shutdown()
+            server.server_close()
+            thread.join(2)
 
     def test_cli_ingest_server_help(self):
         import subprocess

@@ -8,6 +8,8 @@ Use `SyncEngine(vault_root, state_dir)`, then `sync()`. The runtime must be a de
 
 An ordinary Markdown file is indexed by its complete body with a stable ID derived from its relative path. Its visibility defaults to internal. A rename therefore removes the old ordinary-note ID and creates a new one. Explicit IDs persist across renames.
 
+Visibility is read the way Obsidian users write it and the phone app reads it, and it fails closed. The key and its value may be in any letter case (`Visibility: Private`, Turkish `İ` and `ı` included). A top-level `private` or `gizli` property makes the note private unless its value is an explicit no (empty, `false`, `no`, `n`, `off`, `0`, `hayır`, `yok`, `yanlış`), and so does a `private` or `gizli` tag, with or without `#`, or one below them (`private/banka`, `#gizli/finans`); `private-equity` or `gizlilik` are ordinary tags. Two visibility keys that name different values make the note private. Only `public` and `internal` open a note: any other value (`secret`, empty, a list) keeps it out of the index with the warning `invalid visibility`, as before. The index stores one lowercase `visibility`. Sync does not rewrite the note; `note-create`, `task-create` and `task-update` write the lowercase key. A header the bounded parser does not read is left out of the index when it carries such a property or tag (`tags: #gizli`). The same property nested under another key (`github:` then `private: true`) describes that thing, not the note.
+
 Canonical managed metadata is a JSON object between Markdown frontmatter delimiters. JSON objects are also valid YAML:
 
 ```markdown

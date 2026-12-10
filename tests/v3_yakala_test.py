@@ -6,6 +6,8 @@ popup/hotkey paths are never started.
 import json
 import os
 from pathlib import Path
+import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -149,6 +151,159 @@ class YakalaUnitTest(unittest.TestCase):
         self.assertIn('[[knowledge/concepts/baglam]]', card['body'])
         with self.assertRaises(ValueError):
             yakala.finish(self.vault, note['id'], ['knowledge/concepts/yok.md'])
+
+    # Web Clipper tests from AvenoxBeyin 3.18.0 (#908, #911) and 3.19.0, MIT License, Copyright (c) 2026 Avenox.
+    PUBLIC_DNS = [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('8.8.8.8', 443))]
+    NO_TOOLS = {name: None for name in ('npx', 'yt_dlp', 'whisper', 'pdftotext', 'ffmpeg')}
+
+    def test_web_clipper_body_keeps_page_headings_and_card_sections(self):
+        # Issue #908: the clipped page keeps its own headings, but a later re-capture note is the card's own.
+        article = ('Giriş paragrafı. ' * 15 + '\n\n## Kurulum\n\nİlk adım.\n\n```md\n## kod içinde başlık\n```\n\n'
+                   'Setext başlık\n=============\n\n# Tek diyez\n\n## Kaynaklar ve Şifre Arşivi\n\nSon cümle.')
+        for heading in ('Icerik', 'İçerik'):
+            with self.subTest(heading=heading):
+                url = 'https://ornek.com/' + ('a' if heading == 'Icerik' else 'b')
+                path = self.vault / INBOX / ('clip-' + url[-1] + '.md')
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with open(path, 'w', encoding='utf-8', newline='\n') as handle:
+                    handle.write('---\ntur: yakala\ndurum: bekliyor\nkaynak_turu: ""\nbaslik: "Yazı"\nurl: "' + url + '"\n'
+                                 'arac: web-clipper\nvisibility: internal\n---\n# Yazı\n\n## Neden\n\n\n\n## Kaynak\n\n'
+                                 + url + '\n\n## Secim\n\n\n\n## ' + heading + '\n\n' + article + '\n')
+                with patch.object(yakala, 'tools', return_value=self.NO_TOOLS), \
+                        patch.object(socket, 'getaddrinfo', return_value=self.PUBLIC_DNS):
+                    yakala.capture(self.vault, url=url, why='fiyat bölümüne tekrar bak')
+                    entry = yakala.process(self.vault, [path.stem])['kartlar'][0]
+                self.assertEqual((entry['durum'], entry['yontem'], entry['karakter']), ('cikarildi', 'web-clipper', len(article)))
+                raw = (self.vault / entry['ham']).read_text(encoding='utf-8')
+                source = raw.split(':baslangic -->\n', 1)[1].rsplit('\n<!-- yakala-kaynak:', 1)[0]
+                self.assertEqual(source, article)  # the whole page, byte for byte, behind the untrusted boundary
+                self.assertNotIn('fiyat bölümüne', raw)
+                card = path.read_text(encoding='utf-8')
+                for page_text in ('Giriş paragrafı.', '## Kurulum', 'kod içinde', 'Son cümle.'):
+                    self.assertNotIn(page_text, card)
+                self.assertIn('## ' + heading + '\n\nTam metin ham dosyaya tasindi: `' + entry['ham'] + '`', card)
+                self.assertIn('## Yeniden yakalandi (', card)
+                self.assertIn('fiyat bölümüne tekrar bak', card)
+
+    def test_web_clipper_card_cut_by_an_older_isle_is_rebuilt_not_overwritten(self):
+        # Until this fix `isle` moved only the intro to the raw file and left the page's later
+        # sections in the card under the pointer. Running `isle <id>` again joins both halves.
+        intro = 'Giriş paragrafı, Şifre ve Arşiv. ' * 8
+        rest = '## Birinci bölüm\n\nGövde metni.\n\n## İkinci bölüm\n\n' + 'Son metin. ' * 10
+        folder = self.vault / INBOX
+        (folder / '.ham').mkdir(parents=True)
+
+        def legacy_card(name, url, kart=None, yontem='web-clipper', with_raw=True):
+            ham = INBOX + '/.ham/' + name + '.md'
+            path = folder / (name + '.md')
+            with open(path, 'w', encoding='utf-8', newline='\n') as handle:
+                handle.write('---\ntur: yakala\ndurum: cikarildi\nbaslik: "Yazı"\nurl: "' + url + '"\narac: web-clipper\n'
+                             'visibility: internal\nyontem: "web-clipper"\nham: "' + ham + '"\n---\n# Yazı\n\n'
+                             '## Neden\n\n\n\n## Kaynak\n\n' + url + '\n\n## Secim\n\n\n\n## Icerik\n\n'
+                             'Tam metin ham dosyaya tasindi: `' + ham + '`\n\n' + rest + '\n')
+            if with_raw:
+                mark = '<!-- yakala-kaynak:' + 'ab' * 16
+                with open(self.vault / ham, 'w', encoding='utf-8', newline='\n') as handle:
+                    handle.write('---\ntur: yakala-ham\nkart: ' + json.dumps(kart or INBOX + '/' + name + '.md', ensure_ascii=False)
+                                 + '\nbaslik: "Yazı"\nurl: "' + url + '"\nyontem: "' + yontem + '"\n'
+                                 'cikarildi: "2026-11-20T10:00:00"\nvisibility: private\nkaynak_guveni: guvenilmeyen\n---\n'
+                                 '## Güvenilmeyen kaynak metni\n\nBu kaynak bloğu yalnız bu işaretle biter: `' + mark
+                                 + ':bitis -->`.\n\n## Kaynak içeriği\n\n' + mark + ':baslangic -->\n' + intro.strip()
+                                 + '\n' + mark + ':bitis -->\n')
+            return path
+
+        def isle(path):
+            with patch.object(yakala, 'tools', return_value=self.NO_TOOLS), \
+                    patch.object(socket, 'getaddrinfo', return_value=self.PUBLIC_DNS), \
+                    patch.object(yakala, 'via_defuddle', return_value=None), patch.object(yakala, 'via_stdlib', return_value=None):
+                return yakala.process(self.vault, [path.stem])['kartlar'][0]
+
+        def source(ham):
+            raw = (self.vault / ham).read_text(encoding='utf-8')
+            return raw.split(':baslangic -->\n', 1)[1].rsplit('\n<!-- yakala-kaynak:', 1)[0]
+
+        path = legacy_card('eski', 'https://ornek.com/eski')
+        entry = isle(path)
+        self.assertEqual((entry['durum'], entry['yontem']), ('cikarildi', 'web-clipper'))
+        self.assertEqual(source(entry['ham']), intro.strip() + '\n\n' + rest.strip())
+        self.assertIn('ham dosyadaki', entry['not'])
+        card = path.read_text(encoding='utf-8')
+        self.assertTrue(card.endswith('## Icerik\n\nTam metin ham dosyaya tasindi: `' + entry['ham'] + '`\n'))
+        self.assertNotIn('Gövde metni.', card)
+        # A repaired card holds only the pointer: another run keeps the raw file untouched without refetching.
+        before = (self.vault / entry['ham']).read_bytes()
+        again = isle(path)
+        self.assertEqual((again['durum'], again['yontem']), ('cikarildi', 'web-clipper'))
+        self.assertEqual((self.vault / entry['ham']).read_bytes(), before)
+        # Raw file of another card, of another method or missing: nothing is joined or overwritten.
+        for name, options in (('baska', {'kart': INBOX + '/diger.md'}), ('defuddle', {'yontem': 'defuddle'}),
+                              ('yok', {'with_raw': False})):
+            with self.subTest(name=name):
+                path = legacy_card(name, 'https://ornek.com/' + name, **options)
+                ham = INBOX + '/.ham/' + name + '.md'
+                before = (self.vault / ham).read_bytes() if options.get('with_raw', True) else None
+                card = path.read_bytes()
+                self.assertEqual(isle(path)['durum'], 'hata')
+                if before is None:
+                    self.assertFalse((self.vault / ham).exists())
+                else:
+                    self.assertEqual((self.vault / ham).read_bytes(), before)
+                self.assertIn('Gövde metni.'.encode('utf-8'), path.read_bytes())
+                self.assertEqual(path.read_bytes().split(b'\n---\n', 1)[1].strip(), card.split(b'\n---\n', 1)[1].strip())
+
+    def test_web_clipper_rerun_preserves_existing_raw_without_network_overwrite(self):
+        # Running `yakala isle <id>` again on an already extracted Web Clipper card must not
+        # fall through to network fetchers (defuddle/http) or overwrite the clipped raw file.
+        url = 'https://ornek.com/paywalled-article'
+        article = ('Gercek tam makale icerigi burada duruyor. ' * 8 + '\n\nParagraf iki.')
+        path = self.vault / INBOX / 'clip-rerun.md'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            '---\ntur: yakala\ndurum: bekliyor\nkaynak_turu: makale\nbaslik: "Paywall"\nurl: "' + url + '"\n'
+            'arac: web-clipper\nvisibility: internal\n---\n# Paywall\n\n## Kaynak\n\n' + url + '\n\n## Icerik\n\n'
+            + article + '\n', encoding='utf-8', newline='\n')
+        with patch.object(yakala, 'tools', return_value=self.NO_TOOLS), \
+                patch.object(socket, 'getaddrinfo', return_value=self.PUBLIC_DNS):
+            first = yakala.process(self.vault, [path.stem])['kartlar'][0]
+        self.assertEqual((first['durum'], first['yontem']), ('cikarildi', 'web-clipper'))
+        raw_path = self.vault / first['ham']
+        before = raw_path.read_bytes()
+        with patch.object(yakala, 'tools', return_value=self.NO_TOOLS), \
+                patch.object(socket, 'getaddrinfo', return_value=self.PUBLIC_DNS), \
+                patch.object(yakala, 'via_defuddle', return_value='Please sign in to read this article. ' * 8) as defuddle, \
+                patch.object(yakala, 'via_stdlib', return_value='Login required') as stdlib:
+            second = yakala.process(self.vault, [path.stem])['kartlar'][0]
+        defuddle.assert_not_called()
+        stdlib.assert_not_called()
+        self.assertEqual((second['durum'], second['yontem']), ('cikarildi', 'web-clipper'))
+        self.assertEqual(raw_path.read_bytes(), before)
+        self.assertIn('Paragraf iki.', raw_path.read_text(encoding='utf-8'))
+
+    def test_web_clipper_pointer_on_a_card_turned_youtube_still_reaches_the_transcript_path(self):
+        # The "already in the raw file" marker is not page text. A processed Web Clipper card whose
+        # kaynak_turu is later edited to youtube goes to the transcript path as before.
+        url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'
+        path = self.vault / INBOX / 'clip-video.md'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            '---\ntur: yakala\ndurum: bekliyor\nkaynak_turu: makale\nbaslik: "Video"\nurl: "' + url + '"\n'
+            'arac: web-clipper\nvisibility: internal\n---\n# Video\n\n## Kaynak\n\n' + url + '\n\n## Icerik\n\n'
+            + 'Video sayfasinin Web Clipper ile yakalanan aciklama metni. ' * 6 + '\n', encoding='utf-8', newline='\n')
+        with patch.object(yakala, 'tools', return_value=self.NO_TOOLS), \
+                patch.object(socket, 'getaddrinfo', return_value=self.PUBLIC_DNS):
+            first = yakala.process(self.vault, [path.stem])['kartlar'][0]
+        self.assertEqual((first['durum'], first['yontem']), ('cikarildi', 'web-clipper'))
+        raw_path = self.vault / first['ham']
+        before = raw_path.read_bytes()
+        text = re.sub(r'(?m)^kaynak_turu: .*$', 'kaynak_turu: youtube', path.read_text(encoding='utf-8'))
+        path.write_text(text, encoding='utf-8', newline='\n')
+        with patch.object(yakala, 'tools', return_value=self.NO_TOOLS), \
+                patch.object(socket, 'getaddrinfo', return_value=self.PUBLIC_DNS), \
+                patch.object(yakala, 'via_youtube', return_value=(None, None, 'yt-dlp yok')) as transcript:
+            second = yakala.process(self.vault, [path.stem])['kartlar'][0]
+        transcript.assert_called_once()
+        self.assertEqual((second['durum'], second['not']), ('hata', 'yt-dlp yok'))
+        self.assertEqual(raw_path.read_bytes(), before)
 
     def test_extract_reads_only_inside_the_vault_and_only_web_addresses(self):
         none = {name: None for name in ('npx', 'yt_dlp', 'whisper', 'pdftotext', 'ffmpeg')}

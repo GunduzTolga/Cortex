@@ -15,9 +15,20 @@ import sqlite3
 # ASCII only (?a), so a non-ASCII letter cannot turn into an identifier character.
 # SECRET_KEY, AWS_SECRET_ACCESS_KEY, SSH_PRIVATE_KEY and DB_PASS end in KEY or PASS rather than in
 # the bare word, so those endings are listed too; the name must still end there (SECRET_KEY_ID stays).
-_SECRET_NAME = (r"(?a:(?:[a-z_][a-z0-9_]*_|_)?)"
-                r"(?:api[_ -]?key|access[_ -]?token|token|secret[_ -]?(?:access[_ -]?)?key|"
-                r"private[_ -]?key|secret|password|passwd|pass)")
+# From AvenoxBeyin 3.19.0 (#1019) and 3.20.0 (#1023, #1025), MIT License, Copyright (c) 2026 Avenox.
+# clientSecret, ENCRYPTION_KEY, SIGNING_KEY, masterKey and the Turkish parola, parolası, şifre and
+# şifrem follow the same value rules; a longer word (şifreniz, parolalar) is not the name. Azure
+# connection strings hold AccountKey= and SharedAccessKey=; SharedAccessKeyName, which names the
+# policy, stays text. A camelCase prefix needs no underscore: an upper-case letter marks the seam
+# (authToken, dbPassword, stripeSecretKey). The seam is case-sensitive, so tokenizer, maxTokens and
+# passwordHash stay text, as do glued upper-case names such as MYSECRET. The short word pass keeps
+# its underscore prefix only: renderPass and firstPass in code are not credentials.
+_TURKISH_NAME = r"(?:parola(?:sı)?|(?:şifre|sifre)m?)"
+_SECRET_WORD = (r"(?:api[_ -]?key|access[_ -]?token|token|secret[_ -]?(?:access[_ -]?)?key|"
+                r"private[_ -]?key|(?:client|encryption|signing|master)[_ -]?(?:key|secret)|"
+                r"(?:account|shared[_ -]?access)[_ -]?key|secret|password|passwd|" + _TURKISH_NAME + ")")
+_SECRET_NAME = (r"(?:(?a:(?:[a-z_][a-z0-9_]*_|_)?)(?:" + _SECRET_WORD + r"|pass)"
+                r"|(?-i:[a-z][a-zA-Z0-9]*(?=[A-Z]))" + _SECRET_WORD + ")")
 # A value that only names where the secret comes from is not the secret, whatever the name says: a
 # dotted reference (tokenizer.eos_token, settings.SECRET) or a call or subscript that closes and ends
 # the value (os.getenv(...), userdata.get(...), form.cleaned_data[...]). The reference starts with a
@@ -32,9 +43,90 @@ _SPECIAL_TOKEN = (r"""(?a:<\|?/?[a-z][a-z_./-]{0,60}(?:_?\d{1,4})?\|?>|\[(?-i:[A
 _CODE_REFERENCE = (r"""(?a:(?-i:[a-z_])[a-z_]*(?=[.(\[])(?:\.[a-z_]+|\([^()\n]*\)|\[[^\[\]\n]*\])+)""")
 _NOT_A_SECRET = (r"""(?!\\{0,8}["\'`]?""" + _SPECIAL_TOKEN + r"""\\{0,8}["\'`]?""" + _VALUE_END +
                  r"""|""" + _CODE_REFERENCE + _VALUE_END + r""")""")
-# A backtick quotes a value as " and ' do (TOKEN=`...` is masked whole); an unquoted value ends at one,
-# so `GITHUB_TOKEN=...` keeps its closing backtick and `SECRET_KEY=` shown in Markdown stays a label.
-_SECRET_VALUE = _NOT_A_SECRET + r"""(?:\\{0,8}["\'\x60]\S{8,}\\{0,8}["\'\x60]|[^"\'\x60\s,;][^\x60\s,;]{7,})"""
+# The same rule for a whole value already cut out (an XML element's text).
+_REFERENCE_VALUE = re.compile(r"(?i)" + _SPECIAL_TOKEN + r"|" + _CODE_REFERENCE)
+
+# From AvenoxBeyin 3.18.0 (#907) and 3.19.0 (#919), MIT License, Copyright (c) 2026 Avenox.
+# A value is masked whole or not at all: a mask that reports success but leaves the tail of the value
+# in the note (TOKEN=`abcd`efgh` masked up to the inner backtick) is the worst outcome. A backtick
+# therefore no longer quotes a value the way " and ' do; Markdown inline code has its own rules below.
+_LINE_END = r"(?=[ \t]*(?:\r?\n|\Z))"
+# What may follow a closing backtick run and stay outside the mask: up to three punctuation marks
+# before a space or the end ("`value`.", "`value`, sonra"). Typographic marks count too: macOS
+# replaces quotes and dots as the user types ("“`NAME=value`” dedi", "`NAME=value`… sonra").
+_AFTER_VALUE = (r"""[.,;:!?)\]}'"*_~|\u2019\u201d\u00bb\u203a\u2026\u2014\u2013]{0,3}"""
+                r"""(?:\s|\Z)""")
+# A Turkish suffix after inline code ("`NAME=value`'yi ayarla", "`...`’nin") also follows a closing
+# run. It is lower case and bounded, so it cannot take a long piece of a value with it, and the
+# lookahead stays linear.
+_TURKISH_SUFFIX = r"['\u2019](?-i:[a-zçğıöşü]){1,20}(?=" + _AFTER_VALUE + ")"
+# A quoted value ends at its closing quote; a value that holds a quote after its closing quote
+# ("Xy7#kL9a"mN2) has to be written otherwise (known limit, as before).
+_QUOTED_VALUE = r"""\\{0,8}["\']\S{8,}\\{0,8}["\']"""
+
+
+def _unquoted_value(start=""):
+    """A value that no quote or backtick opens, kept inside one non-space token.
+
+    A comma or a semicolon ends it, so "token=Xy7kL9am,mode=fast" and "Password=Xy7kL9am;Database=foo"
+    keep the next setting. A backtick run that a value character follows belongs to the value
+    ("Xy7#kL9a`mN2$pQ4!"); a run that a space, the end, up to three punctuation marks before them or a
+    Turkish suffix follow closes the inline-code span around the assignment and stays outside
+    ("- `NAME=value`", "`NAME=value`'yi ayarla"). The run is one step that needs a value character
+    after it, so a long run cannot make the scan quadratic. The first eight characters are not
+    backticks, so a JSON-escaped fence after a label ("Token:\\n```js") stays text.
+    """
+    character = r"[^\x60\s,;]"
+    inner_run = r"\x60+(?=" + character + r")(?!" + _AFTER_VALUE + "|" + _TURKISH_SUFFIX + ")"
+    return start + r"[^\"'\x60\s,;]" + character + "{7,}(?:" + character + "|" + inner_run + ")*"
+
+
+def _backtick_value(opener, close, before_line_end, short_run=None):
+    """A value opened by a run of backticks, kept inside one non-space token.
+
+    Markdown writes a value that holds backticks with a longer opening run (``Xy7`mN2``), so a run
+    shorter than the opener is part of the value. A run at least as long as the opener closes it; when
+    only backticks and up to three punctuation marks follow before a space, they stay outside
+    ("`value`."), otherwise the rest of the token goes with the value ("`Xy7kL9am`mN2"), so no tail
+    is left visible. A span that closes before eight characters is short inline code and stays text.
+    One or two backticks may also end at the line end, as an inline span may be unclosed or wrap;
+    three or more open a fenced block whose info string ends the line ("API key:\\n```javascript"),
+    so that run needs a closing run. Jev scans the JSON form of a note too, where a line break is the
+    two characters \\n: the value never holds \\n, \\r or \\t, so a short span before a line break
+    stays text there as it does in the note. A span with a space inside stays prose.
+    """
+    character = r"(?!\\[nrt])[^\x60\s]"
+    step = "(?:" + character + ("" if short_run is None
+                                else "|" + short_run + r"(?=[^\x60\s])") + ")"
+    ending = close + r"(?:(?=\x60*" + _AFTER_VALUE + r")|\S*)"
+    ending += "|" + r"""(?<!["\]}])""" + before_line_end + _LINE_END
+    return opener + character + step + "{7,}?(?:" + ending + ")"
+
+
+# A span holding only an upper-case snake_case name documents a variable ("API key: `OPENAI_API_KEY`
+# okunur"), so it stays text; the check is case-sensitive under the pattern's (?i). The fence run is
+# capped so a chain of ever shorter openers in one token cannot make the scan quadratic.
+def _backtick_span():
+    return (r"""(?!(?-i:\x60+[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\x60))(?:"""
+            + _backtick_value(r"\x60", r"\x60", r"\x60*") + "|"
+            + _backtick_value(r"\x60\x60", r"\x60\x60", r"\x60*", r"\x60") + "|"
+            + _backtick_value(r"(?P<fence>\x60{3,16})", r"(?P=fence)", r"\x60+",
+                              r"(?!(?P=fence))\x60+") + ")")
+
+
+# The same name with = and no value, or an empty quoted value, documents the variable too
+# ("Token: `OPENAI_API_KEY=` gerekli"). It stays text only when its closing run ends the token, so a
+# value glued after the run ("`NAME=`Xy7kL9amN2pQ") is still masked with the span. Jev scans the note
+# as JSON, and a card statement is a JSON string inside JSON, so a line break there is \n or \\n and
+# a quote is \" or \\\"; the token end is read the same way in every form, or Jev would refuse every
+# query that finds a note redact() kept as written.
+_EMPTY_END = (r"""(?:\\{0,8}["']|[.,;:!?)\]}*_~|\u2019\u201d\u00bb\u203a\u2026\u2014\u2013]){0,8}"""
+              r"""(?:\s|\Z|\\{1,8}[nrt])""")
+_EMPTY_ASSIGNMENT = (r"""(?!(?-i:\x60+[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+="""
+                     r"""(?:\\{0,8}"\\{0,8}"|\\{0,8}'\\{0,8}')?\x60+)(?="""
+                     + _EMPTY_END + r"|['\u2019](?-i:[a-zçğıöşü]){1,20}(?=" + _EMPTY_END + ")))")
+_SECRET_VALUE = (_NOT_A_SECRET + "(?:" + _QUOTED_VALUE + "|" + _EMPTY_ASSIGNMENT + _backtick_span()
+                 + "|" + _unquoted_value() + ")")
 _QUOTE = r"""\\{0,8}["\'`]"""
 # A string literal in code: an optional prefix (f, b, r, rb), then any quote kind, triple and typographic
 # quotes included. The value runs to the matching closing quote, so it may hold spaces or the other
@@ -48,12 +140,68 @@ _LITERAL_VALUE = (r'(?P<value>(?!\[REDACTED\])(?:'
                   r'(?<=\u201c)[^\u201c\u201d\n]{8,1024}(?=\u201d)|(?<=\u2018)[^\u2018\u2019\n]{8,1024}(?=\u2019)|'
                   r'(?<=")[^"\n]{8,1024}(?=")|' + r"(?<=')[^'\n]{8,1024}(?=')|" + r'(?<=`)[^`\n]{8,1024}(?=`)))')
 
+# The left boundary is case-sensitive ASCII: under (?i) the class would also match İ, ı and the
+# Kelvin sign, so OPENAİ_API_KEY=... (Caps Lock on a Turkish keyboard) slipped through.
+# From AvenoxBeyin 3.21.0 (#1227), MIT License, Copyright (c) 2026 Avenox.
+# Go short declarations (:=) and Ruby, PHP and Perl hash rockets (=>) follow the same name and value
+# rules as : and =. A name never starts with a backslash, so the escapes before it are taken
+# possessively: a long run of backslashes is read once, not once per escape count at every position.
+_ASSIGNMENT = re.compile(r"""(?i)(?-i:(?<![a-zA-Z0-9_]))(?:\\{0,8}+["\']?""" + _SECRET_NAME +
+                         r"""\\{0,8}["\']?)\s*(?::=|=>|[:=])\s*""" + _SECRET_VALUE)
+
+# From AvenoxBeyin 3.21.0 (#1227), MIT License, Copyright (c) 2026 Avenox.
+# An XML secret element (<password>, <api_key>, <passphrase>, <sec:password>, with attributes) closed
+# by the same tag, in any case, on the same line. Only the text is masked, so the file still reads as
+# XML. An empty, short, placeholder or template value (changeme, ${DB_PASS}, %DB_PASSWORD%) or a
+# reference to where the secret is kept (settings.DB_PASSWORD) stays text. A special-token element
+# such as <pad_token> is judged by its value, as an assignment is.
+_XML_SECRET_NAME = (
+    r"(?:(?a:[a-z_][a-z0-9_.-]{0,64}):)?"
+    r"(?:(?a:(?:[a-z_][a-z0-9_.-]{0,64}[_.-]|[_.-])?)(?:" + _SECRET_WORD.replace('[_ -]', '[_-]')
+    + r"|passphrase|pass)|(?-i:[a-z][a-zA-Z0-9]{0,64}(?=[A-Z]))(?:" + _SECRET_WORD.replace('[_ -]', '[_-]')
+    + r"|passphrase))")
+_XML_SECRET = re.compile(
+    r"(?i)<(?P<xmltag>" + _XML_SECRET_NAME + r")(?:[ \t][^<>\r\n]{0,256})?(?<!/)>"
+    r"[ \t]*(?P<value>[^<>\s]{8,})[ \t]*</(?P=xmltag)[ \t]*>")
+
+# From AvenoxBeyin 3.21.0 (#1227) and 3.22.0 (#1277), MIT License, Copyright (c) 2026 Avenox.
+# curl -u / --user credentials on one command line (user:password, quoted or not, after other
+# arguments). Only the credential is masked. Other commands (git push -u origin:main), a value
+# without a password (admin, admin:) and placeholders ($PASS, pass, [REDACTED]) stay text.
+# An argument is read whole and the arguments are not given back, as a space must follow each one;
+# an argument may not be curl itself, where the next command starts and finds the same credential.
+# Each curl in a note then reads only up to the next one, so a line of "curl curl curl ..." stays
+# linear instead of reading 24 arguments ahead from every curl.
+_CURL_USER = re.compile(
+    r"""(?i)(?a:(?<![a-z0-9_-]))curl(?:\.exe)?"""
+    r"""(?:[ \t]+(?!(?:-u(?=[ \t])|--user(?=[ \t=])|&&|\|\||[;|&]|curl(?:\.exe)?(?![^ \t\r\n;|&])))"""
+    r"""(?>"[^"\r\n]{0,512}"|'[^'\r\n]{0,512}'|"""
+    r"""(?:(?!\\[rn])[^ \t\r\n;|&"'])(?:(?!\\[rn])[^ \t\r\n;|&]){0,255})){0,24}+"""
+    r"""[ \t]+(?:-u[ \t]+|--user(?:[ \t]+|=))"""
+    r"""(?P<value>\\{0,8}"[^"\r\n:]*:[^"\r\n]+"|"""
+    r"""\\{0,8}'[^'\r\n:]*:[^'\r\n]+'|"""
+    r"""(?!-)[^ \t\r\n"':;,\x60]*:(?:(?!\\[nrt])[^ \t\r\n"';,\x60])+)""")
+
+
+def _prefixed(prefix, rest):
+    """A token that starts with a fixed prefix and no word character before it.
+
+    The boundary is checked behind the prefix rather than as a leading \\b, so the pattern starts with
+    a literal and re finds candidates with a fast prefix search instead of trying every position.
+    From AvenoxBeyin 3.20.0 (#1027), MIT License, Copyright (c) 2026 Avenox.
+    """
+    return re.compile(prefix + r"(?<![A-Za-z0-9_]" + prefix + ")" + rest)
+
+
 BUILTIN_PATTERNS = (
     re.compile(r"(?i)(?<=[?&])" + _SECRET_NAME + r"=[^&\s]{8,}"),
-    # The left boundary is case-sensitive ASCII: under (?i) the class would also match İ, ı and the
-    # Kelvin sign, so OPENAİ_API_KEY=... (Caps Lock on a Turkish keyboard) slipped through.
-    re.compile(r"""(?i)(?-i:(?<![a-zA-Z0-9_]))(?:\\{0,8}["\']?""" + _SECRET_NAME +
-               r"""\\{0,8}["\']?)\s*[:=]\s*""" + _SECRET_VALUE),
+    # From AvenoxBeyin 3.20.0 (#1025), MIT License, Copyright (c) 2026 Avenox.
+    # An Azure SAS URL carries its HMAC as sig=; a signature is at least 16 characters, so sig=short
+    # stays text. The mask stops at the end of the encoded signature, so a fragment or markup stays.
+    re.compile(r"""(?i)(?<=[?&])sig=[^&\s#<>"'\x60)]{16,}"""),
+    _ASSIGNMENT,
+    _XML_SECRET,
+    _CURL_USER,
     re.compile(r"(?<=://)[^/\s?#:]*:[^/\s?#]*(?=@[^/\s?#@]+)"),
     re.compile(r"\bgh(?:p|o|u|s|r)_[A-Za-z0-9]{20,255}\b"),
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,255}\b"),
@@ -78,12 +226,18 @@ BUILTIN_PATTERNS = (
                r"(?:[ \t]*\r?\n[ \t]*[A-Za-z0-9+/]{4,}={0,2}(?=[ \t]*(?:\r?\n|\Z)))*"
                r"(?:[ \t]*\r?\n[ \t]*-----END [A-Z0-9 ]*PRIVATE KEY-----)?"),
     # GitHub-style "Authorization: token …" (the bearer form below needs "bearer") and GitLab personal tokens.
-    re.compile(r"(?i)\bauthorization[ \t]*:[ \t]*token[ \t]+[A-Za-z0-9._~+/=-]{8,}"),
+    # From AvenoxBeyin 3.19.0 (#1019), MIT License, Copyright (c) 2026 Avenox.
+    # A copied "Authorization: apikey …" header ends at the line end or its shell or Markdown quote,
+    # so the prose "Authorization: API-Key credentials are required." stays text.
+    re.compile(r"(?i)\bauthorization[ \t]*:[ \t]*(?:token[ \t]+[A-Za-z0-9._~+/=-]{8,}"
+               r"|api-?key[ \t]+[A-Za-z0-9._~+/=-]{8,}"
+               r"""(?=[ \t]*(?:\r?\n|\Z|["'\x60])))"""),
     re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])"),
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{20,}"),
     # Provider formats with a fixed, distinctive prefix. Stripe keys use underscores,
     # so the dashed sk- pattern above never sees them (#151).
-    re.compile(r"\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,255}\b"),
+    # From AvenoxBeyin 3.21.0 (#1041), MIT License, Copyright (c) 2026 Avenox: sk_prod_ keys too.
+    re.compile(r"\b[sr]k_(?:live|test|prod)_[A-Za-z0-9]{16,255}\b"),
     re.compile(r"\bxox[abeoprs]-[0-9]+-[A-Za-z0-9-]{8,255}\b"),
     re.compile(r"\bxapp-[0-9]+-[A-Za-z0-9-]{8,255}\b"),
     re.compile(r"(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9_-])"),
@@ -97,8 +251,100 @@ BUILTIN_PATTERNS = (
     # a 6 character timestamp and an HMAC of at least 27 characters. Like SendGrid it
     # must stand alone: a segment of a longer dotted name is not a token.
     re.compile(r"(?<![A-Za-z0-9_.-])[MNO][A-Za-z0-9_-]{22,27}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,40}(?![A-Za-z0-9_-]|\.[A-Za-z0-9_-])"),
+    # From AvenoxBeyin 3.20.0 (#1027), MIT License, Copyright (c) 2026 Avenox.
+    # The formats below follow the gitleaks default rules. A webhook URL is its own credential: anyone
+    # holding the path can post, so the path is masked whole. canary. and ptb. Discord hosts end in a
+    # dot, so the prefix boundary holds.
+    _prefixed(r"hooks\.slack\.com/", r"(?:services|workflows|triggers)/[A-Za-z0-9+/]{43,120}(?![A-Za-z0-9+/])"),
+    _prefixed(r"discord", r"(?:app)?\.com/api(?:/v[0-9]{1,2})?/webhooks/[0-9]{17,20}/[A-Za-z0-9_-]{60,80}(?![A-Za-z0-9_-])"),
+    # Telegram bot token: the bot id, a colon and 35 characters that start with A.
+    re.compile(r"(?<![A-Za-z0-9_:])[0-9]{5,16}:A[A-Za-z0-9_-]{34}(?![A-Za-z0-9_-])"),
+    _prefixed(r"shp", r"(?:at|ca|pa|ss)_[a-fA-F0-9]{32}(?![A-Za-z0-9_])"),
+    _prefixed(r"do", r"[opr]_v1_[a-f0-9]{64}(?![A-Za-z0-9_])"),
+    _prefixed(r"pypi-AgEIcHlwaS5vcmc", r"[A-Za-z0-9_-]{50,1000}(?![A-Za-z0-9_-])"),
+    _prefixed(r"lin_api_", r"[A-Za-z0-9]{40}(?![A-Za-z0-9])"),
+    _prefixed(r"dp\.pt\.", r"[A-Za-z0-9]{43}(?![A-Za-z0-9])"),
+    _prefixed(r"ntn_", r"[0-9]{11}[A-Za-z0-9]{35}(?![A-Za-z0-9])"),
+    # From AvenoxBeyin 3.21.0 (#1041), MIT License, Copyright (c) 2026 Avenox.
+    # Perplexity, HashiCorp Vault and Terraform Cloud, GitLab tokens other than glpat-, Grafana, age,
+    # Sentry, PlanetScale, Postman, Pulumi, Heroku, Databricks, 1Password, Prefect, Infracost, ReadMe,
+    # Artifactory, Dynatrace and Scalingo. A shorter run or another alphabet stays text. A PlanetScale
+    # token may hold dots but does not end in one, so a sentence's period stays outside.
+    _prefixed(r"pplx-", r"[A-Za-z0-9]{48}(?![A-Za-z0-9])"),
+    _prefixed(r"hv", r"(?:s\.[A-Za-z0-9_-]{90,120}|b\.[A-Za-z0-9_-]{138,300})(?![A-Za-z0-9_-])"),
+    re.compile(r"(?<![A-Za-z0-9])[A-Za-z0-9]{14}\.atlasv1\.[A-Za-z0-9_=-]{60,70}(?![A-Za-z0-9_=-])"),
+    _prefixed(r"gl", r"(?:(?:rt|dt|ft|soat|ffct|cbt|imt|agent)-[A-Za-z0-9_-]{20,}|ptt-[a-f0-9]{40}"
+              r"|oas-[A-Za-z0-9_-]{64})(?![A-Za-z0-9_-])"),
+    _prefixed(r"gl", r"(?:c_[A-Za-z0-9+/]{32,400}={0,3}|sa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8})(?![A-Za-z0-9+/=_])"),
+    _prefixed(r"AGE-SECRET-KEY-1", r"[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}(?![A-Za-z0-9])"),
+    _prefixed(r"sntryu_", r"[a-f0-9]{64}(?![A-Za-z0-9_])"),
+    _prefixed(r"pscale_", r"(?:tkn|pw|oauth)_[A-Za-z0-9_=.-]{31,63}[A-Za-z0-9_=-](?![A-Za-z0-9_=-]|\.+[A-Za-z0-9_=-])"),
+    _prefixed(r"PMAK-", r"[a-fA-F0-9]{24}-[a-fA-F0-9]{34}(?![A-Za-z0-9])"),
+    _prefixed(r"pul-", r"[a-f0-9]{40}(?![A-Za-z0-9])"),
+    _prefixed(r"HRKU-AA", r"[A-Za-z0-9_-]{58}(?![A-Za-z0-9_-])"),
+    _prefixed(r"dapi", r"[a-f0-9]{32}(?:-[0-9])?(?![A-Za-z0-9])"),
+    _prefixed(r"ops_eyJ", r"[A-Za-z0-9+/]{250,}={0,3}"),
+    _prefixed(r"pnu_", r"[A-Za-z0-9]{36}(?![A-Za-z0-9])"),
+    _prefixed(r"ico-", r"[A-Za-z0-9]{32}(?![A-Za-z0-9])"),
+    _prefixed(r"rdme_", r"[a-z0-9]{70}(?![A-Za-z0-9])"),
+    _prefixed(r"AKCp", r"[A-Za-z0-9]{69}(?![A-Za-z0-9])"),
+    _prefixed(r"dt0c01\.", r"[A-Za-z0-9]{24}\.[A-Za-z0-9]{64}(?![A-Za-z0-9])"),
+    _prefixed(r"tk-us-", r"[A-Za-z0-9_-]{48}(?![A-Za-z0-9_-])"),
+    # From AvenoxBeyin 3.21.0 (#1159), MIT License, Copyright (c) 2026 Avenox.
+    # Twilio, Atlassian, Brevo, RubyGems, Alibaba, Fly.io, Clojars, Hugging Face org, OpenShift,
+    # EasyPost, Duffel, Shippo, Frame.io, Square and Adobe, from the gitleaks default rules.
+    _prefixed(r"SK", r"[0-9a-fA-F]{32}(?![A-Za-z0-9_])"),
+    _prefixed(r"ATATT3", r"[A-Za-z0-9_=-]{186}(?![A-Za-z0-9_=-])"),
+    _prefixed(r"xkeysib-", r"[a-f0-9]{64}-[A-Za-z0-9]{16}(?![A-Za-z0-9])"),
+    _prefixed(r"rubygems_", r"[a-f0-9]{48}(?![A-Za-z0-9_])"),
+    _prefixed(r"LTAI", r"[A-Za-z0-9]{20}(?![A-Za-z0-9])"),
+    _prefixed(r"f", r"(?:o1_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])|m(?:1[ar]|2)_[A-Za-z0-9+/]{100,}={0,3}(?![A-Za-z0-9+/=]))"),
+    _prefixed(r"CLOJARS_", r"[A-Za-z0-9]{60}(?![A-Za-z0-9])"),
+    _prefixed(r"api_org_", r"[A-Za-z]{34}(?![A-Za-z0-9])"),
+    _prefixed(r"sha256~", r"[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])"),
+    _prefixed(r"EZAK", r"[A-Za-z0-9]{54}(?![A-Za-z0-9])"),
+    _prefixed(r"duffel_", r"(?:test|live)_[A-Za-z0-9_=-]{43}(?![A-Za-z0-9_=-])"),
+    _prefixed(r"shippo_", r"(?:live|test)_[a-fA-F0-9]{40}(?![A-Za-z0-9_])"),
+    _prefixed(r"fio-u-", r"[A-Za-z0-9_=-]{64}(?![A-Za-z0-9_=-])"),
+    _prefixed(r"EAAA", r"[A-Za-z0-9_-]{22,60}(?![A-Za-z0-9_-])"),
+    _prefixed(r"sq0atp-", r"[A-Za-z0-9_-]{22,60}(?![A-Za-z0-9_-])"),
+    _prefixed(r"p8e-", r"[A-Za-z0-9]{32}(?![A-Za-z0-9])"),
+    # Azure AD client secret: three characters, a digit, Q~ and 31 to 34 more. The match starts at Q~
+    # so re can search for that literal; the four characters before it stay, and the first three are
+    # the hint the Azure portal itself shows for every secret.
+    re.compile(r"Q~(?<=(?<![A-Za-z0-9_~.-])[A-Za-z0-9_~.]{3}\dQ~)[A-Za-z0-9_~.-]{31,34}(?![A-Za-z0-9_~.-])"),
+    # From AvenoxBeyin 3.21.0 (#1184), MIT License, Copyright (c) 2026 Avenox.
+    # A Google OAuth client secret is GOCSPX- and 28 characters; a Stripe or Svix webhook signing
+    # secret is whsec_ and base64; a Supabase secret key is sb_secret_. The prefix alone or a short
+    # run stays text.
+    _prefixed(r"GOCSPX-", r"[A-Za-z0-9_-]{28}(?![A-Za-z0-9_-])"),
+    _prefixed(r"whsec_", r"[A-Za-z0-9+/]{24,100}={0,2}(?![A-Za-z0-9+/=])"),
+    _prefixed(r"sb_secret_", r"[A-Za-z0-9_-]{20,100}(?![A-Za-z0-9_-])"),
 )
 
+# From AvenoxBeyin 3.22.0 (#1294), MIT License, Copyright (c) 2026 Avenox.
+# AI provider, registry and OAuth tokens, shaped as in the trufflehog detectors: Groq gsk_, xAI xai-,
+# Replicate r8_, NVIDIA nvapi-, Docker Hub dckr_pat_, Supabase sbp_ and Google OAuth access tokens
+# ya29. (at least 10 characters). The fixed length keeps model and package names such as xai-grok-4
+# or xai-sdk out. These run on the original text before the other patterns, and their spans are
+# joined with the others: a token can hold another one (nvapi-...-sk-...), and a sequential mask
+# would leave the rest of the outer token visible.
+_PROVIDER_TOKEN_PATTERNS = (
+    _prefixed(r"gsk_", r"[A-Za-z0-9]{52}(?![A-Za-z0-9_])"),
+    _prefixed(r"xai-", r"[A-Za-z0-9_]{80}(?![A-Za-z0-9_-])"),
+    _prefixed(r"r8_", r"[A-Za-z0-9_-]{37}(?![A-Za-z0-9_-])"),
+    _prefixed(r"nvapi-", r"[A-Za-z0-9_-]{64}(?![A-Za-z0-9_-])"),
+    _prefixed(r"dckr_pat_", r"[A-Za-z0-9_-]{27}(?![A-Za-z0-9_-])"),
+    _prefixed(r"sbp_", r"[a-z0-9]{40}(?![A-Za-z0-9_])"),
+    _prefixed(r"ya29\.", r"[A-Za-z0-9_-]{10,}(?![A-Za-z0-9_-])"),
+)
+
+
+# A setx value with no quote: a value character, or a run of backticks or closing parentheses that a
+# value character follows and that does not close inline code ("Xy7kL9am`N2pQ", "abc)def").
+_SETX_CHARACTER = r"[^\s,;`)]"
+_SETX_STEP = r"(?:" + _SETX_CHARACTER + r"|[`)]+(?=" + _SETX_CHARACTER + r")(?!" + _AFTER_VALUE + r"))"
+_SETX_CLOSE = r"[`)]+(?:" + _AFTER_VALUE + "|" + _TURKISH_SUFFIX + ")"
 
 # Forms where the name is not followed by = or a colon. These replace only the value and keep the
 # name, its quotes and what follows, so the note still reads as code: os.environ["X"] = "[REDACTED]".
@@ -116,16 +362,110 @@ VALUE_PATTERNS = (
     # set -x / --export (flags in any order). A space also separates prose words, so an unquoted value
     # must end the command and carry a digit or be 20 characters long, and may not be a variable or an
     # expression ($X, %X%, (...)): "setx API_KEY 2024-01-01 tarihinde değişti" stays text. The command
-    # ends at a line end, a switch (/M, /S host), a redirection (>nul, 2>&1), ; & | # ( or the closing
-    # backtick of Markdown inline code; a closing backtick or parenthesis is not part of the value.
+    # ends at a line end, a switch (/M, /S host), a redirection (>nul, 2>&1), ; & | # ( or a closing
+    # backtick or parenthesis that a space, the end, punctuation before them or a Turkish suffix
+    # follows ("`setx API_KEY value`'yi çalıştır"); that closing run is not part of the value.
+    # From AvenoxBeyin 3.19.0 (#919), MIT License, Copyright (c) 2026 Avenox: a value is masked whole
+    # or not at all. A backtick or parenthesis inside a value ("Xy7kL9am`N2pQ", "Xy7kL9am)N2pQ") no
+    # longer cuts it and leaves the rest showing. A value in inline code (setx API_KEY `value`) is
+    # masked inside its backticks. A PowerShell escape (`$, `0) belongs to the value, so it may start
+    # one; such a value must end at a space or the line end, since the same backtick may open inline
+    # code that holds a ; inside.
     re.compile(r"""(?i)(?P<head>(?-i:(?<![a-zA-Z0-9_-]))(?:setx(?:[ \t]+/m)?|set"""
                r"""(?=(?:[ \t]+-(?:-[a-z]{2,12}|[a-z]{1,4})){0,3}[ \t]+-(?:-export|[a-z]{0,3}x[a-z]{0,3})(?![a-z-]))"""
                r"""(?:[ \t]+-(?:-[a-z]{2,12}|[a-z]{1,4})){1,4})"""
-               r"""[ \t]+["\']?""" + _SECRET_NAME + r"""["\']?[ \t]+(?P<q>`?["\'\u201c\u201d\u2018\u2019])?)"""
+               r"""[ \t]+["\']?""" + _SECRET_NAME + r"""["\']?[ \t]+"""
+               r"""(?:(?P<q>`?["\'\u201c\u201d\u2018\u2019])|(?P<bt>`(?=[^\s`])))?)"""
                r"""(?P<value>(?!\[REDACTED\])(?(q)[^"\'`\s\u201c\u201d\u2018\u2019]{8,}(?=`?["\'\u201c\u201d\u2018\u2019])|"""
-               r"""(?![$%(])(?=[^\s,;`)]*\d|[^\s,;`)]{20})[^"\'`\s,;)][^\s,;`)]{7,}"""
-               r"""(?=[ \t]*(?:\r?\n|$|/[a-z]|\d?>|[;&|`#(])|[`)])))"""),
+               r"""(?(bt)(?![$%(])(?=[^\s`]*\d|[^\s`]{20})[^\s`]{8,}(?=`(?:""" + _AFTER_VALUE + "|" + _TURKISH_SUFFIX
+               + r"""))|"""
+               r"""(?=[^\s,;]*\d|[^\s,;`)]{20})(?:`[^\s`]""" + _SETX_STEP + r"""{7,}"""
+               r"""(?=[ \t]*(?:\r?\n|$)|[ \t]+(?:/[a-z]|\d?>|[;&|#(`])|""" + _SETX_CLOSE + r""")|"""
+               r"""(?![$%(])[^"\'`\s,;)\\]""" + _SETX_STEP + r"""{7,}"""
+               r"""(?=[ \t]*(?:\r?\n|$|/[a-z]|\d?>|[;&|#(])|[ \t]+`|""" + _SETX_CLOSE + r""")))))"""),
+    # From AvenoxBeyin 3.20.0 (#1024), MIT License, Copyright (c) 2026 Avenox.
+    # A long command-line flag also separates the value with a space: mysql --password X, gh auth
+    # login --with-token X, cli --client-secret X. Only the value is masked, as after setx. The flag
+    # name must end there, so --password-file, --password-stdin and --max-tokens stay text, as do
+    # --no-password and a next flag in place of a value. An unquoted value needs a digit, so prose such
+    # as "the --password flag" stays text, and a variable or an expression ($TOKEN, %TOKEN%, (...)) is
+    # where the secret comes from, not the secret.
+    re.compile(r"""(?i)(?P<head>(?a:(?<![a-z0-9_-]))--(?!no-)(?a:(?:[a-z][a-z0-9]*-){0,3})""" + _SECRET_NAME
+               + r"""(?a:(?![a-z0-9_-]))[ \t]+)(?P<value>(?!\[REDACTED\])(?!-)(?!\x60*[$%(])""" + _NOT_A_SECRET
+               + "(?:" + _QUOTED_VALUE + r"|(?=\S*\d)" + _backtick_span()
+               + "|" + _unquoted_value(start=r"(?=[^\s,;]*\d)") + "))"),
 )
+
+# From AvenoxBeyin 3.21.0 (#1227), MIT License, Copyright (c) 2026 Avenox.
+# Placeholder values in an XML element or a curl credential: a word that stands for the password, a
+# run of one mask character, or a template or variable that the real value replaces later.
+_PLACEHOLDER_WORDS = frozenset({
+    'pass', 'passwd', 'password', 'secret', 'token', 'apikey', 'api_key',
+    'api-key', 'passphrase', 'changeme', 'change_me', 'change-me', 'changeit',
+    'placeholder', 'redacted', '[redacted]', 'your_password', 'your-password',
+    'your_secret', 'your-secret', 'your_token', 'your-token', 'your_api_key',
+    'your-api-key', 'your_passphrase', 'your-passphrase', 'none', 'null',
+    'empty', 'undefined',
+})
+_PLACEHOLDER_TEMPLATE = re.compile(
+    r"(?:\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[^{}\s]+\}|\([^()\s]+\))"
+    r"|#\{[^{}\s]+\}|\{\{[^{}\s]+\}\}|%[A-Za-z_][A-Za-z0-9_]*%"
+    r"|@[A-Za-z0-9_.-]+@|<[^<>\s]+>)")
+
+
+def _is_placeholder(value, *, min_len=1):
+    if len(value) < min_len:
+        return True
+    lower = value.lower()
+    if lower in _PLACEHOLDER_WORDS:
+        return True
+    if len(set(lower)) == 1 and lower[0] in '*\u2022x._-?':
+        return True
+    return _PLACEHOLDER_TEMPLATE.fullmatch(value) is not None
+
+
+def _xml_value_is_not_secret(value):
+    return _is_placeholder(value, min_len=8) or _REFERENCE_VALUE.fullmatch(value) is not None
+
+
+def _curl_value_is_not_secret(raw):
+    credential = raw
+    if raw.endswith(('"', "'")):
+        quote = raw[-1]
+        inner = raw.lstrip('\\')
+        if inner.startswith(quote):
+            credential = inner[1:-1]
+            if raw.startswith('\\'):
+                credential = credential.rstrip('\\')
+    _, separator, password = credential.partition(':')
+    return not separator or _is_placeholder(password)
+
+
+# Patterns that mask only their value group pass it through a check first.
+_VALUE_CHECKS = {_XML_SECRET: _xml_value_is_not_secret, _CURL_USER: _curl_value_is_not_secret}
+
+# From AvenoxBeyin 3.19.0 (#1019, #1171), MIT License, Copyright (c) 2026 Avenox.
+# A note line such as "Şifre: değiştirilmedi." reports the state of a password; it holds none. A
+# write keeps it only when the whole line is a Turkish password label, ": " and one known
+# password-lifecycle verb in a finite form (or yok, unchanged) with a sentence-ending period. Any
+# other lowercase word (zorbalikxq.) may be the password itself and is masked, and every reader
+# other than a write (Jev, the MCP server, search) still masks the line.
+_STATUS_LABEL = re.compile(_TURKISH_NAME, re.IGNORECASE)
+_STATUS_WORD = re.compile(
+    r"(?:(?:değiştiril|değiş|yenilen|sıfırlan|güncellen|doğrulan|belirlen|ertelen|unutul)"
+    r"(?:[dt][ıiuü]|m[ae]d[ıi]|(?:m[ae]y)?[ae]c[ae]k|(?:m[ae])?m[ıiuü]ş(?:t[ıiuü]r)?)"
+    r"|yok|unchanged)")
+
+
+def _is_status_line(text, start, end):
+    if text[end - 1] != '.':
+        return False
+    if start and text[start - 1] != '\n':
+        return False
+    if end < len(text) and not text.startswith(('\n', '\r\n'), end):
+        return False
+    label, _, word = text[start:end - 1].partition(': ')
+    return _STATUS_WORD.fullmatch(word) is not None and _STATUS_LABEL.fullmatch(label) is not None
 
 
 def _custom_literals(state):
@@ -148,22 +488,115 @@ def _custom_literals(state):
     return values
 
 
-def redact(text, state):
+def _mask_span(pattern, text, match, status):
+    """The part of a match to mask, or None when the match is not a secret after all."""
+    check = _VALUE_CHECKS.get(pattern)
+    if check is not None or 'value' in pattern.groupindex:
+        start, stop = match.span('value')
+        if check is not None and check(text[start:stop]):
+            return None
+        return start, stop
+    start, stop = match.span()
+    if status and pattern is _ASSIGNMENT and _is_status_line(text, start, stop):
+        return None
+    return start, stop
+
+
+def _apply(pattern, text, status, positions=None, spans=None):
+    """Mask every match of one pattern. With positions (each character's index in the original
+    text), also record what was masked in original coordinates."""
+    parts, mapped, end, count = [], [], 0, 0
+    for match in pattern.finditer(text):
+        span = _mask_span(pattern, text, match, status)
+        if span is None:
+            continue
+        start, stop = span
+        parts += (text[end:start], '[REDACTED]')
+        if positions is not None:
+            mapped.extend(positions[end:start])
+            mapped.extend([positions[start]] * len('[REDACTED]'))
+            spans.append((positions[start], positions[stop - 1] + 1))
+        end, count = stop, count + 1
+    if not count:
+        return text, positions, 0
+    parts.append(text[end:])
+    if positions is not None:
+        mapped.extend(positions[end:])
+        positions = mapped
+    return ''.join(parts), positions, count
+
+
+def _scan(text, literals, status, track=False):
+    """The patterns and then the vault's own literals, one after another on the masked text."""
+    positions, spans, count = (range(len(text)) if track else None), [], 0
+    for pattern in VALUE_PATTERNS + BUILTIN_PATTERNS:
+        text, positions, matches = _apply(pattern, text, status, positions, spans)
+        count += matches
+    for literal in literals:
+        if track:
+            text, positions, matches = _apply(re.compile(re.escape(literal)), text, False, positions, spans)
+        else:
+            matches = text.count(literal)
+            if matches:
+                text = text.replace(literal, '[REDACTED]')
+        count += matches
+    return text, count, spans
+
+
+# From AvenoxBeyin 3.22.0 (#1277, #1294), MIT License, Copyright (c) 2026 Avenox.
+# Masks are applied one after another, so an earlier mask can take the closing quote of a curl
+# argument (-H "X-Api-Key: ...") and the curl pattern then no longer reads the -u credential after
+# it, or cover only the inner part of a provider token. curl credentials and provider tokens are
+# therefore also found in the original text, and joined with the other masks there.
+def _early_spans(text):
+    spans = []
+    if 'curl' in text.lower() and re.search(r'(?i)[ \t]-(?:u[ \t]|-user[ \t=])', text):
+        for match in _CURL_USER.finditer(text):
+            span = _mask_span(_CURL_USER, text, match, False)
+            if span is not None:
+                spans.append(span)
+    for pattern in _PROVIDER_TOKEN_PATTERNS:
+        offset = 0
+        while (match := pattern.search(text, offset)) is not None:
+            spans.append(match.span())
+            # Another token of the same family can start inside this one.
+            offset = match.start() + 1
+    return spans
+
+
+def _merge(spans):
+    merged = []
+    for start, stop in sorted(spans):
+        if merged and start < merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(stop, merged[-1][1]))
+        else:
+            merged.append((start, stop))
+    return merged
+
+
+def redact(text, state, *, preserve_status=False):
+    """Mask secrets in text; returns the masked text and how many masks it holds.
+
+    preserve_status keeps a Turkish password status line ("Şifre: değiştirilmedi."); only a write
+    into the vault asks for it."""
     if not isinstance(text, str):
         raise ValueError('secret filter input must be text')
-    result, count = text, 0
-    for pattern in VALUE_PATTERNS:
-        result, matches = pattern.subn(r'\g<head>[REDACTED]', result)
-        count += matches
-    for pattern in BUILTIN_PATTERNS:
-        result, matches = pattern.subn('[REDACTED]', result)
-        count += matches
-    for literal in _custom_literals(state):
-        matches = result.count(literal)
-        if matches:
-            result = result.replace(literal, '[REDACTED]')
-            count += matches
-    return result, count
+    status = preserve_status and ': ' in text and '.' in text
+    literals = _custom_literals(state)
+    early = _early_spans(text)
+    if not early:
+        result, count, _ = _scan(text, literals, status)
+        return result, count
+    result, count, spans = _scan(text, literals, status, track=True)
+    sequential, merged = _merge(spans), _merge(spans + early)
+    if sum(b - a for a, b in merged) == sum(b - a for a, b in sequential):
+        return result, count
+    parts, end = [], 0
+    for start, stop in merged:
+        parts += (text[end:start], '[REDACTED]')
+        end = stop
+    parts.append(text[end:])
+    return ''.join(parts), len(merged)
 
 
 def record(state, count):

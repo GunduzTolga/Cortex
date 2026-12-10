@@ -39,7 +39,8 @@ def read_settings(state):
     try:
         if path.is_symlink():
             raise ValueError('symlink')
-        data = json.loads(path.read_text(encoding='utf-8'))
+        # utf-8-sig: a settings file saved by Notepad or Windows PowerShell 5.1 starts with a BOM.
+        data = json.loads(path.read_text(encoding='utf-8-sig'))
         if not isinstance(data, dict) or set(data) - {'schema', 'enabled'} or data.get('schema', 1) != 1 \
                 or type(data.get('enabled')) is not bool:
             raise ValueError('shape')
@@ -203,8 +204,10 @@ def touch(state, harness, session_id, now=None, vault=None):
         if pfolder is not None and session_key:
             pown = pfolder / f"{session_key}.json"
             psaved = None if pown.is_symlink() else _load_presence(pown)
-            # Throttle writes to at most once per 300 seconds if file exists and is recent
-            if psaved is None or (now - psaved.get('last_at', 0)) >= 300:
+            # Throttle writes to at most once per 300 seconds if file exists and is recent. A stamp
+            # from the future (the clock stepped back) is rewritten with this clock's time, or the
+            # throttle held it until that time came (from AvenoxBeyin 3.22.0, #1319).
+            if psaved is None or not 0 <= (now - psaved.get('last_at', 0)) < 300:
                 pmarker = {
                     'schema': 1,
                     'session': session_key,

@@ -19,7 +19,7 @@ import { autocompletion, completionKeymap, type Completion, type CompletionConte
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
 import { tags } from '@lezer/highlight';
 import type { MarkdownConfig } from '@lezer/markdown';
-import { insertTemplate, splitWikiLink } from '../../core/vaultNotes';
+import { insertTemplate, splitMarkdownHref, splitWikiLink } from '../../core/vaultNotes';
 import { livePreview, type LiveHooks } from './livePreview';
 import { holds, lineBreakOf, textWith } from './lineEndings';
 
@@ -162,14 +162,8 @@ function linkAt(view: EditorView, pos: number): { target: string; subpath: strin
   for (const match of line.text.matchAll(/!?\[[^\]\n]*\]\(([^)\s]+)\)/g)) {
     const start = match.index ?? 0;
     if (at < start || at > start + match[0].length || /^[a-z][a-z0-9+.-]*:/i.test(match[1])) continue;
-    let href = match[1];
-    try {
-      href = decodeURIComponent(href);
-    } catch {
-      /* as written */
-    }
-    const [target, subpath] = href.split('#');
-    return { target, subpath: subpath ?? null, kind: 'markdown' };
+    const { target, subpath } = splitMarkdownHref(match[1]);
+    return { target, subpath, kind: 'markdown' };
   }
   return null;
 }

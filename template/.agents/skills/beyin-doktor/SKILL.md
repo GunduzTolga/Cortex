@@ -5,6 +5,8 @@ description: Beynin gerçekten çalışıp çalışmadığını, kaynak güncell
 
 # Beyin doktoru
 
+Bu dosyayı düzenleme, yerel ekleri `.agents/skills-local/beyin-doktor.md` dosyasına yaz. Varsa eki oku ve uygula, güvenlik ve onay kuralları dışında ek önceliklidir.
+
 Vault kökündeki `beyin.py` ile çalış. macOS/Linux: `python3 beyin.py doctor`; Windows: `py -3 beyin.py doctor`. Eski Bash hook listelerini veya başka bir kullanıcının yollarını kopyalama.
 
 Çıktıdaki sürüm, bekleyen/başarısız işler, son sync, kaynak çakışmaları ve skill durumunu oku. Komut exit 0 olsa bile boş lifecycle geçmişini 'istemci bağlantısı doğrulandı' diye yorumlama. Hata loglarını veya özel notları sohbete dökmeden, arızayı ve en küçük düzeltmeyi açıkla.
@@ -16,6 +18,8 @@ Kaynak değişikliği indekslenmemişse `python3 beyin.py sync`; skill dosyalar�
 `companion_hygiene` bölümü companion dosyalarının karakter sayısını gösterir. `over_limit` içinde Last-Session.md veya Threads.md varsa bu bir hafıza hijyeni bulgusudur, senkronizasyon arızası değildir: `python3 beyin.py companion-compact --dry-run` ile planı göster, uygunsa `companion-compact` çalıştır. Komut eski bölümleri kelimesi kelimesine `Arşiv/` altına taşır, hiçbir metni silmez. Kurallar.md, Core.md ve Journal.md bilerek birikir; boyutları yalnız bilgi olarak raporlanır.
 
 `companion_rules_opening` Claude Code açılışının Kurallar.md'den ne kadarını tam gösterdiğini hook'un kendi hesabıyla verir. `status: clipped` ise kural metni (`chars`) bu ayarlarla açılışın tam gösterebildiği `share` karakterini aşıyor ve aradaki kurallar her oturumda atlanıyor; bu bir arıza değildir. Kullanıcıya iki sayıyı söyle, kuralları kısaltmayı ve uzun gerekçeyle ayrıntıyı ayrı bir nota (ör. `Kurallar-Detay.md`) taşımayı öner. Kurallar.md'yi kendiliğinden yeniden yazma.
+
+`companion_rules_opening.pinned_omitted`, `<!-- beyin:pin -->` ile sabitlenip açılışa sığmayan kural sayısıdır; sabitlenenler kural payının en fazla yarısını kullanır. Kullanıcıya işareti en önemli birkaç kurala indirmeyi öner; işareti kendiliğinden ekleme ya da kaldırma.
 
 `instruction_references` bölümü AGENTS.md, CLAUDE.md, companion Kurallar.md ve skill klasörlerindeki `[[wikilink]]` ve `[metin](yol)` bağlantılarından vault içinde karşılığı olmayanları dosya ve satırıyla listeler; kod blokları sayılmaz. Bu bilgi amaçlıdır, durumu `needs_attention` yapmaz: kullanıcıya hangi talimatın artık olmayan bir nota işaret ettiğini söyle, hedef taşındıysa bağlantıyı düzeltmeyi öner, kendiliğinden not uydurma.
 

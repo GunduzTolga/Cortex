@@ -30,6 +30,7 @@ def default_state(vault: Path) -> Path:
 
 
 SOURCE_WRITE_COMMANDS = ("note-create", "note-edit", "task-create", "task-update")
+RECEIPT_HARNESSES = ("codex", "claude", "antigravity", "hermes", "opencode", "omp", "kiro", "gemini", "qwen")
 # A JSON contract on stdout, the failure too: exit 0 read or written, 2 conflict, 1 error.
 NOTE_JSON_COMMANDS = ("note-read", "note-edit")
 
@@ -159,7 +160,8 @@ def state_location(vault: Path, state: Path, windows=None) -> dict:
     pinned = None
     if config.is_file():
         try:
-            data = json.loads(config.read_text(encoding="utf-8"))
+            # utf-8-sig: Windows PowerShell 5.1 and Notepad write a BOM.
+            data = json.loads(config.read_text(encoding="utf-8-sig"))
             value = data.get("state") if isinstance(data, dict) else None
         except (ValueError, OSError):
             value = None
@@ -368,7 +370,8 @@ def hook_paths(vault: Path, limit=20) -> dict:
         if not path.is_file():
             continue
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            # utf-8-sig: a hook file edited in Notepad or Windows PowerShell 5.1 starts with a BOM.
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError, UnicodeError):
             stale.append({"file": name, "reason": "unreadable"})
             continue
@@ -547,7 +550,7 @@ def hook_reconcile(vault: Path, state: Path, force: bool = False) -> dict:
 
         try:
             original_bytes = path.read_bytes()
-            data = json.loads(original_bytes.decode("utf-8"))
+            data = json.loads(original_bytes.decode("utf-8-sig"))
             if not isinstance(data, dict):
                 continue
         except (OSError, ValueError, UnicodeError):
@@ -678,7 +681,7 @@ def hook_reconcile(vault: Path, state: Path, force: bool = False) -> dict:
     manifest_path = state / "v3-install.json"
     if manifest_path.is_file() and (all_new_commands or reconciled_files):
         try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
             cmds = set(manifest.get("commands", []))
             cmds.update(all_new_commands)
             manifest["commands"] = sorted(cmds)
@@ -822,7 +825,7 @@ def _relocate_hooks(vault: Path, state: Path) -> dict:
 def _shares_state(original: Path, state: Path) -> bool:
     """Whether the installed vault at `original` is pinned to this same runtime state."""
     try:
-        pinned = Path(json.loads((original / ".beyin-runtime.json").read_text(encoding="utf-8")).get("state")).expanduser()
+        pinned = Path(json.loads((original / ".beyin-runtime.json").read_text(encoding="utf-8-sig")).get("state")).expanduser()
     except (OSError, ValueError, AttributeError, TypeError, RuntimeError):
         # A pin that cannot be read still marks an installed vault: keeping the two apart is the safe side.
         return (original / ".beyin-runtime.json").is_file()
@@ -926,7 +929,7 @@ def _separate(vault: Path, state: Path, original: str) -> dict:
                                 taken + "); Cortex'i bu kasaya yeniden kur.")
     pin = vault / ".beyin-runtime.json"
     try:
-        pinned = json.loads(pin.read_text(encoding="utf-8"))
+        pinned = json.loads(pin.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         pinned = None
     if not isinstance(pinned, dict) or not isinstance(pinned.get("state"), str):
@@ -971,6 +974,132 @@ def read_json(filename: str):
         from beyin_v3_notes import Utf8InputError, utf8_problem
         raise Utf8InputError("JSON input is not valid UTF-8: " + utf8_problem(exc.object, exc.start)
                              + "; nothing was written, send standard UTF-8 (lone surrogates and CESU-8 are refused)") from exc
+
+
+# From AvenoxBeyin 3.19.0, MIT License, Copyright (c) 2026 Avenox.
+# secret_filter is off by default, yet the global bridge asks agents working in other folders to
+# write receipts into the vault, and they can write notes and tasks the same way. A secret pasted
+# from that project (an .env line, a token in a URL) would land in a vault that syncs to other
+# devices. Such a write is refused, never masked, so what is stored always equals what was asked.
+class OutsideSecretRefused(ValueError):
+    """A write run from a folder outside the vault, secret_filter off, carries a recognized secret."""
+
+
+def outside_vault(vault, cwd=None):
+    """Whether this process works in a folder outside the vault.
+
+    The working folder and each of its parents are compared with the vault by file identity, not
+    by spelling, so a symlink into the vault counts as inside and a project linked under the vault
+    as outside. A lookup that fails cannot prove inside: it is outside.
+    """
+    try:
+        target = os.stat(vault)
+        folder = Path(cwd if cwd is not None else Path.cwd()).resolve()
+        for candidate in (folder, *folder.parents):
+            if os.path.samestat(os.stat(candidate), target):
+                return False
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return True
+
+
+def _secret_field(value, state, field, redact, key=None):
+    """The first string in a request (object keys included) that holds a recognized secret, by name.
+
+    The same detectors as the secret filter, and nothing is recorded; the secret itself is never
+    part of the answer. Like the metadata filter's facts walk, a string is also read with its
+    object key in front (`password: ...`, plain and JSON-quoted), and list items keep that key.
+    """
+    if isinstance(value, str):
+        candidates = [value] if key is None else [
+            value, key + ": " + value, key + ": " + json.dumps(value, ensure_ascii=False)]
+        return field if any(redact(text, state)[1] for text in candidates) else None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        # A number lands in front matter as `password: 123456789`.
+        return field if key is not None and redact(key + ": " + json.dumps(value), state)[1] else None
+    if isinstance(value, dict):
+        for name, item in value.items():
+            if _secret_field(name, state, "key", redact):
+                # A field name is shown to the caller: never spell out a secret used as one.
+                return (field or "the request") + " (an object key)"
+            found = _secret_field(item, state, (field + "." if field else "") + (str(name) or "''"), redact,
+                                  name if isinstance(name, str) else None)
+            if found:
+                return found
+    elif isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            found = _secret_field(item, state, f"{field}[{index}]", redact, key)
+            if found:
+                return found
+    return None
+
+
+def _outside_inputs(args, receipt_flags):
+    """{option: kind} of the request a covered write reads, or None for a command that is not one."""
+    if args.command in SOURCE_WRITE_COMMANDS:
+        return {"--file": "json"}
+    if args.command == "receipt":
+        if receipt_flags:
+            return {} if args.summary_file is None else {"--summary-file": "text"}
+        return {"--file": "json"}
+    return None
+
+
+def _read_input(args, kind):
+    """Read one input exactly as its command does; the command then uses this value, never a second read."""
+    if kind == "json":
+        return read_json(args.file if args.file is not None else "-")
+    # As receipt flag mode: utf-8-sig drops a PowerShell BOM, line endings are kept.
+    with args.summary_file.open(encoding="utf-8-sig", newline="") as stream:
+        return stream.read()
+
+
+def refuse_outside_secret(args, receipt_flags, vault, state):
+    """Refuse a covered write run outside the vault whose request holds a recognized secret.
+
+    It reads the request and the preferences and writes nothing, so it runs before the index is
+    opened. Inside the vault, with secret_filter on (the engine masks), and for every other command
+    it returns {} and nothing changes. Otherwise it returns the inputs it read, {option: value},
+    for the command to use instead of reading stdin or a file a second time.
+    """
+    kinds = _outside_inputs(args, receipt_flags)
+    if kinds is None or not outside_vault(vault):
+        return {}
+    _ensure_scripts_path()
+    try:
+        from beyin_v3_preferences import read as read_preferences
+        if read_preferences(vault)["secret_filter"]:
+            return {}
+    except Exception:
+        pass  # The command reports an unreadable preferences file itself; the check still runs.
+    try:
+        from beyin_v3_secrets import redact
+    except ImportError:
+        raise OutsideSecretRefused(
+            "refused: the secret check (beyin_v3_secrets.py) is missing from this installation, so a write "
+            "from a folder outside the vault cannot be checked; nothing was written. Reinstall or update "
+            "Cortex, or run the command from the vault folder.") from None
+    found = None
+    # Every option value, --vault, --state and input file names included (named by option, never by value).
+    for name, value in sorted(vars(args).items()):
+        if isinstance(value, Path):
+            value = str(value)
+        if name != "command" and isinstance(value, (str, list)):
+            found = found or _secret_field(value, state, "--" + name.replace("_", "-"), redact)
+    inputs = {}
+    for option, kind in kinds.items():
+        if found:
+            break
+        inputs[option] = value = _read_input(args, kind)
+        label = "stdin" if getattr(args, option[2:].replace("-", "_")) in (None, "-") else option
+        found = _secret_field(value, state, "" if isinstance(value, dict) else label, redact)
+    if found:
+        raise OutsideSecretRefused(
+            "refused: " + found + " holds what looks like a secret (API key, token or password); nothing "
+            "was written. Remove that value and run the command again. This check applies to writes run "
+            "from a folder outside the vault while secret_filter is off; if the text is not a secret, write "
+            "it without the full value, or run the same command from the vault folder.")
+    return inputs
 
 
 def load_skills():
@@ -1018,6 +1147,32 @@ def recap_bounds_inverted(since, until):
         return since > until
     first, last = (bound.astimezone().date() if isinstance(bound, datetime) else bound for bound in (since, until))
     return first > last
+
+
+def print_compact_json(value) -> None:
+    """context --compact-json: the same JSON on one line with real characters, about half the
+    tokens of the indented ASCII default an agent otherwise reads. A piped Windows console writes
+    the ANSI code page, so the output is switched to UTF-8 first; a stream that still cannot take
+    UTF-8 (a caller capturing the output) gets ASCII. Characters a terminal acts on, hides or
+    reorders (control characters such as DEL and the C1 range, bidi and other format controls,
+    line separators) and lone surrogates stay escaped, as ensure_ascii writes them.
+    From AvenoxBeyin 3.21.1 (#1332), MIT License, Copyright (c) 2026 Avenox."""
+    import codecs
+    import unicodedata
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8")
+        except (OSError, ValueError):
+            pass  # the stream keeps its encoding and gets ASCII below
+    try:
+        utf8 = codecs.lookup(getattr(sys.stdout, "encoding", None) or "ascii").name == "utf-8"
+    except LookupError:
+        utf8 = False
+    text = json.dumps(value, ensure_ascii=not utf8, separators=(",", ":"))
+    if utf8:
+        text = "".join(json.dumps(ch)[1:-1] if unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp") else ch
+                       for ch in text)
+    print(text)
 
 
 def parser():
@@ -1126,6 +1281,8 @@ def parser():
     context.add_argument("--budget-chars", type=int, default=8000)
     context.add_argument("--no-sync", action="store_true", help="Read an existing index without writing to the vault or runtime")
     context.add_argument("--jev", action="store_true", help="Explicit optional remote advisor; requires state/jev.json and --project")
+    context.add_argument("--compact-json", action="store_true",
+                         help="Print the result as one line of UTF-8 JSON: the same data in fewer tokens")
     review = sub.add_parser("jev-review", help="Advisory source review; never saves or approves a candidate")
     review.add_argument("--file", required=True, help="JSON proposal (maximum 24,000 characters)")
     review.add_argument("--project", required=True)
@@ -1145,7 +1302,8 @@ def parser():
     answer.add_argument("--project", required=True)
     receipt = sub.add_parser("receipt", help="Submit an idempotent source-linked receipt")
     receipt.add_argument("--file", help="JSON input path, or - for stdin (default without receipt flags)")
-    receipt.add_argument("--harness", choices=("codex", "claude", "antigravity", "hermes", "opencode", "omp", "kiro", "gemini", "qwen"), default="codex")
+    receipt.add_argument("--harness", choices=RECEIPT_HARNESSES, default=None,
+                         help="Client that wrote the receipt; JSON mode may name it in a harness field (default codex)")
     receipt.add_argument("--event-id", help="Required receipt event identifier in flag mode")
     receipt.add_argument("--summary", help="Receipt summary text, preserving literal newlines")
     receipt.add_argument("--summary-file", type=Path, metavar="PATH", help="Read the receipt summary from a UTF-8 file")
@@ -1205,6 +1363,8 @@ def main(argv=None, return_result=False):
         state = (args.state.expanduser() if args.state else default_state(vault)).resolve()
         if state == vault or vault in state.parents:
             raise ValueError("--state must be outside the vault")
+        # Before the index is opened or anything journaled; the request it read is used as is below.
+        inputs = refuse_outside_secret(args, receipt_flags, vault, state)
         read_only_context = args.command == "context" and args.no_sync
         if read_only_context:
             # The source CLI can run without the installed entry point, which
@@ -1212,6 +1372,17 @@ def main(argv=None, return_result=False):
             sys.dont_write_bytecode = True
         if read_only_context and args.jev:
             raise ValueError("context --no-sync cannot be combined with --jev")
+        receipt_payload, receipt_harness = None, getattr(args, "harness", None) or "codex"
+        if args.command == "receipt" and not receipt_flags and args.harness is None:
+            # JSON mode can name its client in a harness field, so a receipt from Antigravity or
+            # Claude was no longer recorded as codex. --harness still wins. An invalid field is
+            # refused here, before the index is opened. From AvenoxBeyin 3.22.0 (#1350),
+            # MIT License, Copyright (c) 2026 Avenox.
+            receipt_payload = read_json(args.file if args.file is not None else "-")
+            if isinstance(receipt_payload, dict) and "harness" in receipt_payload:
+                if not isinstance(receipt_payload["harness"], str) or receipt_payload["harness"] not in RECEIPT_HARNESSES:
+                    raise ValueError("invalid receipt harness")
+                receipt_harness = receipt_payload["harness"]
         # The advisor switch reads and writes one small file; it needs no index or sync engine.
         # relocate mends the binding the store would refuse to open with ("runtime belongs to another vault").
         engine = load_engine() if args.command not in ("jev", "project-scope", "ingest-server", "relocate") else None
@@ -1410,6 +1581,8 @@ def main(argv=None, return_result=False):
             from beyin_v3_hook_done import summary as hook_done_summary
             done = hook_done_summary(state, ('codex', 'claude', 'antigravity', 'hermes', 'opencode', 'omp', 'kiro', 'gemini', 'qwen'))
             result = {"pending_events": len(list((state / "hook-queue").glob("*.json"))),
+                      # Damaged queue entries a drain set aside, bytes intact (beyin_v3_hook._read_queue_event).
+                      "quarantined_hook_events": sum(1 for _ in (state / "hook-queue").glob("*.invalid")),
                       **done}
             for filename in ("hook-health.json", "hook-error.json", "receipt-gaps.json"):
                 path = state / filename
@@ -1589,7 +1762,7 @@ def main(argv=None, return_result=False):
                 result['project_scopes'] = projects.check_project_scopes(vault)
             except Exception as exc:
                 result['project_scopes'] = {'status': 'unavailable', 'error': type(exc).__name__}
-            result['status'] = ('needs_attention' if health.get('sync', {}).get('status') in ('conflict', 'degraded') or result['hook_paths'].get('status') == 'stale' or result['skill_conflicts'] or result.get('instruction_conflicts') or result['hook-error.json'] or result['task_completion']['strict_issue_count'] or result['task_completion'].get('error') or result['validity']['ignored_rejection_count'] or result['validity'].get('error') or result.get('project_scopes', {}).get('status') in ('error', 'warning') else 'pending' if result['pending_events'] else 'observed_metadata' if result['acknowledged_events'] else 'never_seen')
+            result['status'] = ('needs_attention' if health.get('sync', {}).get('status') in ('conflict', 'degraded') or result['hook_paths'].get('status') == 'stale' or result['skill_conflicts'] or result.get('instruction_conflicts') or result['hook-error.json'] or result['quarantined_hook_events'] or result['task_completion']['strict_issue_count'] or result['task_completion'].get('error') or result['validity']['ignored_rejection_count'] or result['validity'].get('error') or result.get('project_scopes', {}).get('status') in ('error', 'warning') else 'pending' if result['pending_events'] else 'observed_metadata' if result['acknowledged_events'] else 'never_seen')
             # Information only: a leftover global OMP hook copy predates the vault-owned plan
             # (OMP.md says the installer never updates or removes it). After an engine update the
             # copy can be older than the installed vault hook, so a session outside the vault can
@@ -1675,14 +1848,14 @@ def main(argv=None, return_result=False):
             payload = read_json(args.file)
             result = [store.ingest(record) for record in payload] if isinstance(payload, list) else store.ingest(payload)
         elif args.command == "note-create":
-            payload = read_json(args.file)
+            payload = inputs["--file"] if "--file" in inputs else read_json(args.file)
             result = sync.note_create(payload['source'], payload['text'], payload.get('metadata'))
         elif args.command == "note-read":
             result = sync.note_read(args.source)
         elif args.command == "note-edit":
-            result = sync.note_edit(read_json(args.file))
+            result = sync.note_edit(inputs["--file"] if "--file" in inputs else read_json(args.file))
         elif args.command == "task-create":
-            payload = read_json(args.file)
+            payload = inputs["--file"] if "--file" in inputs else read_json(args.file)
             result = sync.task_create(payload['source'], payload['text'], payload['metadata'])
         elif args.command == "context":
             params = {"query": args.query, "project": args.project, "audience": args.audience,
@@ -1692,10 +1865,14 @@ def main(argv=None, return_result=False):
                 if not isinstance(supplied, dict) or set(supplied) - set(params):
                     raise ValueError("Context JSON contains unsupported fields")
                 params.update(supplied)
+            # --audience offers only these two; a JSON request may not reach further (the store
+            # also serves "private" to its own callers, never through this command).
+            if params["audience"] not in ("internal", "public"):
+                raise ValueError("context audience must be internal or public")
             if not isinstance(params["query"], str) or not params["query"].strip():
                 raise ValueError("context requires a nonempty query")
             if read_only_context:
-                result = store.context_for(args.harness, **params)
+                result = store.context_for(args.harness, explicit=True, **params)
                 result['source_sync'] = {'status': 'skipped', 'reason': 'explicit_no_sync'}
             else:
                 refreshed = sync.sync()
@@ -1708,7 +1885,7 @@ def main(argv=None, return_result=False):
                     from beyin_v3_jev import advise_context
                     result = advise_context(sync.store, **params)
                 else:
-                    result = sync.store.context_for(args.harness, **params)
+                    result = sync.store.context_for(args.harness, explicit=True, **params)
                 view_conflicts = [c for c in refreshed.get('conflicts', []) if is_receipt_view_conflict(c)]
                 if view_conflicts:
                     result['view_conflicts'] = view_conflicts
@@ -1743,7 +1920,9 @@ def main(argv=None, return_result=False):
         elif args.command == "receipt":
             if receipt_flags:
                 summary = args.summary
-                if args.summary_file is not None:
+                if "--summary-file" in inputs:
+                    summary = inputs["--summary-file"]
+                elif args.summary_file is not None:
                     # Read the same text as JSON mode; the receipt engine stores it with LF.
                     # utf-8-sig drops the BOM that Windows PowerShell 5.1 writes with -Encoding UTF8.
                     with args.summary_file.open(encoding="utf-8-sig", newline="") as stream:
@@ -1753,10 +1932,12 @@ def main(argv=None, return_result=False):
                     payload["session"] = args.session
                 if args.link:
                     payload["links"] = args.link
+            elif receipt_payload is not None:
+                payload = receipt_payload
             else:
-                payload = read_json(args.file if args.file is not None else "-")
+                payload = inputs["--file"] if "--file" in inputs else read_json(args.file if args.file is not None else "-")
             result = sync.receipt(payload["event_id"], payload["summary"],
-                                          payload["refs"], args.harness, session=payload.get('session'),
+                                          payload["refs"], receipt_harness, session=payload.get('session'),
                                           links=payload.get('links'))
         elif args.command == "history":
             # History is source-verified, so refresh first like context: an edit
@@ -1772,7 +1953,7 @@ def main(argv=None, return_result=False):
                                                   'warning_count': len(warnings), 'truncated': len(warnings) > 20}},
                                  ensure_ascii=True), file=sys.stderr)
         else:
-            payload = read_json(args.file)
+            payload = inputs["--file"] if "--file" in inputs else read_json(args.file)
             result = sync.update_task(payload["id"], payload["expected_revision"], payload["changes"])
         # An unchanged note-edit wrote nothing, so it asks for no receipt.
         if (args.command in SOURCE_WRITE_COMMANDS
@@ -1781,7 +1962,10 @@ def main(argv=None, return_result=False):
             mark_session_edit(state)
         if return_result:
             return result, 0
-        print(json.dumps(result, ensure_ascii=True, indent=2))
+        if args.command == "context" and args.compact_json:
+            print_compact_json(result)
+        else:
+            print(json.dumps(result, ensure_ascii=True, indent=2))
         return 0
     except Exception as exc:
         # No traceback or raw input dump: callers retain their local source files.
