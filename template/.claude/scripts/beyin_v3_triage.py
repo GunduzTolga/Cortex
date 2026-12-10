@@ -122,14 +122,14 @@ def _parse_timestamp(val: str) -> float | None:
             d, m, y = int(m_tr[1]), int(m_tr[2]), int(m_tr[3])
             try:
                 return datetime(y, m, d).timestamp()
-            except (ValueError, OverflowError):
+            except (ValueError, OverflowError, OSError):
                 return None
         m_slash = re.search(r'(\d{4})/(\d{2})/(\d{2})', val_str)
         if m_slash:
             y, m, d = int(m_slash[1]), int(m_slash[2]), int(m_slash[3])
             try:
                 return datetime(y, m, d).timestamp()
-            except (ValueError, OverflowError):
+            except (ValueError, OverflowError, OSError):
                 return None
         return None
 
@@ -146,7 +146,9 @@ def _parse_timestamp(val: str) -> float | None:
             # Naive datetime evaluates to start of local calendar day (#229 compatibility)
             dt = datetime(year, month, day)
             return dt.timestamp()
-    except (ValueError, OverflowError):
+    except (ValueError, OverflowError, OSError):
+        # Windows has no local timestamp before 1970 (1900-01-01): an undated task, not a failed
+        # scan. From AvenoxBeyin 3.23.0 (#1378), MIT License, Copyright (c) 2026 Avenox.
         return None
 
 
@@ -381,8 +383,18 @@ def scan_stale_tasks(vault: Path, now: float, stale_days: int = 14, state: Path 
                 except OSError as exc:
                     scan_error(exc)
                     continue
-                # A fenced example (`status: done`, `# Heading`) is not the task's own status or title.
-                live_lines = list(_live_lines(text.splitlines()))
+                # A fenced example (`status: done`, `# Heading`) is not the task's own status or title,
+                # nor is a line indented by four spaces or a tab: an indented code example, also under a
+                # list item or a paragraph line, where Markdown would not call it code but reading it
+                # would let an example close a live task. Frontmatter (a `# yaml comment`) is not body.
+                # From AvenoxBeyin 3.22.1 (#1369), MIT License, Copyright (c) 2026 Avenox.
+                lines = text.splitlines()
+                if lines and lines[0].strip() == '---':
+                    end = next((i for i in range(1, len(lines)) if lines[i].strip() == '---'), None)
+                    if end is not None:
+                        lines = lines[end + 1:]
+                live_lines = [line.strip() for line in _live_lines(lines)
+                              if not re.match(r'^(?: {4}| {0,3}\t)', line)]
 
                 status_val = _front_values(text[:4096], ('status', 'durum'), fold_values=True)
                 status = status_val.get('status') or status_val.get('durum') or 'open'
@@ -392,7 +404,7 @@ def scan_stale_tasks(vault: Path, now: float, stale_days: int = 14, state: Path 
                 # Check markdown content for status / checkboxes if not terminal from frontmatter
                 if status not in EXTENDED_TERMINAL_STATUSES:
                     for line in live_lines:
-                        m = re.match(r'(?i)^status:\s*([a-zA-Z_-]+)', line.strip())
+                        m = re.match(r'(?i)^status:\s*([a-zA-Z_-]+)', line)
                         if m:
                             st = m.group(1).lower()
                             if st in EXTENDED_TERMINAL_STATUSES:
@@ -407,9 +419,8 @@ def scan_stale_tasks(vault: Path, now: float, stale_days: int = 14, state: Path 
                 title = raw_title_val.get('title') or raw_title_val.get('baslik') or ''
                 if not title:
                     for line in live_lines:
-                        sline = line.strip()
-                        if sline.startswith('#'):
-                            title = sline.lstrip('#').strip()
+                        if line.startswith('#'):
+                            title = line.lstrip('#').strip()
                             break
                 if not title:
                     title = f.replace('.md', '')

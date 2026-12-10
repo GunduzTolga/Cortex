@@ -72,6 +72,16 @@ class TriageTest(unittest.TestCase):
         self.assertEqual(triage_module._parse_timestamp('2026-10-12T15:00:00+0300'), self.now)
         self.assertEqual(triage_module._parse_timestamp('2026-10-12T15:00+0300'), self.now)
 
+    # From AvenoxBeyin 3.23.0 (#1378), MIT License, Copyright (c) 2026 Avenox.
+    def test_unsupported_local_timestamps_are_ignored_in_each_date_format(self):
+        # Windows cannot give a local timestamp before 1970; that is an undated task, not a scan error.
+        from unittest.mock import patch
+        with patch.object(triage_module, 'datetime') as dates:
+            dates.return_value.timestamp.side_effect = OSError('outside platform range')
+            for value in ('1900-01-01', '01.01.1900', '1900/01/01'):
+                with self.subTest(value=value):
+                    self.assertIsNone(triage_module._parse_timestamp(value))
+
     def test_stale_task_with_compact_offset_is_dated(self):
         tasks = self.vault / 'tasks'
         tasks.mkdir(parents=True)
