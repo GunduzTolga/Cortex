@@ -380,6 +380,9 @@ def human_result(result, command, installed_version=None):
                   'pending': 'Bekleyen isler var.', 'needs_attention': 'Kontrol gerektiren bir sorun var.'}
         lines = ['Beyin ' + (installed_version or 'surumu bilinmiyor'), labels.get(status, 'Saglik kontrolu tamamlandi.'),
                  'Bekleyen is: ' + str(result.get('pending_events', 0))]
+        if result.get('quarantined_hook_events'):
+            lines.append('Bozuk kanca kaydi sayisi ' + str(result['quarantined_hook_events']) + '. Kayitlarin asillari '
+                         'yerel state klasorunde hook-queue/*.invalid olarak korunuyor; diger kayitlar islendi.')
         for name, details in result.get('lifecycle', {}).items():
             lines.append(name + ': ' + ('olay goruldu' if details.get('status') == 'observed_metadata' else 'henuz dogrulanmadi'))
         jev = result.get('jev') or {}
@@ -453,6 +456,14 @@ def human_result(result, command, installed_version=None):
             if omitted:
                 lines.append(f'Gosterilmeyen kural siralari {omitted["first"]}-{omitted["last"]} '
                              f'({omitted["count"]}/{omitted["total"]}).')
+                if not rules_opening.get('pinned_omitted'):
+                    lines.append('Her acilista mutlaka gorunmesi gereken birkac kurali <!-- beyin:pin --> ile isaretleyebilirsin.')
+            if rules_opening.get('pinned_omitted'):
+                # Pins take at most half of the rule room; the ones past that cap clip like any rule.
+                # From AvenoxBeyin 3.18.0 (#890), MIT License, Copyright (c) 2026 Avenox.
+                lines.append(f'Sabitlenmis (beyin:pin) {rules_opening["pinned_omitted"]} kural acilis payina sigmiyor '
+                             '(bilgi): sabitlenenler kural payinin en fazla yarisini kullanir. '
+                             'Isareti en onemli birkac kurala indir.')
         references = result.get('instruction_references') or {}
         if references.get('dead_count'):
             shown = ', '.join(entry['file'] + ':' + str(entry['line']) + ' -> ' + entry['target']
@@ -686,13 +697,42 @@ def mcp_refusal(vault, installed_version, error):
     return mcp.main([], vault=vault, state=None, version=installed_version, setup_error=error)
 
 
+def print_version(as_json):
+    """The installed version from .beyin-version, nothing else: no state, index or network.
+
+    Only the stamp the installer and updater write and accept is shown. A damaged one (a BOM,
+    extra lines, control characters) is unknown, not echoed to a terminal or a legacy code page.
+    From AvenoxBeyin 3.24.0 (#1376), MIT License, Copyright (c) 2026 Avenox."""
+    import re
+    try:
+        version = (Path(__file__).resolve().parent / '.beyin-version').read_text(encoding='utf-8').strip()
+    except (OSError, UnicodeError):
+        version = ''
+    if not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version):
+        message = 'Beyin surumu bilinmiyor: .beyin-version okunamadi veya gecersiz.'
+        print(json.dumps({'error': 'VersionUnknown', 'message': message}) if as_json else message, file=sys.stderr)
+        return 1
+    print(json.dumps({'version': version}) if as_json else 'Beyin ' + version)
+    return 0
+
+
+def asks_for_help(argv):
+    """-h, --help, or a prefix of --help that argparse takes for it (--hel)."""
+    return any(arg == '-h' or (len(arg) > 3 and '--help'.startswith(arg)) for arg in argv)
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     passthrough = argv[1:]  # `pyn` hands these to the client untouched, --json and --human included
     force_json = '--json' in argv
     human = ('--human' in argv or sys.stdout.isatty()) and not force_json
     argv = [arg for arg in argv if arg not in ('--human', '--json')]
-    if human:
+    if argv == ['--version']:
+        return print_version(force_json)
+    # The voice, Telegram, sync, theme and pairing commands print Turkish help, which a redirected
+    # cp1252 stream cannot encode (UnicodeEncodeError instead of the help): it is written as UTF-8
+    # like human output. From AvenoxBeyin 3.23.0 (#1372), MIT License, Copyright (c) 2026 Avenox.
+    if human or asks_for_help(argv):
         # A piped or redirected Windows stream uses a legacy code page (cp1252 has no s-cedilla, no
         # emoji): redirected output is written as UTF-8 so stored text and source paths survive. An
         # interactive terminal keeps its encoding; there an unencodable character prints as '?'
@@ -714,7 +754,8 @@ def main(argv=None):
         config_path = vault / '.beyin-runtime.json'
         if not config_path.is_file():
             raise ValueError('Kurulum ayari eksik; resmi V3 installer ile bu vault kurulumunu tamamlayin.')
-        config = json.loads(config_path.read_text(encoding='utf-8'))
+        # utf-8-sig like resolve_state: a pin saved by Notepad or Windows PowerShell 5.1 starts with a BOM.
+        config = json.loads(config_path.read_text(encoding='utf-8-sig'))
         directory = vault / '.claude/scripts'
         sys.path.insert(0, str(directory))
         cli = None

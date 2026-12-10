@@ -111,8 +111,10 @@ def _root(base_url):
     if not isinstance(base_url, str):
         raise ValueError('endpoint_invalid')
     parsed = urllib.parse.urlsplit(base_url)
-    if (parsed.scheme not in ('http', 'https') or parsed.hostname not in LOOPBACK or parsed.username
-            or parsed.password or parsed.query or parsed.fragment or parsed.path.rstrip('/') not in ('', '/v1')):
+    # Any user info is refused, an empty one too ("http://@127.0.0.1"): it was returned in the
+    # root as written. From AvenoxBeyin 3.22.0 (#1325), MIT License, Copyright (c) 2026 Avenox.
+    if (parsed.scheme not in ('http', 'https') or parsed.hostname not in LOOPBACK or parsed.username is not None
+            or parsed.password is not None or parsed.query or parsed.fragment or parsed.path.rstrip('/') not in ('', '/v1')):
         raise ValueError('endpoint_invalid')
     try:
         parsed.port

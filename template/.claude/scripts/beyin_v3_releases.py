@@ -324,7 +324,11 @@ def notification(vault, state, now=None):
     if result['status'] != 'available': return ''
     try:
         with coordination(state) as db:
-            changed = db.execute('INSERT OR IGNORE INTO notices VALUES (?,?)', (vault_key(vault), result['version'])).rowcount
+            # total_changes, not rowcount: Python 3.12's sqlite3 reports -1 for an ignored INSERT under a
+            # Turkish locale, and -1 reads as "inserted", so the notice came back on every session (#1224).
+            before = db.total_changes
+            db.execute('INSERT OR IGNORE INTO notices VALUES (?,?)', (vault_key(vault), result['version']))
+            changed = db.total_changes != before
         if not changed: return ''
         command = 'py -3' if os.name == 'nt' else 'python3'
         return ('Beyin ' + result['version'] + ' hazir. Surum notlari: ' + result['release_url'] +

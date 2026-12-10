@@ -24,10 +24,11 @@ from beyin_v3 import (GENERATION_KEY, HARNESSES, MAX_RECEIPT_LINKS, REJECTED_AT,
                       rejected_dependents, resolve_supersedes, supersedes_inputs)
 from beyin_v3_index import applied_keys, dir_key, exclusions as index_exclusions, prune as prune_excluded
 from beyin_v3_hygiene import sensitive_excluded, sensitive_source
-from beyin_v3_projections import (is_receipt_view_source, is_receipt_view_conflict, project_receipts,
+from beyin_v3_projections import (is_receipt_view_source, is_receipt_view_conflict, is_missing_receipt_source,
+                                  project_receipts,
                                   quarantine_receipt_view_history, archived_receipt_view_aliases,
-                                  _receipt_view_contents,
-                                  RECEIPT_VIEW_SOURCES_ROW)
+                                  _receipt_view_contents, _stored_names,
+                                  RECEIPT_VIEW_SOURCES_ROW, UNREADABLE_SOURCES_ROW)
 from beyin_v3_preferences import read as read_preferences
 from beyin_v3_secrets import redact as redact_secrets, record as record_redactions
 from beyin_v3_notes import (NoteConflict, locked as note_locked,
@@ -210,14 +211,40 @@ def _frontmatter(text):
     return lines[1:end], ''.join(lines[end + 1:])
 
 
+# From AvenoxBeyin 3.19.0 (#963), MIT License, Copyright (c) 2026 Avenox.
+from beyin_v3 import header_marks_private, normalize_privacy_metadata  # noqa: E402
+
+
 def parse(text):
-    """JSON frontmatter or deliberately bounded flat scalar/list YAML with single-level mapping."""
+    """JSON frontmatter or deliberately bounded flat scalar/list YAML with single-level mapping.
+
+    Who may see the note is settled here for every reader: `Visibility: Private`, a
+    `private`/`gizli` flag or a private tag becomes one lowercase `visibility`, and keys that
+    name different visibilities read as private. Sync stays silent about it: its warnings reach
+    the agent's opening and would name the private note. A visibility value outside
+    public/internal/private stays the value, so record validation leaves the note out of the
+    index with the "invalid visibility" warning, as before.
+    """
+    pairs = []
+    metadata, body = _parse_frontmatter(text, pairs)
+    return normalize_privacy_metadata(metadata, pairs or None, keep_unknown=True)[0], body
+
+
+def _top_level_pairs(found):
+    # The outermost object closes last, so its (key, value) pairs, repeats included, stay in `found`.
+    def hook(pairs):
+        found[:] = pairs
+        return dict(pairs)
+    return hook
+
+
+def _parse_frontmatter(text, pairs):
     split = _frontmatter(text)
     if split is None:
         return {}, text
     header, body = ''.join(split[0]).strip(), split[1]
     if header.startswith('{'):
-        metadata = json.loads(header)
+        metadata = json.loads(header, object_pairs_hook=_top_level_pairs(pairs))
         if not isinstance(metadata, dict):
             raise ValueError('frontmatter must be an object')
         return metadata, body
@@ -320,7 +347,8 @@ def body_without_metadata(text):
         split = _frontmatter(text)
     except ValueError:
         return None  # unterminated: there is no body to tell apart from the header
-    if split is None or _GATE_LIKE.search(''.join(split[0])):
+    # A privacy flag or tag counts too: `tags: #gizli` is such a header (#963).
+    if split is None or _GATE_LIKE.search(''.join(split[0])) or header_marks_private(split[0]):
         return None
     return split[1]
 
@@ -382,10 +410,21 @@ def _has_conflict_markers(text):
 # File-sync services keep both sides of a clash as two files (#205). Some name the copy with
 # their own stamp; nothing a person types looks like it, so such a copy is left out of the
 # index with a warning, and never moved: the user decides which side is right.
+# Dropbox's stamp may hold one level of parentheses: a Mac renamed "MacBook Pro (2)" names the
+# copy, and a repeated clash is numbered "(… conflicted copy 2026-10-06 (1))". Missed, such a copy
+# carried the original's id and took the original out of the index with it as a duplicate.
+# From AvenoxBeyin 3.22.0 (#1348), MIT License, Copyright (c) 2026 Avenox.
+_DEVICE_NAME = r'(?:[^()]|\([^()]*\))+'
+_STAMP_WORDS = (r'\b(?:conflicted copy|case conflict|çakışan kopya|cakisan kopya'
+                r'|tekrarlanan kopya|çakışma kopyası|cakisma kopyasi)\b')
+# Flat stamps as before; their ending is checked before each possible stamp word is tried.
+_FLAT_STAMP = r'(?=[^()]*\)\.md\Z)[^()]*' + _STAMP_WORDS + r'[^()]*'
+# Only Dropbox's possessive, dated stamp may nest parentheses, so a title a person writes
+# ("plan (draft (2)).md") stays an ordinary note.
+_DROPBOX_STAMP = (_DEVICE_NAME + r"['’]s conflicted copy (?P<dropbox_date>[0-9]{4}-[0-9]{2}-[0-9]{2})"
+                  r'(?: \([0-9]+\))?')
 _STAMPED_COPY = re.compile(
-    r'.*\((?:[^()]*\bconflicted copy\b[^()]*|[^()]*\bcase conflict\b[^()]*'
-    r'|[^()]*\bçakışan kopya\b[^()]*|[^()]*\bcakisan kopya\b[^()]*'
-    r'|[^()]*\btekrarlanan kopya\b[^()]*|[^()]*\bçakışma kopyası\b[^()]*|[^()]*\bcakisma kopyasi\b[^()]*)\)\.md'
+    r'.*\((?:' + _FLAT_STAMP + r'|' + _DROPBOX_STAMP + r')\)\.md'
     r'|.*\.sync-conflict-\d{8}(?:-\d{6})?-[0-9A-Za-z]+\.md'
     r'|.*_conflict-\d{8}-\d{6}\.md', re.IGNORECASE)
 # iCloud ("Note 2.md") and Google Drive or Windows ("Note (1).md") number the copy instead. A
@@ -396,7 +435,15 @@ _NUMBERED_COPY = re.compile(r'(.+?)(?: (?:[2-9]|[1-9][0-9])| \((?:[1-9]|[1-9][0-
 
 def stamped_copy(name):
     """True when a file-sync service named this file as the other side of a clash."""
-    return _STAMPED_COPY.fullmatch(name) is not None
+    match = _STAMPED_COPY.fullmatch(name)
+    if match is None:
+        return False
+    if match['dropbox_date'] is not None:
+        try:
+            datetime.strptime(match['dropbox_date'], '%Y-%m-%d')
+        except ValueError:
+            return False  # not a day Dropbox could have stamped: a title a person wrote
+    return True
 
 
 def numbered_copy_of(name, siblings):
@@ -562,6 +609,10 @@ class SyncEngine:
     index_exclusions = None
     # Folded names that scan took out of the index; None until a scan has run on this engine.
     excluded_dir_keys = None
+    # Sources the last scan could not read or parse, and (relative path, error name) for each
+    # directory it could not list; None and () until a scan has run on this engine.
+    unreadable_sources = None
+    unreadable_dirs = ()
 
     def projection_helpers(self):
         return _hash, atomic, render
@@ -591,7 +642,8 @@ class SyncEngine:
     def _protect(self, text):
         if not read_preferences(self.root)['secret_filter']:
             return text, 0
-        return redact_secrets(text, self.state)
+        # A note line such as "Şifre: değiştirilmedi." reports a password's state and is kept on a write.
+        return redact_secrets(text, self.state, preserve_status=True)
 
     def _protect_metadata(self, metadata):
         if not read_preferences(self.root)['secret_filter'] or not metadata:
@@ -601,7 +653,7 @@ class SyncEngine:
 
         for field in ('title', 'next_action', 'completion_criterion'):
             if field in protected and isinstance(protected[field], str):
-                redacted_text, count = redact_secrets(protected[field], self.state)
+                redacted_text, count = redact_secrets(protected[field], self.state, preserve_status=True)
                 total_redacted += count
                 protected[field] = redacted_text
 
@@ -869,6 +921,8 @@ class SyncEngine:
         records, warnings, conflicts = {}, [], []
         # Every source that claimed an id, so a duplicate names the files to fix.
         duplicate, owners = set(), {}
+        # Stored by project_receipts with this sync's record deletions, like excluded_dir_keys.
+        unreadable = self.unreadable_sources = set()
         # Provenance is independent of editable frontmatter. Prove paths before
         # taking their identities so aliases on case-insensitive volumes are also
         # excluded, without treating distinct case-sensitive files as the same note.
@@ -888,7 +942,20 @@ class SyncEngine:
         # project_receipts in this sync's transaction, so the receipt readers withhold exactly
         # what the list took out of the index.
         excluded = self.excluded_dir_keys = applied_keys(excluded, EXCLUDED_DIRS)
-        for directory, dirs, files in os.walk(self.root, followlinks=False):
+        # os.walk passes over a directory it cannot list and yields nothing under it; sync decides
+        # what that means (#1367). Only the relative path and the error type are kept, so no
+        # absolute vault path reaches a warning.
+        # From AvenoxBeyin 3.23.0 (#1367), MIT License, Copyright (c) 2026 Avenox.
+        unreadable_dirs = self.unreadable_dirs = []
+
+        def unlisted(error):
+            try:
+                relative = Path(error.filename).relative_to(self.root).as_posix()
+            except (TypeError, ValueError):
+                return
+            unreadable_dirs.append(('' if relative == '.' else relative, type(error).__name__))
+
+        for directory, dirs, files in os.walk(self.root, followlinks=False, onerror=unlisted):
             dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d.casefold() not in EXCLUDED_DIRS
                              and not sensitive_excluded(d) and not (Path(directory) / d).is_symlink())
             if excluded:
@@ -964,6 +1031,7 @@ class SyncEngine:
                         cache.read(relative, st, record['id'])
                 except (ValueError, OSError, UnicodeError) as exc:
                     warnings.append({'source': relative, 'reason': str(exc)})
+                    unreadable.add(relative)
         for id in sorted(duplicate):
             records.pop(id, None)
             conflicts.append({'id': id, 'sources': sorted(owners.get(id, [])),
@@ -1240,6 +1308,20 @@ class SyncEngine:
                 old_payloads, existing = dict(db.execute('SELECT id, payload FROM records')), None
             cache = _SignatureCache(db, old_sources, old_payloads, full=full, ids=existing)
             records, warnings, conflicts = self._scan(cache, view_paths, alias_identities)
+            if self.unreadable_dirs:
+                # A directory that cannot be listed hides its notes from the walk, so their records
+                # are removed below as if the files were deleted (#1367). Say so, and keep them on
+                # the unreadable list (carried over while the directory stays closed): otherwise a
+                # private note there would stop withholding the receipts that describe it. A closed
+                # directory that never held an indexed note (lost+found) stays quiet.
+                known = set(old_sources.values()) | _stored_names(db, UNREADABLE_SOURCES_ROW)
+                for directory, error in self.unreadable_dirs:
+                    lost = {source for source in known if source.startswith(directory + '/' if directory else '')}
+                    if lost:
+                        self.unreadable_sources.update(lost)
+                        warnings.append({'source': directory or '.', 'reason': (
+                            f'directory could not be read ({error}); its indexed notes are out of the '
+                            'index until it is readable again')})
             if old_payloads is None:
                 old_payloads = self._payloads(db, (old_owned - records.keys()) |
                                               {id for id, record in records.items() if record is not None})
@@ -1319,7 +1401,9 @@ class SyncEngine:
                 db.execute("DELETE FROM metadata WHERE key='receipt_scan_signature'")
         for entry in completed:
             entry.unlink(missing_ok=True)
-        result = {'status': 'conflict' if conflicts else 'degraded' if warnings else 'succeeded', 'indexed': len(records), 'deleted': deleted, 'warnings': warnings, 'conflicts': conflicts}
+        # A receipt whose file is gone is named in plain text in its views: information, not a degraded scan.
+        degraded = [warning for warning in warnings if not is_missing_receipt_source(warning)]
+        result = {'status': 'conflict' if conflicts else 'degraded' if degraded else 'succeeded', 'indexed': len(records), 'deleted': deleted, 'warnings': warnings, 'conflicts': conflicts}
         if recover_views:
             result['recovered_views'] = recovered_views or []
         if dead_supersedes:
@@ -1425,6 +1509,12 @@ class SyncEngine:
             raise ValueError('unsupported task metadata changes')
         if 'status' in changes and changes['status'] not in TASK_STATUSES:
             raise ValueError('valid explicit task status required')
+        if 'visibility' in changes:
+            # `Internal` is written as `internal`. A flag or private tag the note keeps still
+            # wins over it when the note is read back (#963).
+            changes, problem = normalize_privacy_metadata(dict(changes))
+            if problem is not None:
+                raise ValueError('invalid visibility')
         _check_task_dates(changes)
         changes, redacted = self._protect_metadata(changes)
         with self.store._connect() as db:
@@ -1487,7 +1577,16 @@ class SyncEngine:
 
     def note_edit(self, request):
         """Targeted edits of a human source that still has the SHA-256 note_read gave."""
-        return note_apply_edits(self, request)
+        result = note_apply_edits(self, request)
+        if result.get('status') == 'written':
+            try:
+                from beyin_v3_companion import note_edit_limit_notice
+                notice = note_edit_limit_notice(self.root, self.state, result['source'])
+            except Exception:
+                notice = ''  # An optional diagnostic cannot invalidate a verified write.
+            if notice:
+                result['hygiene_notice'] = notice
+        return result
 
     def note_create(self, source, text, metadata=None):
         if not isinstance(text, str) or not text.strip() or (metadata is not None and not isinstance(metadata, dict)):
@@ -1514,7 +1613,9 @@ class SyncEngine:
             raise ValueError('facts must be an object')
         if 'revision' in metadata and (type(metadata['revision']) is not int or metadata['revision'] < 1):
             raise ValueError('positive revision required')
-        if metadata.get('visibility', 'internal') not in ('public', 'internal', 'private'):
+        # The note is written with the one lowercase key the readers expect (#963).
+        metadata, problem = normalize_privacy_metadata(metadata)
+        if problem is not None or metadata.get('visibility', 'internal') not in ('public', 'internal', 'private'):
             raise ValueError('invalid visibility')
         supersedes = metadata.get('supersedes', [])
         if isinstance(supersedes, str):
@@ -1591,7 +1692,9 @@ class SyncEngine:
             raise ValueError('new task revision must be 1')
         if metadata.get('kind', 'task') != 'task':
             raise ValueError('task kind required')
-        if not isinstance(metadata.get('facts', {}), dict) or metadata.get('visibility', 'internal') not in ('internal', 'public', 'private'):
+        metadata, problem = normalize_privacy_metadata(metadata)  # `Private` is written as `private` (#963)
+        if (problem is not None or not isinstance(metadata.get('facts', {}), dict)
+                or metadata.get('visibility', 'internal') not in ('internal', 'public', 'private')):
             raise ValueError('invalid task facts or visibility')
         for field in ('title', 'project', 'next_action', 'updated_at', 'created_at'):
             if field in metadata and not isinstance(metadata[field], str):
@@ -1688,14 +1791,11 @@ class SyncEngine:
                     raise ReceiptConflict('event id collision')
                 event = old
                 summary = old['summary']  # A replay keeps the stored text, legacy CRLF included, and the first writer.
-            receipt_metadata = {'kind': 'receipt', 'event_id': event_id, 'harness': event['harness'], 'refs': refs, 'visibility': 'internal'}
-            if links:
-                receipt_metadata['links'] = links
-            if event.get('created_at'):
-                receipt_metadata['created_at'] = event['created_at']
-            if event.get('session'):
-                receipt_metadata['session'] = event['session']
-            content = render(receipt_metadata, summary + '\n')
+            # One renderer for the writer and the SessionStart check that compares a file with its index row.
+            from beyin_v3_projections import render_receipt
+            content = render_receipt({'event_id': event_id, 'harness': event['harness'], 'refs': refs, 'links': links,
+                                      'created_at': event.get('created_at'), 'session': event.get('session'),
+                                      'summary': summary})
             path = self._path(source)
             if path.exists():
                 # Only line endings may differ (git autocrlf); metadata, spacing and real edits still conflict.

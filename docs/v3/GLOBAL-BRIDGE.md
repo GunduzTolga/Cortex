@@ -18,7 +18,11 @@ python3 "/tam/yol/Beynim/.claude/scripts/beyin_v3_bridge.py" \
 Windows'ta `python3` yerine `py -3` ve gerçek Windows yollarınızı kullanın.
 State, kurulu `.beyin-runtime.json` dosyasından bulunur; özel kullanımda `--state`
 ile verilebilir. `--project-root` tekrarlanabilir ve alt klasörleri kapsar.
-Tüm home/disk yerine gerçekten istediğiniz proje köklerini seçin.
+Tüm home/disk yerine gerçekten istediğiniz proje köklerini seçin. Ev klasörü ya da
+onun üst klasörleri, disk ya da bağlı birim kökü ve vault'u içeren bir klasör proje
+kökü olarak verilirse `--print-config` nedenini söyleyip durur; klasörler yazımla
+değil kimlikleriyle karşılaştırılır. Daha önce böyle bir kökle eklenmiş köprü
+çalışmaya devam eder, yalnız aynı kökle yeniden üretilemez.
 
 Komut **yalnız JSON yazdırır**. Üretilen `hooks` olay gruplarını ilgili global
 dosyanın mevcut olay listelerine bir kez ekleyin:

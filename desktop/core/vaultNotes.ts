@@ -261,6 +261,30 @@ export function splitWikiLink(inner: string): { target: string; subpath: string 
   return { target, subpath, alias };
 }
 
+/**
+ * A Markdown link's address as the file it names and the heading or block after `#`. It is cut at the first `#`
+ * (and a `?query` dropped) before it is decoded, each part on its own, so `%23` and `%3F` stay the file name's own
+ * `#` and `?`: decoded first, `C%23.md` was cut to `C`, and a note renamed to a name with `#` lost the links that
+ * relink had written to it. A stray `%` that is no escape names its part as written (core/links.ts learnt it).
+ * From AvenoxBeyin 3.23.0 (#1364), MIT License, Copyright (c) 2026 Avenox.
+ */
+export function splitMarkdownHref(href: string): { target: string; subpath: string | null } {
+  const decode = (part: string) => {
+    try {
+      return decodeURIComponent(part);
+    } catch {
+      return part;
+    }
+  };
+  const hash = href.indexOf('#');
+  const head = hash < 0 ? href : href.slice(0, hash);
+  const query = head.indexOf('?');
+  return {
+    target: decode(query < 0 ? head : head.slice(0, query)).trim(),
+    subpath: hash < 0 ? null : decode(href.slice(hash + 1)).trim() || null,
+  };
+}
+
 /** Everything a note says about itself and points at. */
 export function parseNote(text: string): NoteFacts {
   const split = splitProperties(text);
@@ -297,15 +321,7 @@ export function parseNote(text: string): NoteFacts {
     if (href.startsWith('<')) href = href.slice(1, -1);
     // Off the machine, or a scheme of its own (obsidian://, mailto:): not a note of this vault.
     if (/^[a-z][a-z0-9+.-]*:/i.test(href)) continue;
-    let decoded = href;
-    try {
-      decoded = decodeURIComponent(href);
-    } catch {
-      /* A stray `%` that is not an escape names the file as written (core/links.ts learnt it). */
-    }
-    const hash = decoded.indexOf('#');
-    const target = (hash < 0 ? decoded : decoded.slice(0, hash)).trim();
-    const subpath = hash < 0 ? null : decoded.slice(hash + 1).trim() || null;
+    const { target, subpath } = splitMarkdownHref(href);
     if (!target && !subpath) continue;
     links.push({ kind: 'markdown', target, subpath, alias: parsed[2] || null, embed: parsed[1] === '!', line: lineAt(start), start, end: start + match[0].length });
   }

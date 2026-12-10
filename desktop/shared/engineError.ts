@@ -55,6 +55,12 @@ export interface EngineError {
 
 /** The longest a sentence is shown: the engine's are short, a program's last words need not be. */
 const LONGEST = 400;
+/**
+ * An update stopped by files changed by hand names every one of them at once, and for a skill where its own text
+ * goes (`.agents/skills-local/<skill>.md`): one skill edited in its three copies is near 400 characters already,
+ * so that sentence is shown longer, and the next step at its end is not cut off (AvenoxBeyin 3.19.0, #995).
+ */
+const LONGEST_CONFLICT = 1200;
 
 /** How each failure is said, in each language; `{file}` is the file the engine named, left out when it named none. */
 const SAID: Record<EngineCode, { tr: string; en: string }> = {
@@ -63,8 +69,8 @@ const SAID: Record<EngineCode, { tr: string; en: string }> = {
     en: 'Cortex is finishing other work right now (a chat’s memory may be being written); try again in a few seconds.',
   },
   update_conflict: {
-    tr: 'Güncelleme durdu: Cortex’in yönettiği bir dosya{file} elle değiştirilmiş; üzerine yazılmadı. O değişikliği geri alıp yeniden dene.',
-    en: 'The update stopped: a file Cortex manages{file} was changed by hand, and was not written over. Undo that change, then try again.',
+    tr: 'Güncelleme durdu: Cortex’in yönettiği dosyalar{file} elle değiştirilmiş; hiçbirinin üzerine yazılmadı. Değişiklikleri geri alıp yeniden dene; bir beceriye eklediğin metni `.agents/skills-local/<beceri-adı>.md` dosyasına taşı.',
+    en: 'The update stopped: files Cortex manages{file} were changed by hand, and none was written over. Undo those changes, then try again; text you added to a skill goes in `.agents/skills-local/<skill-name>.md`.',
   },
   rollback_conflict: {
     tr: 'Geri alma durdu: Cortex’in dosyalarından biri{file} sonradan değiştirilmiş; üzerine yazılmadı.',
@@ -240,7 +246,8 @@ function fileOf(message: string): string | null {
 
 /** The sentence a person reads for a failure, in the window's language. */
 export function engineSentence(error: EngineError, language: 'tr' | 'en'): string {
-  const cut = (text: string) => (text.length > LONGEST ? `${text.slice(0, LONGEST - 1)}…` : text);
+  const longest = error.code === 'update_conflict' ? LONGEST_CONFLICT : LONGEST;
+  const cut = (text: string) => (text.length > longest ? `${text.slice(0, longest - 1)}…` : text);
   if (error.code) {
     // A Turkish window keeps the engine's own sentence when it is Turkish, as one that names its code is: it says the detail.
     if (language === 'tr' && error.named && error.message) return cut(error.message);

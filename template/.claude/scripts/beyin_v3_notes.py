@@ -87,18 +87,27 @@ def decode_utf8(raw, what='source'):
                              '; it was left unchanged, save it again as standard UTF-8') from exc
 
 
-def require_utf8_text(value, what):
-    """Refuse a str that holds surrogate code points; other types are the caller's business.
+def require_utf8_text(value, what, *, allow_nul=False):
+    """Refuse a str that holds surrogate code points or (unless allow_nul) a NUL; other types
+    are the caller's business.
 
     A decoded str keeps a surrogate only where no character could be formed: JSON joins
     a valid \\ud83d\\ude00 escape pair into one character. A high/low pair left as two
     code points came from CESU-8 or UTF-16 units decoded one by one; POSIX argv and
     streams carry undecodable bytes as U+DC80..U+DCFF (surrogateescape).
+
+    NUL (U+0000) is valid UTF-8 but no note text: an agent that writes "\\x003" for "03"
+    leaves a character editors do not show, and git then takes the note for a binary file.
+    Only an edit's old anchor may hold one, so a note that already has it can be repaired.
+    From AvenoxBeyin 3.22.0 (#1306), MIT License, Copyright (c) 2026 Avenox.
     """
     if not isinstance(value, str):
         return value
     match = _SURROGATE.search(value)
     if match is None:
+        nul = -1 if allow_nul else value.find('\x00')
+        if nul != -1:
+            raise ValueError(what + ' cannot contain NUL byte (U+0000 at character %d); nothing was written' % nul)
         return value
     at = match.start()
     where = 'character %d' % at
@@ -142,7 +151,7 @@ def _require_request_text(request):
         for index, edit in enumerate(edits):
             if isinstance(edit, dict):
                 for key in ('old', 'new'):
-                    require_utf8_text(edit.get(key), 'edits[%d].%s' % (index, key))
+                    require_utf8_text(edit.get(key), 'edits[%d].%s' % (index, key), allow_nul=(key == 'old'))
 
 
 def _unlinked(path):
@@ -382,6 +391,35 @@ def apply(engine, request):
         raise
 
 
+# A line break in an edit anchor: a whole CRLF pair or a bare LF, never the LF half of a pair.
+# From AvenoxBeyin 3.19.0 (#951, #978), MIT License, Copyright (c) 2026 Avenox.
+_ANCHOR_LINE_BREAK = r'(?:\r\n|(?<!\r)\n)'
+
+
+def _anchor_matches(text, old, crlf):
+    """(start, end) of every occurrence of old in text, overlapping ones included.
+
+    crlf says whether the note had CRLF endings before the request, read once per request, so
+    an edit that brings a CRLF into an LF note cannot change how later edits match. A note
+    without CRLF keeps the exact byte search. In a note with CRLF endings (Windows editors) a
+    line break in old matches either ending, so an agent's LF anchor finds CRLF and mixed lines,
+    and every spelling counts towards 'exactly once' instead of the first one found winning.
+    """
+    if old == text:
+        # The whole note occurs once at 0 in either mode; the lookahead scan below would
+        # grow with the square of a long repetitive note.
+        return [(0, len(text))]
+    if not crlf or '\n' not in old:
+        found, start = [], text.find(old)
+        while start >= 0:
+            found.append((start, start + len(old)))
+            start = text.find(old, start + 1)
+        return found
+    pattern = _ANCHOR_LINE_BREAK.join(re.escape(piece) for piece in re.split(r'\r?\n', old))
+    return [(match.start(), match.start() + len(match.group(1)))
+            for match in re.finditer('(?=(%s))' % pattern, text)]
+
+
 def _apply(engine, request, committed):
     from beyin_v3_sync import _hash, _safe_replace
     if not isinstance(request, dict):
@@ -414,16 +452,29 @@ def _apply(engine, request, committed):
                 raise ValueError('existing source requires nonempty targeted edits, not content')
             text = decode_utf8(raw)
             _human(text)
+            # Any CRLF makes new edit text CRLF, so a note mixed by an older LF edit heals instead
+            # of mixing further; a note without CRLF keeps exact bytes. The endings are read once,
+            # from the note before this request: how anchors match and how new text is written
+            # both follow that one reading.
+            crlf = '\r\n' in text
             for edit in request['edits']:
                 if not isinstance(edit, dict):
                     raise ValueError('each edit must be an object')
                 old, new = edit.get('old'), edit.get('new')
                 if not isinstance(old, str) or not old or not isinstance(new, str):
                     raise ValueError('each edit requires nonempty old and string new')
-                position = text.find(old)
-                if position < 0 or text.find(old, position + 1) >= 0:
-                    raise NoteConflict('edit anchor must occur exactly once')
-                text = text.replace(old, new, 1)
+                matches = _anchor_matches(text, old, crlf)
+                if not matches:
+                    raise NoteConflict('edit anchor not found; must occur exactly once')
+                if len(matches) > 1:
+                    raise NoteConflict(f'edit anchor occurs {len(matches)} times; must occur exactly once')
+                if new != old:  # An exact no-op leaves the matched bytes, line endings included.
+                    start, end = matches[0]
+                    # A replacement of the whole note states its exact bytes; only a partial
+                    # edit takes the note's line endings.
+                    if crlf and (start, end) != (0, len(text)):
+                        new = new.replace('\r\n', '\n').replace('\n', '\r\n')
+                    text = text[:start] + new + text[end:]
         _human(text)  # Do not create a managed source or convert a human note into one.
         updated = text.encode('utf-8')  # Keeps BOM and untouched CRLF bytes exactly.
         if updated == raw:

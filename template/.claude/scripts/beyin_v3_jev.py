@@ -6,7 +6,7 @@ import time
 
 import beyin_v3_jev_client as client
 from beyin_v3_secrets import redact
-from beyin_v3 import pack_context
+from beyin_v3 import effective_visibility, pack_context
 
 
 def _strings(value):
@@ -48,7 +48,8 @@ def _clear(advice, code):
 
 def remote_allowed(record):
     """Local-only is a data policy, not a lower ranking or permission to send a title."""
-    return (record.get('visibility') != 'private' and record.get('remote_allowed', True) is True
+    # `private: true`, a private tag or an unknown visibility keep a note home too (#963).
+    return (effective_visibility(record) in ('public', 'internal') and record.get('remote_allowed', True) is True
             and record.get('sensitivity', 'internal') in ('public', 'internal', 'normal'))
 
 
@@ -207,7 +208,7 @@ def auto_context(store, harness, query, context, *, budget_chars, timeout_cap=2.
             or not isinstance(query, str) or len(query.strip()) < AUTO_MIN_CHARS):
         return context
     strict = context.get('records') or []
-    if any(r.get('visibility') == 'private' for r in strict):
+    if any(effective_visibility(r) not in ('public', 'internal') for r in strict):
         return context
     eligible = _eligible(store, project)
     valid_strict = [eligible[r['id']] for r in strict if r['id'] in eligible]

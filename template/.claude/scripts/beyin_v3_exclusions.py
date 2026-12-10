@@ -34,7 +34,8 @@ def read_exclusions(vault):
     if not path.exists():
         return []
     try:
-        data = json.loads(path.read_text(encoding='utf-8'))
+        # utf-8-sig: Notepad and Windows PowerShell 5.1 start the file with a BOM.
+        data = json.loads(path.read_text(encoding='utf-8-sig'))
     except Exception:
         raise ValueError('Invalid exclusions file format; expected JSON')
     if isinstance(data, list):

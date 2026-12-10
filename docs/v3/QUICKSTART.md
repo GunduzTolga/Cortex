@@ -108,8 +108,9 @@ python3 scripts/beyin_v3.py --vault /absolute/vault recap --days 7 --limit 20
 Retrieval JSON accepts `query`, `project`, `audience`, `statuses`, `limit`, and
 `budget_chars`. JSON fields override corresponding command-line retrieval
 options. Command-line `--status` can be repeated. `--limit` defaults to 5 and
-`--budget-chars` to 8000. Receipt JSON requires `event_id`, `summary`, and `refs`;
-choose its harness using `--harness`. Reuse an event ID only for the same outcome.
+`--budget-chars` to 8000. Receipt JSON requires `event_id`, `summary`, and `refs`.
+The `--harness` option takes precedence over the JSON `harness` field, and omitting
+both uses `codex`. Reuse an event ID only for the same outcome.
 Prefer receipt flags to avoid preparing JSON: `--event-id`, exactly one of
 `--summary` or `--summary-file PATH` (UTF-8), and at least one repeatable `--ref`.
 `--session` is optional. `--link URL` (JSON `links`) names an external result such as
@@ -142,6 +143,16 @@ instead opens an already initialized SQLite index in read-only mode and does not
 write to either the vault or runtime. It can therefore miss newly added sources;
 changed or deleted sources are still excluded by the normal source-hash checks.
 The option fails when no bound index exists and cannot be combined with `--jev`.
+`context` also matches a task's `next_action` and `completion_criterion` fields
+(a task is `kind: task` or a file under `tasks/`). With the secret filter on, these
+fields are screened before they are searched or delivered; a reader that cannot load
+the filter leaves them out. The per-turn hook, `--jev` and MCP searches do not read them.
+
+`context --compact-json` prints the same result as one line of UTF-8 JSON with real
+characters instead of indented JSON with `\u` escapes: the parsed result is equal and
+an agent reads roughly half the tokens. Control, bidirectional and line-separator
+characters stay escaped, and a stream that cannot take UTF-8 gets ASCII. Without the
+option the output is unchanged.
 
 Results are JSON; command failures return a nonzero exit code. Check both process
 status and returned data. An abstained retrieval is a valid empty answer, not
@@ -211,6 +222,10 @@ Shared skills live in `.agents/skills`; Claude and Kiro see project-local mirror
 POSIX defaults to symlinks and Windows to tracked copies. Copy reconciliation
 preserves simultaneous conflicting changes and reports them. `skill-import`
 imports only the explicitly selected directory; no global skill scan occurs.
+After a skill is removed from all three roots, `skill-sync` clears its recorded
+state so the same name can be recreated, and `skill-import` can reuse the name
+without an intervening sync. Removing only the canonical or Claude copy of a
+managed skill still requires conflict review.
 Uninstall preserves canonical skills and skill mirror state as user content.
 Entries beside the skills that are not skill directories, such as a license file
 or a shared helper folder, are never owned: `doctor` lists them under
@@ -224,8 +239,10 @@ only source synchronization failures do that.
 every Markdown file under `.agents/skills`, `.claude/skills` and `.kiro/skills` for `[[wikilink]]`
 and `[text](path)` links that resolve to nothing inside the vault, and lists them
 with file and line under `instruction_references`. Code blocks, inline code,
-URLs and links that leave the vault are skipped. It is information only: it
-makes no model call, writes nothing and does not change the doctor status.
+complete HTML and Obsidian comments, URLs and links that leave the vault are
+skipped. Escaped opening backticks and unmatched inline backtick runs are
+treated as text. The check makes no model call, writes nothing and does not
+change the doctor status.
 
 Hooks enqueue only event metadata, never raw prompts or transcripts. They start
 an opportunistic detached Python worker; a file edit (PostToolUse) only queues its
