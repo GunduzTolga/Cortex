@@ -380,6 +380,9 @@ def human_result(result, command, installed_version=None):
                   'pending': 'Bekleyen isler var.', 'needs_attention': 'Kontrol gerektiren bir sorun var.'}
         lines = ['Beyin ' + (installed_version or 'surumu bilinmiyor'), labels.get(status, 'Saglik kontrolu tamamlandi.'),
                  'Bekleyen is: ' + str(result.get('pending_events', 0))]
+        if result.get('quarantined_hook_events'):
+            lines.append('Bozuk kanca kaydi sayisi ' + str(result['quarantined_hook_events']) + '. Kayitlarin asillari '
+                         'yerel state klasorunde hook-queue/*.invalid olarak korunuyor; diger kayitlar islendi.')
         for name, details in result.get('lifecycle', {}).items():
             lines.append(name + ': ' + ('olay goruldu' if details.get('status') == 'observed_metadata' else 'henuz dogrulanmadi'))
         jev = result.get('jev') or {}

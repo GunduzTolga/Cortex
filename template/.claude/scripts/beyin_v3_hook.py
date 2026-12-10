@@ -428,19 +428,62 @@ def housekeeping(store):
         pass
 
 
+def _read_queue_event(path):
+    """One queued event, with only typed metadata reaching checkpoint sorting and SQLite bindings.
+
+    From AvenoxBeyin 3.20.0, MIT License, Copyright (c) 2026 Avenox.
+    """
+    event = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(event, dict):
+        raise ValueError("invalid hook event")
+    at = event.get('at')
+    # REAL affinity takes an integer epoch too, but SQLite cannot bind an arbitrary Python int.
+    # The upper bound is the last second of year 9999 UTC.
+    if type(at) not in (int, float) or not 0 < at < 253402300800:
+        raise ValueError("invalid hook event timestamp")
+    for key in ('event', 'harness', 'session', 'project', 'project_id'):
+        value = event.get(key)
+        # enqueue_event stores a payload without hook_event_name as event None; it is only
+        # compared, never bound, and opens no checkpoint, so it is valid, unlike a missing session.
+        if value is None and key in ('event', 'project', 'project_id'):
+            continue
+        if not isinstance(value, str):
+            raise ValueError("invalid hook event metadata")
+        value.encode('utf-8')  # SQLite cannot bind a lone surrogate from a JSON escape.
+    return event
+
+
 def drain_queue(vault, state, housekeep=True):
     """Sync, then acknowledge the queued events; then housekeeping() unless housekeep is False."""
     state = Path(state)
     from beyin_v3_sync import SyncEngine
     pending = list((state / "hook-queue").glob("*.json"))
+    events, quarantined = {}, 0
     try:
         if (state / 'v3-install.json').exists():
             from beyin_v3_companion import initialize
             initialize(vault, state)
         engine = SyncEngine(vault, state)
         from beyin_v3_projections import record_checkpoints
-        record_checkpoints(engine, [json.loads(path.read_text(encoding='utf-8')) for path in pending if path.exists()])
+        for path in pending:
+            try:
+                events[path] = _read_queue_event(path)
+            except FileNotFoundError:
+                continue  # Another worker already acknowledged it.
+            except (ValueError, RecursionError):
+                # One damaged entry failed every drain: nothing was recorded or acknowledged and the
+                # queue only grew. Its bytes are kept beside the queue, outside the *.json pattern, for
+                # doctor and a person to look at. A read error (a locked file) is not data and stays
+                # queued for the next drain.
+                try:
+                    path.rename(path.with_suffix('.' + uuid.uuid4().hex + '.invalid'))
+                except FileNotFoundError:
+                    continue
+                quarantined += 1
+        record_checkpoints(engine, list(events.values()))
         result = engine.sync()
+        if quarantined:
+            result['quarantined_hook_events'] = quarantined
         from beyin_v3_secrets import health as secret_filter_health
         result['secrets_redacted'] = secret_filter_health(state)['total']
         gap_path = state/'receipt-gaps.json'
@@ -460,7 +503,8 @@ def drain_queue(vault, state, housekeep=True):
             result = dict(result, skill_unmanaged=skills["unmanaged"])
     except Exception as exc:
         atomic(state / "hook-error.json", {"at": time.time(), "error": type(exc).__name__})
-        return {"processed": 0, "failed": len(pending), "pending": len(pending)}
+        remaining = len(list((state / "hook-queue").glob("*.json")))
+        return {"processed": 0, "failed": remaining, "pending": remaining}
     atomic(state / "hook-health.json", {"at": time.time(), "worker_pid": os.getpid(), "sync": result})
     # A degraded scan is complete but excluded one or more invalid sources. The
     # fresh healthy subset may be injected with an explicit warning. Source
@@ -484,7 +528,7 @@ def drain_queue(vault, state, housekeep=True):
         # moved file), so one event was counted twice once syncs got fast enough to overlap.
         with engine.store._connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            for path in pending:
+            for path in events:
                 (state / "hook-done").mkdir(parents=True, exist_ok=True)
                 try:
                     os.replace(path, state / "hook-done" / path.name)
@@ -505,8 +549,12 @@ def drain_queue(vault, state, housekeep=True):
             pass
         if housekeep:
             housekeeping(engine.store)
-        return {"processed": processed, "failed": 0, "pending": len(list((state / "hook-queue").glob("*.json")))}
-    return {"processed": 0, "failed": len(pending), "pending": len(pending)}
+        drained = {"processed": processed, "failed": 0, "pending": len(list((state / "hook-queue").glob("*.json")))}
+        if quarantined:
+            drained["quarantined"] = quarantined
+        return drained
+    remaining = len(list((state / "hook-queue").glob("*.json")))
+    return {"processed": 0, "failed": remaining, "pending": remaining}
 
 
 def main():

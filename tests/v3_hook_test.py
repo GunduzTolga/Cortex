@@ -29,6 +29,13 @@ def decoded_command(command):
     return base64.b64decode(match.group(1)).decode('utf-16le') if match else command
 
 
+def load_entry():
+    spec = importlib.util.spec_from_file_location('v3_hook_test_entry', ROOT / 'scripts/beyin_entry.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def load_hook():
     if not HOOK.is_file():
         raise AssertionError('Lifecycle adapter not implemented')
@@ -364,6 +371,47 @@ class HookInstallerTest(unittest.TestCase):
         self.assertNotIn('HAND_MADE_CANARY', context)
         # No runtime index yet: no receipt block, never an error.
         self.assertEqual(self.hook.receipt_context(str(self.vault), str(self.root / 'empty-state')), '')
+
+    def test_malformed_queue_entries_do_not_block_other_checkpoints(self):
+        # From AvenoxBeyin 3.20.0, MIT License, Copyright (c) 2026 Avenox. One damaged queue file
+        # failed every drain: no checkpoint was recorded, nothing was acknowledged and the queue grew.
+        self.seed()
+        queue = self.state / 'hook-queue'
+        queue.mkdir()
+        event = {'event': 'UserPromptSubmit', 'harness': 'claude', 'session': 'good', 'at': time.time()}
+        (queue / ('a' * 64 + '.json')).write_text(json.dumps(event), encoding='utf-8')
+        # enqueue_event writes event None for a payload without hook_event_name: valid, not damaged.
+        (queue / ('b' * 64 + '.json')).write_text(json.dumps(dict(event, event=None, session='unnamed')),
+                                                  encoding='utf-8')
+        damaged = [json.dumps(dict(event, at=at)).encode() for at in
+                   ('damaged', True, None, 10 ** 100, float('nan'), float('inf'))]
+        damaged.extend([b'{incomplete', b'[]', bytes([255]), json.dumps(dict(event, session=[])).encode(),
+                        json.dumps({k: v for k, v in event.items() if k != 'harness'}).encode(),
+                        json.dumps(dict(event, session='\ud800')).encode()])
+        for index, raw in enumerate(damaged):
+            (queue / (f'{index:064x}.json')).write_bytes(raw)
+
+        drained = self.invoke({}, 'claude', extra=['--drain-queue'])
+        self.assertEqual(drained, {'processed': 2, 'failed': 0, 'pending': 0, 'quarantined': len(damaged)})
+        # The original bytes are kept beside the queue, outside its *.json pattern.
+        self.assertCountEqual((path.read_bytes() for path in queue.glob('*.invalid')), damaged)
+        self.assertEqual(len(list((self.state / 'hook-done').glob('*.json'))), 2)
+        db = sqlite3.connect(self.state / 'memory.sqlite3')
+        try:
+            self.assertEqual(db.execute('SELECT session,prompt_at FROM receipt_checkpoints').fetchall(),
+                             [('good', event['at'])])
+        finally:
+            db.close()
+        self.assertEqual(self.invoke({}, 'claude', extra=['--drain-queue']),
+                         {'processed': 0, 'failed': 0, 'pending': 0})
+        doctor = subprocess.run([sys.executable, str(ROOT / 'scripts/beyin_v3.py'), '--vault', str(self.vault),
+                                 '--state', str(self.state), 'doctor'], capture_output=True, env=self.env, timeout=60)
+        self.assertEqual(doctor.returncode, 0, doctor.stderr.decode('utf-8', 'replace'))
+        report = json.loads(doctor.stdout)
+        self.assertEqual(report['quarantined_hook_events'], len(damaged))
+        self.assertEqual(report['status'], 'needs_attention')
+        entry = load_entry()
+        self.assertIn('Bozuk kanca kaydi sayisi ' + str(len(damaged)), entry.human_result(report, 'doctor'))
 
     def test_stop_stdin_queues_and_explicit_worker_drains(self):
         self.seed()

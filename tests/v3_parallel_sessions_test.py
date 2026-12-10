@@ -425,6 +425,28 @@ class ParallelModuleTest(unittest.TestCase):
         self.assertFalse((self.state / 'parallel-presence-device.json').exists())
         self.assertFalse((self.state / '.presence').exists())
 
+    def test_presence_refreshes_when_existing_timestamp_is_in_the_future(self):
+        # From AvenoxBeyin 3.22.0 (#1319), MIT License, Copyright (c) 2026 Avenox. A stamp from the
+        # future (the clock stepped back) held the session's presence until that time came, and the
+        # other machines then dropped the session as stale.
+        vault = self.state / 'vault-future'
+        vault.mkdir()
+        session_id = 'skewed-session'
+        pown = vault / '.presence' / (self.module.receipt_session(session_id) + '.json')
+        now = round(time.time(), 3)
+
+        self.module.touch(self.state, 'claude', session_id, now=now + 600, vault=vault)
+        self.assertEqual(json.loads(pown.read_text(encoding='utf-8'))['last_at'], now + 600)
+
+        self.module.touch(self.state, 'claude', session_id, now=now, vault=vault)
+        self.assertEqual(json.loads(pown.read_text(encoding='utf-8'))['last_at'], now)
+
+        self.module.touch(self.state, 'claude', session_id, now=now + 100, vault=vault)
+        self.assertEqual(json.loads(pown.read_text(encoding='utf-8'))['last_at'], now)
+
+        self.module.touch(self.state, 'claude', session_id, now=now + 300, vault=vault)
+        self.assertEqual(json.loads(pown.read_text(encoding='utf-8'))['last_at'], now + 300)
+
 
 if __name__ == '__main__':
     unittest.main()
