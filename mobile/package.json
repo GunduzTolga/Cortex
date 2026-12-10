@@ -1,0 +1,41 @@
+{
+  "name": "cortex-telefon",
+  "private": true,
+  "version": "0.2.0",
+  "description": "Cortex telefonda: GitHub'daki kasaya bağlanan Android uygulaması.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit -p tsconfig.json && vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node scripts/test.mjs",
+    "android": "npm run build && cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/app": "^9.0.0",
+    "@capacitor/browser": "^9.0.0",
+    "@capacitor/clipboard": "^9.0.2",
+    "@capacitor/core": "^9.0.0",
+    "@capacitor/local-notifications": "^9.0.0",
+    "@fontsource-variable/fraunces": "^5.3.1",
+    "@fontsource-variable/schibsted-grotesk": "^5.3.1",
+    "capacitor-secure-storage-plugin": "^0.15.0",
+    "idb-keyval": "^6.2.1",
+    "lucide-react": "^0.546.0",
+    "marked": "^16.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.0.0",
+    "@tailwindcss/vite": "^4.1.14",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^5.0.4",
+    "esbuild": "^0.25.12",
+    "tailwindcss": "^4.1.14",
+    "typescript": "~5.8.2",
+    "vite": "^6.2.0"
+  }
+}

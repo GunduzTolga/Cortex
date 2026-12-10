@@ -1,0 +1,155 @@
+import { createStore, del, get, set } from 'idb-keyval';
+import { isPrivate, isUntrusted, parseNote, titleOf } from './frontmatter';
+import { blobText, createFile, tree } from './github';
+import { type Searchable } from './search';
+import { type Task, taskOf } from './tasks';
+import { type Kept, plan } from './vaultPlan';
+import { buildCard, INBOX, nextName } from './capture';
+
+/**
+ * The phone's copy of the vault's notes, read from GitHub: an index (path → sha, title, private, untrusted) and each
+ * non-private note's text, in IndexedDB. Not a vault copy: no git, no writes back, no private note's text or title.
+ */
+
+const store = createStore('cortex-kasa', 'notlar');
+
+export interface VaultState {
+  repo: string;
+  branch: string;
+  commit: string;
+  syncedAt: number;
+  notes: Record<string, Kept>;
+}
+
+let state: VaultState | null = null;
+const texts = new Map<string, string>();
+
+export async function loadVault(repo: string): Promise<VaultState | null> {
+  const kept = (await get<VaultState>('state', store)) ?? null;
+  if (!kept || kept.repo !== repo) return null;
+  state = kept;
+  return state;
+}
+
+export async function forgetVault(): Promise<void> {
+  if (state) for (const path of Object.keys(state.notes)) await del('note:' + path, store);
+  await del('state', store);
+  state = null;
+  texts.clear();
+}
+
+/** A note's text, never a private one's. */
+export async function noteText(path: string): Promise<string | null> {
+  const meta = state?.notes[path];
+  if (!meta || meta.private) return null;
+  if (texts.has(path)) return texts.get(path) ?? null;
+  const text = (await get<string>('note:' + path, store)) ?? null;
+  if (text !== null) texts.set(path, text);
+  return text;
+}
+
+export interface SyncProgress {
+  done: number;
+  total: number;
+}
+
+/**
+ * The vault as GitHub has it now: the changed notes fetched, the gone ones dropped. Six at a time; a private note's
+ * text is read once to see it is private, then dropped, never stored.
+ */
+export async function syncVault(repo: string, branch: string, progress: (step: SyncProgress) => void): Promise<VaultState> {
+  const previous = state?.repo === repo ? state : await loadVault(repo);
+  const notes: Record<string, Kept> = { ...(previous?.notes ?? {}) };
+  const listed = await tree(repo, branch);
+  const { fetch, drop } = plan(notes, listed.files);
+  for (const path of drop) {
+    delete notes[path];
+    texts.delete(path);
+    await del('note:' + path, store);
+  }
+  let done = 0;
+  progress({ done, total: fetch.length });
+  const queue = [...fetch];
+  const worker = async () => {
+    for (let entry = queue.shift(); entry; entry = queue.shift()) {
+      const text = await blobText(repo, entry.sha);
+      const parsed = parseNote(text);
+      if (isPrivate(parsed.front)) {
+        notes[entry.path] = { sha: entry.sha, private: true, title: '', untrusted: false };
+        texts.delete(entry.path);
+        await del('note:' + entry.path, store);
+      } else {
+        notes[entry.path] = { sha: entry.sha, private: false, title: titleOf(entry.path, parsed), untrusted: isUntrusted(entry.path, parsed.front) };
+        texts.set(entry.path, text);
+        await set('note:' + entry.path, text, store);
+      }
+      done += 1;
+      progress({ done, total: fetch.length });
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  state = { repo, branch, commit: listed.commit, syncedAt: Date.now(), notes };
+  await set('state', state, store);
+  return state;
+}
+
+/** Every non-private note, with its text, for search. */
+export async function searchable(): Promise<Searchable[]> {
+  if (!state) return [];
+  const out: Searchable[] = [];
+  for (const [path, meta] of Object.entries(state.notes)) {
+    if (meta.private) continue;
+    const text = await noteText(path);
+    if (text !== null) out.push({ path, title: meta.title, text, untrusted: meta.untrusted });
+  }
+  return out;
+}
+
+/** The open tasks among the notes. */
+export async function openTasks(): Promise<Task[]> {
+  if (!state) return [];
+  const tasks: Task[] = [];
+  for (const [path, meta] of Object.entries(state.notes)) {
+    if (meta.private) continue;
+    const text = await noteText(path);
+    if (text === null) continue;
+    const parsed = parseNote(text);
+    const task = taskOf(path, meta.title, parsed.front, parsed.body);
+    if (task) tasks.push(task);
+  }
+  return tasks;
+}
+
+/** A capture written as a new card in the inbox; its path. */
+export async function captureNote(input: { title?: string; text: string }): Promise<{ path: string; redacted: number }> {
+  if (!state) throw new Error('Önce kasayı seç ve eşitle.');
+  const card = buildCard({ ...input, origin: 'Cortex Telefon' });
+  // A taken name is tried again as -2, -3…; GitHub's 422 can also mean another refusal, so not forever.
+  for (let attempt = 1; attempt <= 50; attempt += 1) {
+    const path = `${INBOX}/${nextName(card.name, attempt)}`;
+    const made = await createFile(state.repo, state.branch, path, card.text, `Telefon: yakala ${path.split('/').pop()}`);
+    if (made) return { path, redacted: card.redacted };
+  }
+  throw new Error('Gelen kutusunda bu adla çok fazla not var.');
+}
+
+export const vaultState = () => state;
+
+/** The note an Obsidian link names (a file name or a path, without `.md`): the first non-private one of that name. */
+export function findNote(name: string): string | null {
+  const wanted = name.toLowerCase().replace(/\.md$/, '');
+  const found = Object.entries(state?.notes ?? {}).find(([path, meta]) => {
+    if (meta.private) return false;
+    const plain = path.toLowerCase().replace(/\.md$/, '');
+    return plain === wanted || plain.endsWith('/' + wanted);
+  });
+  return found ? found[0] : null;
+}
+
+/** A tap in rendered note HTML: an outside link opens in the browser, a `[[link]]` gives the note it names. */
+export function linkTarget(target: EventTarget): { external: string } | { note: string | null } | null {
+  const link = (target as HTMLElement).closest?.('a');
+  if (!link) return null;
+  if (link.dataset.external) return { external: link.getAttribute('href') ?? '' };
+  return link.dataset.note ? { note: findNote(link.dataset.note) } : null;
+}
