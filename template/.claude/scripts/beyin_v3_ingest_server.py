@@ -217,13 +217,13 @@ class IngestHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "bad_request", "message": str(exc)})
             return
 
-        content_type = self.headers.get("Content-Type", "")
-        if "application/json" in content_type:
-            try:
-                data = json.loads(body)
-            except Exception:
-                data = body
-        else:
+        # Only the media type decides, not a parameter that mentions JSON. Without a JSON header
+        # only an object carries structured fields: a year, a list, true or a quoted line sent as
+        # plain text is saved as written instead of refused or unquoted. A malformed body is
+        # still kept as text. From AvenoxBeyin 3.22.0 (#1238), MIT License, Copyright (c) 2026 Avenox.
+        media_type = self.headers.get("Content-Type", "").partition(";")[0].strip().lower()
+        data = body
+        if media_type == "application/json" or body.lstrip().startswith("{"):
             try:
                 data = json.loads(body)
             except Exception:
