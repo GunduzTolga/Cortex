@@ -18,7 +18,7 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react';
-import { baseName, missingNoteAt, nameProblem, noteTitle, parseNote, pathKey, splitProperties, type NoteProperty } from '../../core/vaultNotes';
+import { baseName, missingNoteAt, nameProblem, noteTitle, parseNote, pathKey, splitMarkdownHref, splitProperties, type NoteProperty } from '../../core/vaultNotes';
 import { NAME_PROBLEM } from './NotesNav';
 import { useT } from '../i18n/useT';
 import type { Key } from '../i18n';
@@ -382,13 +382,7 @@ function CodeBlock({ children }: { children: ReactNode }) {
 
 function MarkdownLink({ href, title, children }: { href: string; title: string; children: ReactNode }) {
   const t = useT();
-  let target = href;
-  try {
-    target = decodeURIComponent(href);
-  } catch {
-    /* the link as written */
-  }
-  const [file, subpath] = target.split('#');
+  const { target: file, subpath } = splitMarkdownHref(href);
   const to = useTarget(file, 'markdown');
   // An address the markdown reader would not let through (javascript:, file:) is emptied: it is said as a link left
   // shut, not as a note that is missing (29 October).
@@ -421,13 +415,8 @@ function MarkdownLink({ href, title, children }: { href: string; title: string; 
 
 function MarkdownImage({ src, alt }: { src: string; alt: string }) {
   const t = useT();
-  let target = src;
-  try {
-    target = decodeURIComponent(src);
-  } catch {
-    /* as written */
-  }
-  const to = useTarget(target.split('#')[0], 'markdown');
+  const { target } = splitMarkdownHref(src);
+  const to = useTarget(target, 'markdown');
   if (external(src)) {
     let host = src;
     try {

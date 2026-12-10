@@ -2,7 +2,7 @@ import { syntaxTree } from '@codemirror/language';
 import type { EditorState, Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
-import { splitWikiLink } from '../../core/vaultNotes';
+import { splitMarkdownHref, splitWikiLink } from '../../core/vaultNotes';
 
 /**
  * Obsidian's live preview, in CodeMirror: the note is written as it is read.
@@ -271,12 +271,14 @@ function build(view: EditorView, hooks: LiveHooks): DecorationSet {
             if (marks.length < 2 || !url) return;
             let href = state.sliceDoc(url.from, url.to).replace(/^<|>$/g, '');
             const external = /^[a-z][a-z0-9+.-]*:/i.test(href);
-            try {
-              href = decodeURIComponent(href);
-            } catch {
-              /* the path as written */
+            const { target, subpath } = splitMarkdownHref(href);
+            if (external) {
+              try {
+                href = decodeURIComponent(href);
+              } catch {
+                /* the address as written */
+              }
             }
-            const [target, subpath] = href.split('#');
             const textFrom = marks[0].to;
             const textTo = marks[1].from;
             if (node.name === 'Image') {

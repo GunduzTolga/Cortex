@@ -23,6 +23,7 @@ import {
   searchNote,
   shortestLink,
   splitProperties,
+  splitMarkdownHref,
   splitWikiLink,
   vaultGraph,
   type IndexedNote,
@@ -78,6 +79,20 @@ test('wiki links carry their heading, block and alias; embeds are links drawn in
       { kind: 'markdown', target: 'resim.png', subpath: null, embed: true },
     ],
     'a link off the machine is not a note of the vault',
+  );
+});
+
+test("a Markdown link is cut at # and ? before it is decoded: %23 and %3F are the file name's own", () => {
+  assert.deepEqual(splitMarkdownHref('C%23.md'), { target: 'C#.md', subpath: null });
+  assert.deepEqual(splitMarkdownHref('Soru%3F.md#Cevap%201'), { target: 'Soru?.md', subpath: 'Cevap 1' });
+  assert.deepEqual(splitMarkdownHref('Not.md?v=2#Bölüm'), { target: 'Not.md', subpath: 'Bölüm' });
+  assert.deepEqual(splitMarkdownHref('%E0%A4%A.md#Yüzde%'), { target: '%E0%A4%A.md', subpath: 'Yüzde%' }, 'a stray % names the part as written');
+  assert.deepEqual(
+    parseNote('[c](Diller/C%23.md#Giri%C5%9F) [f](F%23%20notlar%C4%B1.md)\n').links.map(({ target, subpath }) => ({ target, subpath })),
+    [
+      { target: 'Diller/C#.md', subpath: 'Giriş' },
+      { target: 'F# notları.md', subpath: null },
+    ],
   );
 });
 
@@ -220,6 +235,17 @@ test('a rename points every link to the note at its new name and keeps its headi
   );
   assert.equal(relativeHref('Ev/Notlar/Liste.md', 'Ev/Tadilat.md'), '../Tadilat.md');
   assert.equal(relativeHref('Proje planı.md', 'Kişisel/Sağlık.md'), 'Ki%C5%9Fisel/Sa%C4%9Fl%C4%B1k.md');
+});
+
+test('a note renamed to a name with # keeps its Markdown links working, and a second pass changes nothing', () => {
+  const moves = [{ from: 'Ev/Tadilat.md', to: 'Ev/Tadilat #2.md' }];
+  const first = afterMove(moves, 'Proje planı.md', '[md](Ev/Tadilat.md#Mutfak)\n');
+  assert.equal(first.text, '[md](Ev/Tadilat%20%232.md#Mutfak)\n');
+  assert.deepEqual(parseNote(first.text).links.map(({ target, subpath }) => ({ target, subpath })), [{ target: 'Ev/Tadilat #2.md', subpath: 'Mutfak' }]);
+  const movedTo = landingOf(moves);
+  const after = VAULT.map(movedTo);
+  const again = relink(first.text, { was: 'Proje planı.md', now: 'Proje planı.md' }, makeResolver(after), makeResolver(after), (path) => path, after);
+  assert.deepEqual(again, { text: first.text, changed: 0, lost: 0 });
 });
 
 test('a move rewrites only the links that would lose their file: a name still finds it, a path does not', () => {
