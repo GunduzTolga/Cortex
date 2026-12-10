@@ -177,17 +177,37 @@ def receipt_context(vault, state):
     # Short read-only timeout: a busy worker must not push SessionStart past the host limit.
     db = sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
     try:
-        source = next((found for found, _ in latest_receipts(db, vault)), None)
+        found = next(latest_receipts(db, vault), None)
     except sqlite3.Error:
-        source = None
+        found = None
     finally:
         db.close()
-    if source is None:
+    if found is None:
         return ""
+    source, indexed = found
     path = Path(vault) / source
     budget, marker = 1200, "\n[truncated: read source]\n"
-    with path.open(encoding="utf-8") as reader:
-        content = reader.read(budget + 1)
+    # From AvenoxBeyin 3.19.0, MIT License, Copyright (c) 2026 Avenox.
+    # latest_receipts checked the indexed refs and summary, not today's file: an edit can point a
+    # ref at a private note or add text. Show the file only where it reads as the indexed event
+    # was written, else the indexed summary. A byte that is not UTF-8 costs the file, never the
+    # whole opening (this runs for SessionStart and every prompt).
+    try:
+        with path.open(encoding="utf-8") as reader:
+            content = reader.read(budget + 1)
+    except UnicodeDecodeError:
+        content = "[Receipt source contains invalid UTF-8. Showing the indexed summary.]\n" + indexed["summary"]
+    except OSError:
+        content = "[Receipt source could not be read.]\n"
+    else:
+        from beyin_v3_projections import render_receipt
+        try:
+            # Text mode reads a CRLF checkout (git autocrlf) as LF; fold the indexed text the same way.
+            expected = render_receipt(indexed).replace("\r\n", "\n").replace("\r", "\n")[:budget + 1]
+        except (KeyError, TypeError, ValueError):
+            expected = None
+        if content != expected:
+            content = "[Receipt source differs from index. Showing the indexed summary.]\n" + indexed["summary"]
     if len(content) > budget:
         content = content[:budget - len(marker)] + marker
     # Name the source in the header: callers clip this block from the end, which would

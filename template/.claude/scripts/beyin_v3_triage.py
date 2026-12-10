@@ -296,6 +296,32 @@ def _scan_keys(vault, state):
     return exclusions(state, vault)[0]
 
 
+def _head_private(head):
+    """Whether a note's opening frontmatter keeps it private, by the rule sync applies (#963).
+
+    `Visibility: Private`, `private: true`, `gizli: evet` and `tags: [gizli]` count, and a
+    visibility other than public or internal does too. Read without the sync engine.
+    """
+    try:
+        from beyin_v3 import effective_visibility, header_marks_private
+    except ImportError:
+        return True  # without the rule nothing is shown
+    if not head.startswith('---'):
+        return False
+    lines = head.splitlines()
+    end = next((i for i in range(1, len(lines)) if lines[i].strip() == '---'), None)
+    if end is None:
+        return False  # as _front_values: a header longer than the head is not read here
+    header = '\n'.join(lines[1:end]).strip()
+    if header.startswith('{'):
+        try:
+            data = json.loads(header)
+        except ValueError:
+            return False
+        return not isinstance(data, dict) or effective_visibility(data) not in ('public', 'internal')
+    return header_marks_private(lines[1:end])
+
+
 def _scan_allowed(path, vault, excluded, onerror=None):
     from beyin_v3_index import dir_key
     try:
@@ -305,8 +331,9 @@ def _scan_allowed(path, vault, excluded, onerror=None):
         if not _is_safe_file(path):
             return False
         with path.open(encoding='utf-8', errors='replace') as handle:
-            values = _front_values(handle.read(4096), ('visibility', 'trust', 'trusted'))
-        return values.get('visibility') != 'private' and values.get('trust') != 'untrusted' and values.get('trusted') != 'false'
+            head = handle.read(4096)
+        values = _front_values(head, ('trust', 'trusted'))
+        return (not _head_private(head) and values.get('trust') != 'untrusted' and values.get('trusted') != 'false')
     except OSError as exc:
         if onerror is not None:
             onerror(exc)

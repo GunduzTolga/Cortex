@@ -297,6 +297,86 @@ class HookInstallerTest(unittest.TestCase):
         self.assertIn(summary, context)
         self.assertTrue(any(marker in context.casefold() for marker in ['historical', 'history', 'geçmiş', 'gecmis']))
 
+    # The three receipt tests below are from AvenoxBeyin 3.19.0, MIT License, Copyright (c) 2026 Avenox.
+    def test_undecodable_byte_in_receipt_keeps_session_context(self):
+        engine = self.seed()
+        summary = 'SYNTHETIC_RECEIPT_CONTEXT Latest agreed verification step.'
+        engine.receipt('bad-byte', summary, ['notes/task.md'], 'codex')
+        path = self.vault / ('receipts/' + hashlib.sha256(b'bad-byte').hexdigest() + '.md')
+        path.write_bytes(path.read_bytes() + b'\nLegacy \xfe line.\n')  # e.g. saved by a cp1254 editor
+        for receipt_bytes in (path.read_bytes(), b'\xff\xff\xff'):
+            with self.subTest(size=len(receipt_bytes)):
+                path.write_bytes(receipt_bytes)
+                response = self.invoke(dict(self.payload, hook_event_name='SessionStart', prompt='Nebula calibration'))
+                context = response['hookSpecificOutput']['additionalContext']
+                self.assertIn(summary, context)
+                self.assertIn('Receipt source contains invalid UTF-8.', context)
+                self.assertNotIn(self.hook.HOOK_FAILED_NOTICE.strip(), context)
+        # A prompt turn reads the same receipt: one bad byte must not cost its matches either.
+        response = self.invoke(dict(self.payload, hook_event_name='UserPromptSubmit', prompt='Nebula calibration owner'))
+        context = response['hookSpecificOutput']['additionalContext']
+        self.assertIn('Synthetic Reviewer', context)
+        self.assertNotIn(self.hook.HOOK_FAILED_NOTICE.strip(), context)
+
+    def test_corrupt_receipt_never_injects_unindexed_private_content(self):
+        engine = self.seed()
+        private_path = 'notes/private.md'
+        (self.vault / private_path).write_text(
+            '---\nvisibility: private\n---\n# PRIVATE_TITLE_CANARY\n', encoding='utf-8')
+        engine.sync()
+        summary = 'Previously indexed internal summary.'
+        engine.receipt('changed-receipt', summary, ['notes/task.md'], 'codex')
+        path = self.vault / 'receipts' / (hashlib.sha256(b'changed-receipt').hexdigest() + '.md')
+        original = path.read_bytes()
+        changed = original.replace(b'notes/task.md', private_path.encode('utf-8')) + b'\nPRIVATE_TITLE_CANARY\n'
+        # The index checked its own refs and summary, not today's file. Whether the edit decodes,
+        # fails early or fails past the bounded read, only the indexed summary may be shown.
+        cases = (('valid', b'', 'Receipt source differs from index.'),
+                 ('early', b'\xff', 'Receipt source contains invalid UTF-8.'),
+                 ('late', b' ' * 65536 + b'\xff', 'Receipt source differs from index.'))
+        for case, tail, notice in cases:
+            with self.subTest(case=case):
+                path.write_bytes(changed + tail)
+                response = self.invoke(dict(self.payload, hook_event_name='SessionStart'))
+                context = response['hookSpecificOutput']['additionalContext']
+                self.assertIn(summary, context)
+                self.assertIn(notice, context)
+                self.assertNotIn(private_path, context)
+                self.assertNotIn('PRIVATE_TITLE_CANARY', context)
+        # The receipt as written, also as a CRLF checkout, still opens with its own text.
+        for case, data in (('canonical', original), ('crlf', original.replace(b'\n', b'\r\n'))):
+            with self.subTest(case=case):
+                path.write_bytes(data)
+                context = self.hook.receipt_context(str(self.vault), str(self.state))
+                self.assertIn(original.decode('utf-8'), context)
+                self.assertNotIn('Receipt source', context)
+
+    def test_receipt_read_failure_reports_unavailable_source(self):
+        engine = self.seed()
+        summary = 'Previously indexed internal summary.'
+        engine.receipt('read-failure', summary, ['notes/task.md'], 'codex')
+        with patch.object(Path, 'open', side_effect=PermissionError):
+            context = self.hook.receipt_context(str(self.vault), str(self.state))
+        self.assertIn('Receipt source could not be read.', context)
+        self.assertNotIn(summary, context)
+
+    def test_every_receipt_shape_the_writer_makes_reads_back_as_written(self):
+        # SessionStart shows the file only when it equals the indexed event rendered the way
+        # receipt() writes it, so the two must not drift: links, a session and a CRLF summary too.
+        engine = self.seed()
+        cases = (('plain', 'Plain summary.', {}),
+                 ('linked', 'Linked summary.', {'links': ['https://example.com/pr/1']}),
+                 ('session', 'Session summary.', {'session': 'abc_123'}),
+                 ('multi', 'First line.\r\nSecond line.', {}))
+        for event_id, summary, extra in cases:
+            with self.subTest(event_id=event_id):
+                engine.receipt(event_id, summary, ['notes/task.md'], 'claude', **extra)
+                path = self.vault / 'receipts' / (hashlib.sha256(event_id.encode()).hexdigest() + '.md')
+                context = self.hook.receipt_context(str(self.vault), str(self.state))
+                self.assertIn(path.read_text(encoding='utf-8'), context)
+                self.assertNotIn('Receipt source', context)
+                time.sleep(0.01)
+
     def test_receipt_context_truncation_marker_when_exceeding_budget(self):
         engine = self.seed()
         engine.receipt('short', 'Short summary.', ['notes/task.md'], 'codex')

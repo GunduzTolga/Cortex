@@ -211,14 +211,40 @@ def _frontmatter(text):
     return lines[1:end], ''.join(lines[end + 1:])
 
 
+# From AvenoxBeyin 3.19.0 (#963), MIT License, Copyright (c) 2026 Avenox.
+from beyin_v3 import header_marks_private, normalize_privacy_metadata  # noqa: E402
+
+
 def parse(text):
-    """JSON frontmatter or deliberately bounded flat scalar/list YAML with single-level mapping."""
+    """JSON frontmatter or deliberately bounded flat scalar/list YAML with single-level mapping.
+
+    Who may see the note is settled here for every reader: `Visibility: Private`, a
+    `private`/`gizli` flag or a private tag becomes one lowercase `visibility`, and keys that
+    name different visibilities read as private. Sync stays silent about it: its warnings reach
+    the agent's opening and would name the private note. A visibility value outside
+    public/internal/private stays the value, so record validation leaves the note out of the
+    index with the "invalid visibility" warning, as before.
+    """
+    pairs = []
+    metadata, body = _parse_frontmatter(text, pairs)
+    return normalize_privacy_metadata(metadata, pairs or None, keep_unknown=True)[0], body
+
+
+def _top_level_pairs(found):
+    # The outermost object closes last, so its (key, value) pairs, repeats included, stay in `found`.
+    def hook(pairs):
+        found[:] = pairs
+        return dict(pairs)
+    return hook
+
+
+def _parse_frontmatter(text, pairs):
     split = _frontmatter(text)
     if split is None:
         return {}, text
     header, body = ''.join(split[0]).strip(), split[1]
     if header.startswith('{'):
-        metadata = json.loads(header)
+        metadata = json.loads(header, object_pairs_hook=_top_level_pairs(pairs))
         if not isinstance(metadata, dict):
             raise ValueError('frontmatter must be an object')
         return metadata, body
@@ -321,7 +347,8 @@ def body_without_metadata(text):
         split = _frontmatter(text)
     except ValueError:
         return None  # unterminated: there is no body to tell apart from the header
-    if split is None or _GATE_LIKE.search(''.join(split[0])):
+    # A privacy flag or tag counts too: `tags: #gizli` is such a header (#963).
+    if split is None or _GATE_LIKE.search(''.join(split[0])) or header_marks_private(split[0]):
         return None
     return split[1]
 
@@ -1481,6 +1508,12 @@ class SyncEngine:
             raise ValueError('unsupported task metadata changes')
         if 'status' in changes and changes['status'] not in TASK_STATUSES:
             raise ValueError('valid explicit task status required')
+        if 'visibility' in changes:
+            # `Internal` is written as `internal`. A flag or private tag the note keeps still
+            # wins over it when the note is read back (#963).
+            changes, problem = normalize_privacy_metadata(dict(changes))
+            if problem is not None:
+                raise ValueError('invalid visibility')
         _check_task_dates(changes)
         changes, redacted = self._protect_metadata(changes)
         with self.store._connect() as db:
@@ -1579,7 +1612,9 @@ class SyncEngine:
             raise ValueError('facts must be an object')
         if 'revision' in metadata and (type(metadata['revision']) is not int or metadata['revision'] < 1):
             raise ValueError('positive revision required')
-        if metadata.get('visibility', 'internal') not in ('public', 'internal', 'private'):
+        # The note is written with the one lowercase key the readers expect (#963).
+        metadata, problem = normalize_privacy_metadata(metadata)
+        if problem is not None or metadata.get('visibility', 'internal') not in ('public', 'internal', 'private'):
             raise ValueError('invalid visibility')
         supersedes = metadata.get('supersedes', [])
         if isinstance(supersedes, str):
@@ -1656,7 +1691,9 @@ class SyncEngine:
             raise ValueError('new task revision must be 1')
         if metadata.get('kind', 'task') != 'task':
             raise ValueError('task kind required')
-        if not isinstance(metadata.get('facts', {}), dict) or metadata.get('visibility', 'internal') not in ('internal', 'public', 'private'):
+        metadata, problem = normalize_privacy_metadata(metadata)  # `Private` is written as `private` (#963)
+        if (problem is not None or not isinstance(metadata.get('facts', {}), dict)
+                or metadata.get('visibility', 'internal') not in ('internal', 'public', 'private')):
             raise ValueError('invalid task facts or visibility')
         for field in ('title', 'project', 'next_action', 'updated_at', 'created_at'):
             if field in metadata and not isinstance(metadata[field], str):
@@ -1753,14 +1790,11 @@ class SyncEngine:
                     raise ReceiptConflict('event id collision')
                 event = old
                 summary = old['summary']  # A replay keeps the stored text, legacy CRLF included, and the first writer.
-            receipt_metadata = {'kind': 'receipt', 'event_id': event_id, 'harness': event['harness'], 'refs': refs, 'visibility': 'internal'}
-            if links:
-                receipt_metadata['links'] = links
-            if event.get('created_at'):
-                receipt_metadata['created_at'] = event['created_at']
-            if event.get('session'):
-                receipt_metadata['session'] = event['session']
-            content = render(receipt_metadata, summary + '\n')
+            # One renderer for the writer and the SessionStart check that compares a file with its index row.
+            from beyin_v3_projections import render_receipt
+            content = render_receipt({'event_id': event_id, 'harness': event['harness'], 'refs': refs, 'links': links,
+                                      'created_at': event.get('created_at'), 'session': event.get('session'),
+                                      'summary': summary})
             path = self._path(source)
             if path.exists():
                 # Only line endings may differ (git autocrlf); metadata, spacing and real edits still conflict.

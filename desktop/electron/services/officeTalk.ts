@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { app } from 'electron';
-import { readProperties, splitProperties } from '../../core/vaultNotes';
+import { CORE_SCHEMA, load } from 'js-yaml';
+import { splitProperties } from '../../core/vaultNotes';
 import { TALK_TOOLS, type TalkLine, type TalkPerson, type TalkRequest, type TalkTool } from '../../shared/office';
 import { childEnv } from './acp';
 import { programOf } from './clis';
@@ -61,14 +62,74 @@ export function pieceOf(text: string, limit = PIECE): string {
 /** The vault's inbox, at its top (`📥 000-Inbox`), as core/vaultNotes.ts finds it: what was caught there is the person's, not yet a note. */
 const IN_INBOX = /^(?:[^/]*\s)?000-Inbox\//;
 
-/** Whether the engine marks a note as not to go anywhere: private (a clipboard, a mail, a file caught), or from a source it does not trust. */
+// From AvenoxBeyin 3.19.0 (#963), MIT License, Copyright (c) 2026 Avenox.
+// The engine's privacy rule (beyin_v3.py normalize_privacy_metadata), which the phone applies too:
+// a `private`/`gizli` flag counts unless it is an explicit no, so `1`, `on` or `doğru` cannot open a note.
+const PRIVACY_NO = new Set(['', 'false', 'no', 'n', 'off', '0', 'hayir', 'yok', 'yanlis', 'yanliş']);
+
+/** Trimmed and lowercased, Turkish dotted and dotless i read as i: `GİZLİ` and `gızlı` are `gizli`. */
+function privacyFold(value: string): string {
+  return value.trim().normalize('NFC').replace(/İ/g, 'i').replace(/ı/g, 'i').toLowerCase().replace(/i\u0307/g, 'i').normalize('NFC');
+}
+
+function privacyFlag(value: unknown): boolean {
+  if (value === null || value === undefined || value === false) return false;
+  if (value === true) return true;
+  if (typeof value === 'number') return value !== 0;
+  if (typeof value === 'string') return !PRIVACY_NO.has(privacyFold(value));
+  return true;
+}
+
+function privacyTag(value: unknown): boolean {
+  const items = typeof value === 'string' ? value.split(',') : Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string') : [];
+  return items.some((item) => {
+    const tag = privacyFold(item.trim().replace(/^#+/, ''));
+    return tag === 'private' || tag === 'gizli' || tag.startsWith('private/') || tag.startsWith('gizli/');
+  });
+}
+
+/**
+ * The note's own properties, or null when they cannot be read: a header that will not parse may be
+ * one that says private. Without js-yaml's JSON mode two equal keys are an error, not the last one.
+ */
+function propertiesOf(text: string): Record<string, unknown> | null {
+  const { yaml } = splitProperties(text);
+  if (yaml === null || !yaml.trim()) return {};
+  if (yaml.length > 64 * 1024) return null;
+  let parsed: unknown;
+  try {
+    parsed = load(yaml, { schema: CORE_SCHEMA });
+  } catch {
+    return null;
+  }
+  if (parsed === null || parsed === undefined) return {};
+  return typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+}
+
+/**
+ * Whether the engine marks a note as not to go anywhere: private (a clipboard, a mail, a file caught,
+ * `Visibility: Private`, `gizli: evet`, `tags: [private]`), or from a source it does not trust.
+ * Only public and internal open a note; a visibility it does not know, or two that disagree, do not.
+ */
 export function keptPrivate(text: string): boolean {
-  const properties = readProperties(splitProperties(text).yaml).properties;
+  const properties = propertiesOf(text);
+  if (properties === null) return true;
+  const open = new Set<string>();
+  for (const [key, found] of Object.entries(properties)) {
+    const name = privacyFold(key);
+    if (name === 'visibility') {
+      const visibility = typeof found === 'string' ? privacyFold(found) : '';
+      if (visibility !== 'public' && visibility !== 'internal') return true;
+      open.add(visibility);
+    } else if ((name === 'private' || name === 'gizli') && privacyFlag(found)) return true;
+    else if ((name === 'tags' || name === 'tag') && privacyTag(found)) return true;
+  }
+  if (open.size > 1) return true;
   const value = (key: string) => {
-    const found = properties.find((one) => one.key.toLowerCase() === key)?.value;
+    const found = Object.entries(properties).find(([name]) => name.toLowerCase() === key)?.[1];
     return typeof found === 'string' ? found.trim().toLowerCase() : found;
   };
-  return value('visibility') === 'private' || value('untrusted') === true || value('trust') === 'untrusted' || value('kaynak_guveni') === 'guvenilmeyen';
+  return value('untrusted') === true || value('trust') === 'untrusted' || value('kaynak_guveni') === 'guvenilmeyen';
 }
 
 /** The notes worked on last, by title with a short piece: what Cortex's engine keeps left out, and what it marks private. */
