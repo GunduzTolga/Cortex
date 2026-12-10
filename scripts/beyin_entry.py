@@ -456,6 +456,14 @@ def human_result(result, command, installed_version=None):
             if omitted:
                 lines.append(f'Gosterilmeyen kural siralari {omitted["first"]}-{omitted["last"]} '
                              f'({omitted["count"]}/{omitted["total"]}).')
+                if not rules_opening.get('pinned_omitted'):
+                    lines.append('Her acilista mutlaka gorunmesi gereken birkac kurali <!-- beyin:pin --> ile isaretleyebilirsin.')
+            if rules_opening.get('pinned_omitted'):
+                # Pins take at most half of the rule room; the ones past that cap clip like any rule.
+                # From AvenoxBeyin 3.18.0 (#890), MIT License, Copyright (c) 2026 Avenox.
+                lines.append(f'Sabitlenmis (beyin:pin) {rules_opening["pinned_omitted"]} kural acilis payina sigmiyor '
+                             '(bilgi): sabitlenenler kural payinin en fazla yarisini kullanir. '
+                             'Isareti en onemli birkac kurala indir.')
         references = result.get('instruction_references') or {}
         if references.get('dead_count'):
             shown = ', '.join(entry['file'] + ':' + str(entry['line']) + ' -> ' + entry['target']

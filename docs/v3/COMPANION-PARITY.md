@@ -54,6 +54,20 @@ ve dosyayı okumak gerektiğini söyler. Kesme satır sınırındadır, yarım k
 haritası ve ilişkili kaynaklar payını aldıktan sonra artan bütçe kırpılmış companion
 bölümlerine geri verilir; sınır hiçbir durumda aşılmaz.
 
+Sıkıştırmadan sonra kendi devir kartı (upstream #906, #1409, #1420): açılış `Last-Session.md`
+dosyasını baştan gösterir; paralel oturumların olduğu bir kasada en üstteki kart çoğu zaman başka
+bir oturumundur ve bu oturumun açık adımı aşağıda kesilir. Claude Code bağlamı sıkıştırdıktan sonra
+gelen `SessionStart` (`source: compact`), başlığı bu oturumun `· <session_id[:8]>` parçasıyla biten
+tarihli kartı en üstte değilse açılışın önüne ayrıca ekler (`This session's own handoff card`,
+en fazla 1.600 karakter, fazlası `read source` işaretiyle kesilir). Kart açılışın kullandığı aynı
+kaynak doğrulamalı anlık görüntüden okunur: private, güvenilmeyen, dışlanmış ya da eşitlemeden
+sonra değişmiş bir `Last-Session.md` burada da hiçbir şey vermez; kod bloğundaki örnek başlık kart
+sayılmaz, CRLF satır sonlu dosya aynı okunur. Kopyanın yeri açılışın bütçesinden ayrılır, böylece
+toplam metin istemci sınırını aşmaz. Açılış kartı zaten bütün olarak gösteriyorsa kopya eklenmez
+ve açılış tam bütçesiyle yeniden çizilir; bu daha geniş çizim kartı göstermiyor, istemcinin kendi
+ölçüsünü aşıyor ya da açılıştan önceki bildirimler yüzünden kartı sondan kesiyorsa ilk çizim ve
+kopya korunur. Normal açılış, `resume` ve başka bir oturumun sıkıştırması değişmez.
+
 Bu paylaşımdan önce companion dosyaları kaynak doğrulamalı anlık görüntüden 200.000
 karakterlik bir üst sınırla okunur (upstream #374).
 Payından kısa kalan dosya artanı uzun dosyalara bırakır; böylece kural kırpması ve
@@ -210,5 +224,24 @@ yoksa baştan ve sondan gösterme düzeni geçerlidir. Hangi kural sıralarını
 kural metnini göstermeden `companion_rules_opening.omitted_rules` alanında bildirir. Bu ölçüm
 standart bir referans açılışındır (`measurement: reference_opening`); canlı oturuma özel
 bildirimler kural metnine kalan payı ve atlanan aralığı değiştirebilir.
+
+Her açılışta görünmesi gereken birkaç kural maddesine `<!-- beyin:pin -->` işareti
+koyabilirsiniz (upstream #890, #924): maddenin herhangi bir satırına, `**neden:**` gerekçesinden
+sonra da yazılabilir; gerekçeler açılışa sığmadığı için atıldığında işaret maddede kalır.
+Obsidian'ın okuma görünümünde görünmez. Kod bloğu (liste içinde girintili olanlar dahil) ya da
+satır içi kod içinde örnek olarak yazılan işaret maddeyi sabitlemez. Gerekçeler atılırken kod
+olduğu gibi kalır: kod içinde yazılan `**neden:**` gerekçe sayılmaz ve bir gerekçe kod bloğunu
+ortadan bölmez; böylece örnek işaret canlıya dönüşmez, canlı işaret de maddesinde kalır. Kırpma
+gerektiğinde işaretli maddeler önce yer alır: atlanan aralıktan gelenler kırpma işaretinin hemen
+önünde, madde olarak (ardından gelen başlık ya da girintisiz paragraf olmadan) gösterilir;
+işaretteki sayı ve `doctor`'ın `omitted_rules` alanı yalnız gerçekten gösterilmeyen maddeleri
+sayar. Aralıktaki maddelerin hepsi gösterilen sabit maddelerse yalnız kural olmayan metin
+atlanmıştır: kural aralığı adlandırılmaz, düz kırpma işareti sabit maddelerin önünde durur. Bu,
+iki düzende de (baştan ve sondan ya da `rules-order=latest`) ve proje klasörlerindeki
+`Kurallar.md` dosyalarında aynı çalışır. Sabitlenenler kural payının en fazla yarısını kullanır
+(dosyadaki sırayla, sığanlar); sığmayan işaretli maddeler normal kırpılır ve `doctor` bunları
+`companion_rules_opening.pinned_omitted` alanında ve `--human` çıktısında bildirir. İşaretsiz
+dosyada kırpma eskisiyle aynıdır. Cortex'in baştan ve sondan düzeni satır sınırında keser
+(upstream madde sınırında keser); sabit maddeler bu düzenin üstüne eklenir.
 
 Doctor, kaynak doğrulamasından geçmeyen Kurallar.md için açılış ölçümünü `stale` olarak bildirir; `beyin.py sync` sonrasında yeniden kontrol edin. Bu tanı salt okunurdur, dışlanan kural metnini göstermez ve kuralları arşive taşımaz.

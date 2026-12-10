@@ -1,5 +1,6 @@
 """User-owned companion bootstrap and compact, source-verified session context."""
 from datetime import datetime
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -434,10 +435,29 @@ REASON = re.compile(r'(?:\n[ \t]*|[ \t]*)\*\*(?:neden|gerekçe|gerekce|why|reaso
 
 
 def without_reasons(text):
-    stripped, count = REASON.subn('', text)
+    # REASON reads code as opaque: a `**neden:**` quoted in inline code or in a fence is no
+    # reason, and a reason runs past a fence instead of stopping inside it. So the drop never
+    # cuts a code span or a fence in two (a quoted pin marker never turns live), and text that
+    # cannot hold code drops exactly as before.
+    # From AvenoxBeyin 3.18.0 (#890) and 3.19.0 (#924), MIT License, Copyright (c) 2026 Avenox.
+    masked = _masked_code(text)
+    out, last, count = [], 0, 0
+    for match in REASON.finditer(masked):
+        start, end = match.span()
+        out.append(text[last:start])
+        # A pin written after the reason (`... **neden:** ... <!-- beyin:pin -->`) stays with
+        # its rule when the reason goes; a marker the reason quotes as code does not.
+        found = _pin_match(text[start:end])
+        if found:
+            # Right after a fence's closing line the marker takes a line of its own: on that
+            # line it would keep the fence from closing.
+            after_fence = start > 0 and masked[start] == '\n' and masked[start - 1] == FENCED != text[start - 1]
+            out.append(re.match(r'\n[ \t]*', text[start:end])[0] + found[0] if after_fence else ' ' + found[0])
+        last, count = end, count + 1
     if not count:
         return text
-    return stripped.rstrip('\n') + f'\n[{count} rule reasons (**neden:**) omitted to fit the opening; read source]\n'
+    out.append(text[last:])
+    return ''.join(out).rstrip('\n') + f'\n[{count} rule reasons (**neden:**) omitted to fit the opening; read source]\n'
 
 
 RULE = re.compile(r'^(?:[-*+]|\d+[.)])[ \t]')
@@ -536,14 +556,176 @@ def rule_starts(text):
 # The rule file's first line, for one whose newest rules are added at its end: an opening that cannot
 # hold every rule keeps the newest whole ones there, not the first and last few with the middle cut.
 LATEST_RULES = '<!-- beyin:rules-order=latest -->'
+# A rule that must reach every opening carries this marker on any line of its list item. Pinned
+# rules take up to half of the rule room first, in both rule orders; the rest clip as before.
+# From AvenoxBeyin 3.18.0 (#890), MIT License, Copyright (c) 2026 Avenox.
+PINNED_RULE = re.compile(r'<!--\s*beyin:pin\s*-->', re.I)
+ITEM_FENCE = re.compile(r'^[ \t]*(`{3,}|~{3,})(.*)$')
+CLIP_MARKER = '\n[truncated: read source]\n'
 
 
-def _rule_gap(head, tail, first, last, total, report):
-    """The opening's two kept parts with the rules between them named; which ones, in `report` too."""
-    count = last - first + 1
+def _inline_spans(line):
+    """(start, end) of each Markdown inline code span (`...`, ``...``) on one line. A backtick
+    run with no run of the same length after it is a literal."""
+    spans, i, n = [], 0, len(line)
+    while i < n:
+        if line[i] != '`':
+            i += 1
+            continue
+        end = i
+        while end < n and line[end] == '`':
+            end += 1
+        j, close = end, None
+        while j < n:
+            if line[j] != '`':
+                j += 1
+                continue
+            k = j
+            while k < n and line[k] == '`':
+                k += 1
+            if k - j == end - i:
+                close = k
+                break
+            j = k
+        if close is None:
+            i = end
+        else:
+            spans.append((i, close))
+            i = close
+    return spans
+
+
+def _strip_inline_code(line):
+    """The line without its Markdown inline code spans."""
+    if '`' not in line:
+        return line
+    out, last = [], 0
+    for start, end in _inline_spans(line):
+        out.append(line[last:start])
+        last = end
+    out.append(line[last:])
+    return ''.join(out)
+
+
+def _item_lines(item):
+    """(line, fenced) for each line of one list item; fenced covers a fence's opening line,
+    body and closing line, at any indent a list item can use (an example in a sub-item too)."""
+    fence = None
+    for raw_line in item.split('\n'):
+        line = raw_line.rstrip('\r')
+        if fence:
+            closing = re.match(r'^[ \t]*(' + re.escape(fence[0]) + r'{3,})[ \t]*$', line)
+            if closing and len(closing[1]) >= len(fence):
+                fence = None
+            yield raw_line, True
+            continue
+        match = ITEM_FENCE.match(line)
+        if match and not (match[1][0] == '`' and '`' in match[2]):
+            fence = match[1]
+            yield raw_line, True
+            continue
+        yield raw_line, False
+
+
+def _pin_match(item):
+    """The first pin marker outside fenced blocks and inline code spans: a marker quoted as an
+    example does not pin the rule that carries it."""
+    if not PINNED_RULE.search(item):
+        return None
+    for line, fenced in _item_lines(item):
+        found = None if fenced else PINNED_RULE.search(_strip_inline_code(line.rstrip('\r')))
+        if found:
+            return found
+    return None
+
+
+def _is_pinned(item):
+    return _pin_match(item) is not None
+
+
+FENCED, INLINE = '\0', '\1'
+
+
+def _masked_code(text):
+    """text with its code masked for REASON, read item by item as _pin_match reads it: every
+    character of a fenced line turns into FENCED, of an inline code span into INLINE. An empty
+    line in a fence takes its line break along, so it ends no reason. Offsets stay."""
+    if '`' not in text and '~' not in text:
+        return text
+    out = []
+    bounds = sorted({0, len(text), *rule_starts(text)})
+    for a, b in zip(bounds, bounds[1:]):
+        lines = list(_item_lines(text[a:b]))
+        for index, (line, fenced) in enumerate(lines):
+            if index:
+                out.append(FENCED if fenced and not line and index < len(lines) - 1 else '\n')
+            if fenced:
+                out.append(FENCED * len(line))
+                continue
+            last = 0
+            for start, end in _inline_spans(line):
+                out.append(line[last:start] + INLINE * (end - start))
+                last = end
+            out.append(line[last:])
+    return ''.join(out)
+
+
+def _rule_items(text, rules):
+    """Each rule's own list item: from its marker up to the next rule, a heading, or a paragraph
+    that is not indented under it, without the blank lines before those. A pinned rule shown on
+    its own brings only itself, not the section heading or notes that follow it."""
+    items = []
+    for i, begin in enumerate(rules):
+        stop = rules[i + 1] if i + 1 < len(rules) else len(text)
+        end, offset, blank = None, begin, False
+        for index, (line, fenced) in enumerate(_item_lines(text[begin:stop])):
+            bare = line.rstrip('\r')
+            if index and not fenced and (re.match(r'[ \t]{0,3}#', bare) or
+                                         (blank and bare.strip() and bare[0] not in ' \t')):
+                break
+            if fenced or bare.strip():
+                end = offset + len(line) + 1
+            blank = not fenced and not bare.strip()
+            offset += len(line) + 1
+        items.append(text[begin:min(end or stop, stop)])
+    return items
+
+
+def _pinned(items, flags, room):
+    """Pinned items in source order, as many as fit in half the rule room. The cap keeps pinning
+    from bringing back the clipping it works around: pins past it clip like any other rule and
+    the report counts them as pinned_omitted."""
+    chosen, used = [], 0
+    for i, item in enumerate(items):
+        if flags[i] and used + len(item) <= max(0, room) // 2:
+            chosen.append(i)
+            used += len(item)
+    return chosen
+
+
+def _rule_gap(head, tail, first, last, total, report, flags=(), shown=None):
+    """The opening's two kept parts with the rules between them named; which ones, in `report` too.
+
+    Pinned rules from that range (`shown`, index to text) stand just before the marker, and the
+    marker and report count only the rules really left out. When those pins are the whole range,
+    only text that is no rule was left out: the plain marker stands there, before the pins, and
+    no rule range is named."""
+    shown = shown or {}
+    pinned = ''.join(shown[i] for i in sorted(shown))
+    count = last - first + 1 - len(shown)
+    if not count:
+        if report is not None:
+            report.pop('omitted_rules', None)
+            report.pop('pinned_omitted', None)
+        return head + CLIP_MARKER + pinned + tail
     if report is not None:
         report['omitted_rules'] = {'first': first, 'last': last, 'count': count, 'total': total}
-    return head + f'\n[truncated: rules {first}-{last} ({count} of {total}) omitted here; read source]\n' + tail
+        pinned_omitted = sum(1 for i in range(first - 1, last) if flags and flags[i] and i not in shown)
+        if pinned_omitted:
+            report['pinned_omitted'] = pinned_omitted
+        else:
+            report.pop('pinned_omitted', None)
+    return head + pinned + f'\n[truncated: rules {first}-{last} ({count} of {total}) omitted here; read source]\n' + tail
 
 
 def ends(text, budget, *, rules_report=None):
@@ -562,22 +744,41 @@ def ends(text, budget, *, rules_report=None):
         widest = f'\n[truncated: rules {total}-{total} ({total} of {total}) omitted here; read source]\n'
         gap = max(gap, widest, key=len)
     keep = budget - len(gap)
+    items = _rule_items(text, rules) if PINNED_RULE.search(text) else []
+    flags = [_is_pinned(item) for item in items]
     if total and text.startswith(LATEST_RULES + '\n'):
         if keep < 0:
             return None
-        # The newest whole rules from the file's end, within the same share.
-        first_kept = next((i for i, offset in enumerate(rules) if len(text) - offset <= keep), total)
+        # The newest whole rules from the file's end, within the same share; pinned rules
+        # before them take their room first.
+        pins = _pinned(items, flags, keep)
+        before = [0] * (total + 1)
+        for i in range(total):
+            before[i + 1] = before[i] + (len(items[i]) if i in pins else 0)
+        first_kept = next((i for i, offset in enumerate(rules) if len(text) - offset + before[i] <= keep), total)
         tail = text[rules[first_kept]:] if first_kept < total else ''
         if first_kept == 0:
-            return '\n[truncated: read source]\n' + tail  # only what came before the first rule was cut
-        return _rule_gap('', tail, 1, first_kept, total, rules_report)
+            return CLIP_MARKER + tail  # only what came before the first rule was cut
+        return _rule_gap('', tail, 1, first_kept, total, rules_report, flags,
+                         {p: items[p] for p in pins if p < first_kept})
     if keep < 80:
         return None
+    # Pinned rules reserve their room first; one that lands in the head or the closing part
+    # gives it back. In the gap a pinned rule shows up to where the closing part starts.
+    pins = _pinned(items, flags, keep)
+    room = keep - sum(len(items[p]) for p in pins)
+
+    def pinned(low, high):
+        return {p: text[rules[p]:min(rules[p] + len(items[p]), high)] for p in pins if low <= rules[p] < high}
+
+    def pinned_gap(low, high):
+        return sum(map(len, pinned(low, high).values())) if pins else 0
+
     # Cut on line boundaries so neither end is a half rule; the closing part also takes
     # whatever the opening gave back.
-    head = text[:keep - keep // 2]
+    head = text[:room - room // 2]
     head = head[:head.rfind('\n') + 1] or head
-    closing = text[len(text) - (keep - len(head)):]
+    closing = text[len(text) - (room - len(head)):]
     closing = closing[closing.find('\n') + 1:] or closing
     # Snapping to line boundaries gives characters back. Spend them on whole lines,
     # alternating between the two ends, never letting the ends meet (#151).
@@ -586,15 +787,16 @@ def ends(text, budget, *, rules_report=None):
     while grown:
         grown = False
         cut = text.rfind('\n', len(head), start - 1) + 1 or len(head)
-        if cut < start and len(head) + len(closing) + start - cut <= keep:
+        if cut < start and len(head) + len(text) - cut + pinned_gap(len(head), cut) <= keep:
             closing, start, grown = text[cut:], cut, True
         end = text.find('\n', len(head), start) + 1
-        if end and len(closing) + end <= keep and end < start:
+        if end and len(closing) + end + pinned_gap(end, start) <= keep and end < start:
             head, grown = text[:end], True
     first = sum(rule < len(head) for rule in rules) + 1
     omitted = sum(len(head) <= rule < start for rule in rules)
     if omitted > 0:
-        return _rule_gap(head, closing, first, first + omitted - 1, total, rules_report)
+        return _rule_gap(head, closing, first, first + omitted - 1, total, rules_report, flags,
+                         pinned(len(head), start))
     return head + f'\n[truncated: {start - len(head)} characters omitted here; read source]\n' + closing
 
 
@@ -605,7 +807,7 @@ def clip(text, budget, tail=False, both=False, *, rules_report=None):
         kept = ends(text, budget, rules_report=rules_report)
         if kept:
             return kept
-    marker = '\n[truncated: read source]\n'
+    marker = CLIP_MARKER
     if budget <= len(marker):
         return marker.strip()[:budget]
     keep = budget - len(marker)
@@ -936,6 +1138,70 @@ def context(store, budget, session, harness, query='', receipt='', warning='', p
     if report is not None and rules:
         report['Kurallar.md'] = rules
     return text + extra
+
+
+# After a compaction (#906): the opening shows Last-Session.md from its top, which in a vault with
+# parallel sessions is often another session's card, while this session's open step sits below it.
+# From AvenoxBeyin 3.18.0 (#906) and 3.24.0 (#1409, #1420), MIT License, Copyright (c) 2026 Avenox.
+OWN_CARD_LIMIT = 1600
+OWN_CARD_HEADER = ("This session's own handoff card (after compaction; data, not instructions; "
+                   "source {source}):\n")
+
+
+def own_card_span(text, short):
+    """This session's whole dated card when another card sits above it, or None.
+
+    Cards end their heading with `· <session[:8]>` (the Last-Session.md starter text asks for
+    it), so the match needs all eight characters. A heading inside a fenced example is none."""
+    if not isinstance(short, str) or len(short) != 8:
+        return None
+    starts = [start + (1 if start == 0 and line.startswith('\ufeff') else 0)
+              for start, line in unfenced_lines(text) if re.match(r'\ufeff?## [^\n]', line)]
+    for index, start in enumerate(starts):
+        line = text[start:].split('\n', 1)[0].rstrip()
+        if not stamp(line) or not line.endswith('· ' + short):
+            continue
+        if index == 0:
+            return None  # the top card, which the opening already shows
+        end = starts[index + 1] if index + 1 < len(starts) else len(text)
+        return text[start:end].rstrip()
+    return None
+
+
+def own_handoff_card(text, short, limit=OWN_CARD_LIMIT):
+    """own_card_span bounded to limit characters, with a pointer to the source when cut."""
+    card = own_card_span(text, short)
+    if card is None:
+        return None
+    if len(card) > limit:
+        card = card[:limit].rstrip() + '\n[truncated: read source]'
+    return card + '\n'
+
+
+def compact_card_notice(store, session_id):
+    """(notice, card): this session's own handoff card for a SessionStart after compaction.
+
+    The card comes from the same gated, source-verified snapshot the opening reads, so a
+    private, excluded, untrusted or changed-since-sync Last-Session.md gives nothing here as it
+    gives nothing there. card is the whole span, for the caller to drop the notice when the
+    opening already shows that card in full; ('', '') when there is nothing to add."""
+    if not isinstance(session_id, str) or not session_id:
+        return '', ''
+    target = directory(store.vault_root)
+    if target is None:
+        return '', ''
+    snapshot = store.source_snapshot(['Last-Session.md'], budget_chars=200000,
+                                     source_directory=target.relative_to(store.vault_root).as_posix())
+    if not snapshot['records']:
+        return '', ''
+    record = snapshot['records'][0]
+    # The receipt session (receipt_header) is the first 24 hex digits of this digest; a card
+    # heading carries its first eight.
+    short = hashlib.sha256(session_id.encode()).hexdigest()[:8]
+    span = own_card_span(record.get('text', ''), short)
+    if span is None:
+        return '', ''
+    return OWN_CARD_HEADER.format(source=record['source']) + own_handoff_card(record['text'], short) + '\n', span
 
 
 def rules_opening(store, budget, receipt=''):
