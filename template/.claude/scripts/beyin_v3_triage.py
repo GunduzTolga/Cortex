@@ -9,45 +9,20 @@ import re
 import sys
 import time
 
-try:
-    from beyin_v3_hygiene import (
-        fold,
-        sensitive_excluded,
-        companion_names,
-        INBOX_WORDS,
-        TERMINAL_STATUSES,
-        _inbox_folder,
-        CODE_DIRS,
-        inbox_report,
-        read_inbox_settings,
-    )
-except ImportError:
-    _TR_FOLD = str.maketrans({'ş': 's', 'ğ': 'g', 'ü': 'u', 'ö': 'o', 'ç': 'c', 'ı': 'i', 'â': 'a', 'î': 'i', 'û': 'u'})
-
-    def fold(text):
-        import unicodedata
-        t = unicodedata.normalize('NFC', str(text or '')).replace('İ', 'i').replace('I', 'i').lower()
-        return unicodedata.normalize('NFC', t.replace('\u0307', '')).translate(_TR_FOLD)
-
-    def sensitive_excluded(name):
-        return False
-
-    def companion_names(vault, state=None):
-        return {'🔮 850-Companion', 'Companion', '850-Companion'}
-
-    INBOX_WORDS = re.compile(r'(?:inbox|inboxes|gelenkutusu|gelenkutum)')
-    TERMINAL_STATUSES = {'done', 'cancelled', 'kapandi'}
-    CODE_DIRS = {'node_modules', 'venv', '.venv', '__pycache__'}
-
-    def _inbox_folder(name, configured=None):
-        f = fold(name)
-        return 'inbox' in f or 'gelen' in f or 'kaynak' in f or 'source' in f or 'yakala' in f
-
-    def read_inbox_settings(state):
-        return {'enabled': False, 'max_items': 10, 'max_days': 7, 'folders': []}, False
-
-    def inbox_report(vault, state=None, max_items=10, max_days=7, now=None, folders=None):
-        return {'folders': [], 'attention': False, 'max_items': max_items, 'max_days': max_days}
+# Required: a fallback here once turned a failed import into an empty, healthy-looking inbox
+# report. The import error now reaches the caller. From AvenoxBeyin 3.22.0 (#1292),
+# MIT License, Copyright (c) 2026 Avenox.
+from beyin_v3_hygiene import (
+    fold,
+    sensitive_excluded,
+    companion_names,
+    INBOX_WORDS,
+    TERMINAL_STATUSES,
+    _inbox_folder,
+    CODE_DIRS,
+    inbox_report,
+    read_inbox_settings,
+)
 
 EXTENDED_TERMINAL_STATUSES = frozenset(TERMINAL_STATUSES | {'completed', 'tamamlandi', 'iptal', 'closed'})
 
@@ -125,7 +100,16 @@ def _parse_timestamp(val: str) -> float | None:
     if not val or not isinstance(val, str):
         return None
     val_str = val.strip()
-    if re.fullmatch(r'\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?', val_str):
+    # +0300 (`date +%FT%T%z`, Templater's ZZ) is an offset as much as +03:00. An invalid one
+    # (+0360, +03:60) leaves the task undated here, before the legacy day-month-year search can
+    # read a fragment such as "17.09-1260" as a date. From AvenoxBeyin 3.22.0 (#1287),
+    # MIT License, Copyright (c) 2026 Avenox.
+    iso_match = re.fullmatch(r'\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?'
+                             r'(?:Z|([+-]\d{2}:?\d{2}))?', val_str)
+    if iso_match:
+        offset = iso_match[1]
+        if offset is not None and not re.fullmatch(r'[+-](?:[01][0-9]|2[0-3]):?[0-5][0-9]', offset):
+            return None
         try:
             dt = datetime.fromisoformat(val_str.replace('Z', '+00:00'))
             return dt.replace(tzinfo=timezone.utc).timestamp() if dt.tzinfo is None else dt.timestamp()
