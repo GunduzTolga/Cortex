@@ -1,5 +1,5 @@
 """Deterministic receipt indexes; never rewrite existing human daily/knowledge."""
-from collections import defaultdict
+from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -14,7 +14,12 @@ import math
 
 # metadata row: the folded directory names the last sync kept out of the index, as a JSON list.
 EXCLUDED_DIRS_ROW = 'index_excluded_dirs'
+# metadata row: the sources the last sync could not read or parse, as a JSON list.
+UNREADABLE_SOURCES_ROW = 'index_unreadable_sources'
 RECEIPT_VIEW_SOURCES_ROW = 'receipt_view_sources'
+# knowledge/v3/outcomes.md lists this many newest receipts; every receipt stays in receipts/, its
+# daily/v3 view and a dated recap. From AvenoxBeyin 3.19.0, MIT License, Copyright (c) 2026 Avenox.
+OUTCOMES_LIMIT = 50
 
 
 def _record_excluded_dirs(engine, db):
@@ -45,6 +50,36 @@ def _excluded_dir_keys(db):
     except (sqlite3.OperationalError, ValueError):  # a bare receipts-only database has no metadata
         return frozenset()
     return frozenset(key for key in value if isinstance(key, str)) if isinstance(value, list) else frozenset()
+
+
+def _record_unreadable_sources(engine, db):
+    """Store the sources this sync's scan could not read or parse, in the same transaction.
+
+    Such a source has no record, so its last known visibility is gone with it: a private note
+    whose frontmatter breaks, or whose folder can no longer be listed, loses its record on the
+    next sync. The receipt readers withhold these paths like private ones until a sync indexes
+    them again. From AvenoxBeyin 3.13.0 and 3.23.0 (#1367), MIT License, Copyright (c) 2026 Avenox.
+    """
+    names = getattr(engine, 'unreadable_sources', None)
+    if names is None:
+        return  # no scan ran on this engine; the stored row still describes the index
+    stored = db.execute('SELECT value FROM metadata WHERE key=?', (UNREADABLE_SOURCES_ROW,)).fetchone()
+    value = json.dumps(sorted(names), ensure_ascii=False) if names else None
+    if value is None:
+        if stored:
+            db.execute('DELETE FROM metadata WHERE key=?', (UNREADABLE_SOURCES_ROW,))
+    elif not stored or stored[0] != value:
+        db.execute('INSERT OR REPLACE INTO metadata VALUES (?,?)', (UNREADABLE_SOURCES_ROW, value))
+
+
+def _stored_names(db, key):
+    """A JSON list of names in a metadata row; empty when the row or the table is absent."""
+    try:
+        stored = db.execute('SELECT value FROM metadata WHERE key=?', (key,)).fetchone()
+        value = json.loads(stored[0]) if stored else []
+    except (sqlite3.OperationalError, ValueError):  # a bare receipts-only database has no metadata
+        return frozenset()
+    return frozenset(name for name in value if isinstance(name, str)) if isinstance(value, list) else frozenset()
 
 
 def _hidden_ref_sources(db, refs):
@@ -79,6 +114,11 @@ def _hidden_ref_sources(db, refs):
     if excluded:
         hidden.update(ref for ref in refs
                       if any(dir_key(part) in excluded for part in ref.replace('\\', '/').split('/')[:-1]))
+    # A source the last sync could not read or parse has no record to say it is private, so it
+    # is withheld like one; breaking a private note's metadata or closing its folder must not
+    # open the receipts that describe it. Folded like the record lookup below.
+    unreadable = {ref_key(name) for name in _stored_names(db, UNREADABLE_SOURCES_ROW)}
+    hidden.update(ref for ref in refs if ref_key(ref) in unreadable)
     for start in range(0, len(refs), 500):
         chunk = refs[start:start + 500]
         try:
@@ -663,6 +703,36 @@ def receipt_day(created_at, zone=None):
         return None
 
 
+def _missing_receipt_link(source):
+    """Plain text for an indexed receipt whose file is gone, in place of a link that leads nowhere.
+
+    Obsidian shows such a link as broken, and a click on it makes an empty file under receipts/.
+    From AvenoxBeyin 3.18.0 (#900), MIT License, Copyright (c) 2026 Avenox.
+    """
+    return f'`{source}` (file missing on disk)'
+
+
+def _present_receipt_names(engine):
+    """Receipt file names on disk for live views; None when the directory cannot be listed.
+
+    An absent or symlinked receipts/ (sync never reads one) has no sources. A listing error
+    leaves the links as they are instead of rewriting every view as missing and back; the
+    receipt scan already reports that directory.
+    """
+    receipts_dir = engine.root / 'receipts'
+    try:
+        if receipts_dir.is_symlink() or not receipts_dir.is_dir():
+            return set()
+        return set(os.listdir(receipts_dir))
+    except OSError:
+        return None
+
+
+def is_missing_receipt_source(item):
+    """True for the information-only warning about a receipt whose file is gone."""
+    return isinstance(item, dict) and item.get('kind') == 'missing_receipt_source'
+
+
 def _receipt_view_contents(engine, db, warnings=None, receipt_sources=None):
     """Desired views from immutable receipts, without writing files or tracking state.
 
@@ -691,15 +761,31 @@ def _receipt_view_contents(engine, db, warnings=None, receipt_sources=None):
             continue
         grouped[day].append((_receipt_instant(event['created_at']), event['created_at'], source, event['summary']))
     desired = {}
-    outcomes = []
+    # Without a bound the index grew by a line per receipt and every sync rewrote all of it. An
+    # ownership proof (receipt_sources) renders the whole index an earlier release wrote, unbounded.
+    outcomes = deque(maxlen=None if receipt_sources is not None else OUTCOMES_LIMIT)
+    # Only live views look at the disk; an ownership proof (receipt_sources) renders what was written.
+    present = _present_receipt_names(engine) if receipt_sources is None else None
     for day, items in sorted(grouped.items()):
         entries = []
         for _, at, source, summary in sorted(items):
-            entries.append(f'## {at}\n\n{summary}\n\nSource: [[{source}]]\n')
-            outcomes.append(f'- {day}: {summary}\n  Source: [[{source}]]\n')
+            link = f'[[{source}]]'
+            if present is not None and source[len('receipts/'):] not in present:
+                link = _missing_receipt_link(source)
+                if warnings is not None:
+                    warnings.append({'source': source, 'kind': 'missing_receipt_source',
+                                     'reason': 'receipt source file missing on disk; rendered without wikilink'})
+            entries.append(f'## {at}\n\n{summary}\n\nSource: {link}\n')
+            outcomes.append(f'- {day}: {summary}\n  Source: {link}\n')
         desired[f'daily/v3/{day}.md'] = render({'generated': True, 'kind': 'receipt-index'}, '# Recorded outcomes\n\nAgent-authored claims, not independently verified facts.\n\n'+'\n'.join(entries))
     if outcomes:
-        desired['knowledge/v3/outcomes.md'] = render({'generated': True, 'kind': 'receipt-index'}, '# Outcome source index\n\nThis index links semantic receipts. It is not an automatic knowledge compiler.\n\n'+''.join(outcomes))
+        guide = ''
+        if sum(map(len, grouped.values())) > len(outcomes):
+            guide = (f'Only the {OUTCOMES_LIMIT} newest receipts are listed. Older receipts remain in `receipts/` and '
+                     'in `daily/v3/`; `beyin.py recap --since YYYY-MM-DD --until YYYY-MM-DD` lists them by date.\n\n')
+        header = '# Outcome source index\n\nThis index links semantic receipts. It is not an automatic knowledge compiler.\n\n'
+        desired['knowledge/v3/outcomes.md'] = render({'generated': True, 'kind': 'receipt-index'},
+                                                     header + guide + ''.join(outcomes))
     return desired
 
 
@@ -759,6 +845,7 @@ def project_receipts(engine, db, warnings=None, recover_views=False, recovered=N
     from beyin_v3 import _receipt_lf
     _hash, atomic, _ = engine.projection_helpers()
     _record_excluded_dirs(engine, db)
+    _record_unreadable_sources(engine, db)
     db.execute('CREATE TABLE IF NOT EXISTS receipt_views(path TEXT PRIMARY KEY, hash TEXT NOT NULL)')
     if desired is None:
         desired = _receipt_view_contents(engine, db, warnings)

@@ -24,10 +24,11 @@ from beyin_v3 import (GENERATION_KEY, HARNESSES, MAX_RECEIPT_LINKS, REJECTED_AT,
                       rejected_dependents, resolve_supersedes, supersedes_inputs)
 from beyin_v3_index import applied_keys, dir_key, exclusions as index_exclusions, prune as prune_excluded
 from beyin_v3_hygiene import sensitive_excluded, sensitive_source
-from beyin_v3_projections import (is_receipt_view_source, is_receipt_view_conflict, project_receipts,
+from beyin_v3_projections import (is_receipt_view_source, is_receipt_view_conflict, is_missing_receipt_source,
+                                  project_receipts,
                                   quarantine_receipt_view_history, archived_receipt_view_aliases,
-                                  _receipt_view_contents,
-                                  RECEIPT_VIEW_SOURCES_ROW)
+                                  _receipt_view_contents, _stored_names,
+                                  RECEIPT_VIEW_SOURCES_ROW, UNREADABLE_SOURCES_ROW)
 from beyin_v3_preferences import read as read_preferences
 from beyin_v3_secrets import redact as redact_secrets, record as record_redactions
 from beyin_v3_notes import (NoteConflict, locked as note_locked,
@@ -382,10 +383,21 @@ def _has_conflict_markers(text):
 # File-sync services keep both sides of a clash as two files (#205). Some name the copy with
 # their own stamp; nothing a person types looks like it, so such a copy is left out of the
 # index with a warning, and never moved: the user decides which side is right.
+# Dropbox's stamp may hold one level of parentheses: a Mac renamed "MacBook Pro (2)" names the
+# copy, and a repeated clash is numbered "(… conflicted copy 2026-10-06 (1))". Missed, such a copy
+# carried the original's id and took the original out of the index with it as a duplicate.
+# From AvenoxBeyin 3.22.0 (#1348), MIT License, Copyright (c) 2026 Avenox.
+_DEVICE_NAME = r'(?:[^()]|\([^()]*\))+'
+_STAMP_WORDS = (r'\b(?:conflicted copy|case conflict|çakışan kopya|cakisan kopya'
+                r'|tekrarlanan kopya|çakışma kopyası|cakisma kopyasi)\b')
+# Flat stamps as before; their ending is checked before each possible stamp word is tried.
+_FLAT_STAMP = r'(?=[^()]*\)\.md\Z)[^()]*' + _STAMP_WORDS + r'[^()]*'
+# Only Dropbox's possessive, dated stamp may nest parentheses, so a title a person writes
+# ("plan (draft (2)).md") stays an ordinary note.
+_DROPBOX_STAMP = (_DEVICE_NAME + r"['’]s conflicted copy (?P<dropbox_date>[0-9]{4}-[0-9]{2}-[0-9]{2})"
+                  r'(?: \([0-9]+\))?')
 _STAMPED_COPY = re.compile(
-    r'.*\((?:[^()]*\bconflicted copy\b[^()]*|[^()]*\bcase conflict\b[^()]*'
-    r'|[^()]*\bçakışan kopya\b[^()]*|[^()]*\bcakisan kopya\b[^()]*'
-    r'|[^()]*\btekrarlanan kopya\b[^()]*|[^()]*\bçakışma kopyası\b[^()]*|[^()]*\bcakisma kopyasi\b[^()]*)\)\.md'
+    r'.*\((?:' + _FLAT_STAMP + r'|' + _DROPBOX_STAMP + r')\)\.md'
     r'|.*\.sync-conflict-\d{8}(?:-\d{6})?-[0-9A-Za-z]+\.md'
     r'|.*_conflict-\d{8}-\d{6}\.md', re.IGNORECASE)
 # iCloud ("Note 2.md") and Google Drive or Windows ("Note (1).md") number the copy instead. A
@@ -396,7 +408,15 @@ _NUMBERED_COPY = re.compile(r'(.+?)(?: (?:[2-9]|[1-9][0-9])| \((?:[1-9]|[1-9][0-
 
 def stamped_copy(name):
     """True when a file-sync service named this file as the other side of a clash."""
-    return _STAMPED_COPY.fullmatch(name) is not None
+    match = _STAMPED_COPY.fullmatch(name)
+    if match is None:
+        return False
+    if match['dropbox_date'] is not None:
+        try:
+            datetime.strptime(match['dropbox_date'], '%Y-%m-%d')
+        except ValueError:
+            return False  # not a day Dropbox could have stamped: a title a person wrote
+    return True
 
 
 def numbered_copy_of(name, siblings):
@@ -562,6 +582,10 @@ class SyncEngine:
     index_exclusions = None
     # Folded names that scan took out of the index; None until a scan has run on this engine.
     excluded_dir_keys = None
+    # Sources the last scan could not read or parse, and (relative path, error name) for each
+    # directory it could not list; None and () until a scan has run on this engine.
+    unreadable_sources = None
+    unreadable_dirs = ()
 
     def projection_helpers(self):
         return _hash, atomic, render
@@ -869,6 +893,8 @@ class SyncEngine:
         records, warnings, conflicts = {}, [], []
         # Every source that claimed an id, so a duplicate names the files to fix.
         duplicate, owners = set(), {}
+        # Stored by project_receipts with this sync's record deletions, like excluded_dir_keys.
+        unreadable = self.unreadable_sources = set()
         # Provenance is independent of editable frontmatter. Prove paths before
         # taking their identities so aliases on case-insensitive volumes are also
         # excluded, without treating distinct case-sensitive files as the same note.
@@ -888,7 +914,20 @@ class SyncEngine:
         # project_receipts in this sync's transaction, so the receipt readers withhold exactly
         # what the list took out of the index.
         excluded = self.excluded_dir_keys = applied_keys(excluded, EXCLUDED_DIRS)
-        for directory, dirs, files in os.walk(self.root, followlinks=False):
+        # os.walk passes over a directory it cannot list and yields nothing under it; sync decides
+        # what that means (#1367). Only the relative path and the error type are kept, so no
+        # absolute vault path reaches a warning.
+        # From AvenoxBeyin 3.23.0 (#1367), MIT License, Copyright (c) 2026 Avenox.
+        unreadable_dirs = self.unreadable_dirs = []
+
+        def unlisted(error):
+            try:
+                relative = Path(error.filename).relative_to(self.root).as_posix()
+            except (TypeError, ValueError):
+                return
+            unreadable_dirs.append(('' if relative == '.' else relative, type(error).__name__))
+
+        for directory, dirs, files in os.walk(self.root, followlinks=False, onerror=unlisted):
             dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d.casefold() not in EXCLUDED_DIRS
                              and not sensitive_excluded(d) and not (Path(directory) / d).is_symlink())
             if excluded:
@@ -964,6 +1003,7 @@ class SyncEngine:
                         cache.read(relative, st, record['id'])
                 except (ValueError, OSError, UnicodeError) as exc:
                     warnings.append({'source': relative, 'reason': str(exc)})
+                    unreadable.add(relative)
         for id in sorted(duplicate):
             records.pop(id, None)
             conflicts.append({'id': id, 'sources': sorted(owners.get(id, [])),
@@ -1240,6 +1280,20 @@ class SyncEngine:
                 old_payloads, existing = dict(db.execute('SELECT id, payload FROM records')), None
             cache = _SignatureCache(db, old_sources, old_payloads, full=full, ids=existing)
             records, warnings, conflicts = self._scan(cache, view_paths, alias_identities)
+            if self.unreadable_dirs:
+                # A directory that cannot be listed hides its notes from the walk, so their records
+                # are removed below as if the files were deleted (#1367). Say so, and keep them on
+                # the unreadable list (carried over while the directory stays closed): otherwise a
+                # private note there would stop withholding the receipts that describe it. A closed
+                # directory that never held an indexed note (lost+found) stays quiet.
+                known = set(old_sources.values()) | _stored_names(db, UNREADABLE_SOURCES_ROW)
+                for directory, error in self.unreadable_dirs:
+                    lost = {source for source in known if source.startswith(directory + '/' if directory else '')}
+                    if lost:
+                        self.unreadable_sources.update(lost)
+                        warnings.append({'source': directory or '.', 'reason': (
+                            f'directory could not be read ({error}); its indexed notes are out of the '
+                            'index until it is readable again')})
             if old_payloads is None:
                 old_payloads = self._payloads(db, (old_owned - records.keys()) |
                                               {id for id, record in records.items() if record is not None})
@@ -1319,7 +1373,9 @@ class SyncEngine:
                 db.execute("DELETE FROM metadata WHERE key='receipt_scan_signature'")
         for entry in completed:
             entry.unlink(missing_ok=True)
-        result = {'status': 'conflict' if conflicts else 'degraded' if warnings else 'succeeded', 'indexed': len(records), 'deleted': deleted, 'warnings': warnings, 'conflicts': conflicts}
+        # A receipt whose file is gone is named in plain text in its views: information, not a degraded scan.
+        degraded = [warning for warning in warnings if not is_missing_receipt_source(warning)]
+        result = {'status': 'conflict' if conflicts else 'degraded' if degraded else 'succeeded', 'indexed': len(records), 'deleted': deleted, 'warnings': warnings, 'conflicts': conflicts}
         if recover_views:
             result['recovered_views'] = recovered_views or []
         if dead_supersedes:
