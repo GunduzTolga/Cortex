@@ -143,6 +143,10 @@ instead opens an already initialized SQLite index in read-only mode and does not
 write to either the vault or runtime. It can therefore miss newly added sources;
 changed or deleted sources are still excluded by the normal source-hash checks.
 The option fails when no bound index exists and cannot be combined with `--jev`.
+`context` also matches a task's `next_action` and `completion_criterion` fields
+(a task is `kind: task` or a file under `tasks/`). With the secret filter on, these
+fields are screened before they are searched or delivered; a reader that cannot load
+the filter leaves them out. The per-turn hook, `--jev` and MCP searches do not read them.
 
 Results are JSON; command failures return a nonzero exit code. Check both process
 status and returned data. An abstained retrieval is a valid empty answer, not

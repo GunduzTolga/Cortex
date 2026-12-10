@@ -161,6 +161,16 @@ def _status_word(record):
     return word.group(0) if word else ""
 
 
+# The explicit context command also searches a task's next step and completion criterion,
+# so a task whose body says little is found by what has to be done next. From AvenoxBeyin
+# 3.23.0 (#1382), MIT License, Copyright (c) 2026 Avenox.
+TASK_SEARCH_FIELDS = ("next_action", "completion_criterion")
+
+
+def _is_task(record):
+    return record.get("kind") == "task" or str(record.get("source", "")).startswith("tasks/")
+
+
 def _status_allowed(record, allowed):
     """allowed: None for the default read gate, else a set of folded status words."""
     word = _status_word(record)
@@ -1219,8 +1229,11 @@ class MemoryStore:
             db.execute("INSERT OR IGNORE INTO receipts VALUES (?,?)", (event_id, payload))
         return dict(event, id=event_id, status="succeeded")
 
-    def retrieve(self, query, project=None, audience="internal", statuses=None, limit=5, budget_chars=8000, strict=False):
-        return self._retrieve(query, project, audience, statuses, limit, budget_chars, strict=strict)
+    def retrieve(self, query, project=None, audience="internal", statuses=None, limit=5, budget_chars=8000, strict=False,
+                 explicit=False):
+        # explicit=True is the `context` command alone: it also searches TASK_SEARCH_FIELDS.
+        return self._retrieve(query, project, audience, statuses, limit, budget_chars, strict=strict,
+                              explicit=explicit)
 
     def candidates(self, query, project=None, audience="internal", statuses=None, limit=32, strict=False):
         """Bounded eligible candidates before any final context packing.
@@ -1531,7 +1544,7 @@ class MemoryStore:
         with self._connect() as db:
             return resolve_supersedes(supersedes_inputs(db))[0]
 
-    def _retrieve(self, query, project=None, audience="internal", statuses=None, limit=5, budget_chars=8000, snapshot=False, strict=False, candidate_only=False):
+    def _retrieve(self, query, project=None, audience="internal", statuses=None, limit=5, budget_chars=8000, snapshot=False, strict=False, candidate_only=False, explicit=False):
         if audience not in ("public", "internal", "private"):
             raise ValueError("invalid audience")
         if not isinstance(query, str) or type(limit) is not int or limit < 0 or type(budget_chars) is not int or budget_chars < 0:
@@ -1573,6 +1586,18 @@ class MemoryStore:
         vocabularies = {}
         term_counts = {}
         name_scores = {}
+        task_fields = explicit and not strict and not snapshot
+        redact_task_fields = screen_task_fields = None
+        if task_fields:
+            try:
+                from beyin_v3_preferences import read as read_preferences
+                screen_task_fields = read_preferences(self.vault_root)["secret_filter"]
+                if screen_task_fields:
+                    from beyin_v3_secrets import redact as redact_task_fields
+            except (ImportError, OSError, ValueError):
+                # A standalone reader or unreadable settings cannot screen these fields, so
+                # they are neither searched nor delivered.
+                screen_task_fields = True
         for record in eligible:
             if record["id"] in superseded:
                 continue
@@ -1580,6 +1605,15 @@ class MemoryStore:
                 continue
             if strict and str(record.get("source", "")).startswith(self.STRICT_EXCLUDE):
                 continue
+            if screen_task_fields and _is_task(record):
+                # Hand-edited Markdown is indexed without the secret filter, so a secret in these
+                # fields would otherwise be findable by its own value.
+                record = dict(record)
+                for key in TASK_SEARCH_FIELDS:
+                    if redact_task_fields is None:
+                        record.pop(key, None)
+                    elif isinstance(record.get(key), str):
+                        record[key] = redact_task_fields(record[key], self.state_dir)[0]
             # Aliases are source metadata, never a shortcut around eligibility gates.
             aliases = record.get("aliases", [])
             aliases = aliases if isinstance(aliases, list) else []
@@ -1589,7 +1623,9 @@ class MemoryStore:
             # Unrelated/generic stems must not widen candidates or dilute BM25 lengths.
             source_stem = (Path(record.get("source", "")).stem.replace("-", " ").replace("_", " ")
                            if name_score else "")
-            counts = _token_counts(record["text"] + " " + _json(record["facts"]) + " " + str(record.get("title", "")) + " " + alias_text + " " + source_stem)
+            fields = (" ".join(record[key] for key in TASK_SEARCH_FIELDS if isinstance(record.get(key), str))
+                      if task_fields and _is_task(record) else "")
+            counts = _token_counts(record["text"] + " " + _json(record["facts"]) + " " + str(record.get("title", "")) + " " + alias_text + " " + source_stem + " " + fields)
             for stopword in STOPWORDS & counts.keys():
                 del counts[stopword]
             vocabulary = set(counts)

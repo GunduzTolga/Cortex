@@ -41,6 +41,66 @@ class ContextRefreshTest(unittest.TestCase):
         self.assertIn('CHANGED',output['records'][0]['text'])
         self.assertNotIn('Initial',result.stdout)
 
+    # From AvenoxBeyin 3.23.0 (#1382), MIT License, Copyright (c) 2026 Avenox.
+    def write_task(self, slug, **fields):
+        folder = self.vault / 'tasks'
+        folder.mkdir(exist_ok=True)
+        metadata = {'id': slug, 'title': 'Passport renewal', 'status': 'waiting',
+                    'due_at': '2020-11-01', 'visibility': 'internal', **fields}
+        (folder / f'{slug}.md').write_text(
+            '---\n' + json.dumps(metadata) + '\n---\nWaiting on the consulate.\n',
+            encoding='utf-8')
+
+    def test_context_finds_a_task_by_its_next_action_and_completion_criterion(self):
+        self.write('Espresso descaling instructions: descale the machine with a descaling solution.')
+        self.write_task('renew-passport', kind='task', next_action='Print the descaling form.',
+                        completion_criterion='Confirm the hologram is legible.')
+        for query, expected in (
+                ('hologram', ['renew-passport']),
+                ('espresso descaling', ['calibration', 'renew-passport']),
+                ('passport renewal', ['renew-passport'])):
+            with self.subTest(query=query):
+                result = self.run_cli('context', query)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                output = json.loads(result.stdout)
+                self.assertEqual([record['id'] for record in output['records']], expected)
+        # A task file under tasks/ without a kind is a task too; --no-sync reads the same fields.
+        self.write_task('renew-licence', title='Licence', next_action='Book the xylograph exam.')
+        self.assertEqual(self.run_cli('sync').returncode, 0)
+        output = json.loads(self.run_cli('context', 'xylograph', '--no-sync').stdout)
+        self.assertEqual([record['id'] for record in output['records']], ['renew-licence'])
+
+    def test_context_task_field_search_respects_visibility_and_secret_screening(self):
+        prefs = self.run_cli('preferences', '--secret-filter', 'on')
+        self.assertEqual(prefs.returncode, 0, prefs.stderr)
+        token_suffix = 'syntheticonly' * 3
+        self.write_task('private-task', visibility='private', next_action='xylophone')
+        self.write_task('public-task', completion_criterion='Proof includes sk-' + token_suffix)
+        self.assertEqual(self.run_cli('sync').returncode, 0)
+        for query in ('xylophone', token_suffix):
+            with self.subTest(query=query):
+                result = self.run_cli('context', query, '--no-sync')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)['records'], [])
+        output = json.loads(self.run_cli('context', 'proof', '--no-sync').stdout)
+        self.assertEqual([record['id'] for record in output['records']], ['public-task'])
+        self.assertNotIn(token_suffix, json.dumps(output))
+
+    def test_task_fields_stay_out_of_the_per_turn_search(self):
+        # Only the explicit context command reads these fields; the hook's strict search and
+        # the other callers keep their measured behaviour.
+        self.write_task('renew-passport', kind='task', next_action='Print the hologram form.')
+        self.assertEqual(self.run_cli('sync').returncode, 0)
+        scripts = str(ROOT / 'template/.claude/scripts')
+        sys.path.insert(0, scripts)
+        self.addCleanup(sys.path.remove, scripts)
+        from beyin_v3 import MemoryStore
+        store = MemoryStore(self.state, self.vault)
+        self.assertEqual(store.retrieve('hologram form')['records'], [])
+        self.assertEqual(store.context_for('claude', 'hologram form', strict=True)['records'], [])
+        self.assertEqual([r['id'] for r in store.retrieve('hologram form', explicit=True)['records']],
+                         ['renew-passport'])
+
     def test_no_sync_source_cli_does_not_create_bytecode(self):
         from v3_package_helpers import snapshot
         checkout = Path(self.temp.name) / 'read-only checkout'
