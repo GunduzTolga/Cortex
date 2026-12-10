@@ -274,8 +274,16 @@ def _field(name, rule, value, owner=None):
 
 
 def deliverable(record):
-    """The one absolute rule (ADR-0006 §4), kept here as well as in the engine: a private note never leaves."""
-    return (isinstance(record, dict) and record.get('visibility', 'internal') in ('public', 'internal')
+    """The one absolute rule (ADR-0006 §4), kept here as well as in the engine: a private note never leaves.
+
+    Private as the engine reads it: `Visibility: Private`, `private: true` or a private tag too (#963).
+    Without the engine's rule nothing is deliverable.
+    """
+    try:
+        from beyin_v3 import effective_visibility
+    except ImportError:
+        return False
+    return (isinstance(record, dict) and effective_visibility(record) in ('public', 'internal')
             and isinstance(record.get('source'), str) and isinstance(record.get('text'), str))
 
 

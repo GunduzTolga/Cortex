@@ -29,6 +29,191 @@ REJECTED_AT = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::
 # Frontmatter keys other tools write instead of updated_at, in precedence order.
 RECENCY_ALIASES = ("updated", "modified", "last_modified", "date_modified")
 
+# From AvenoxBeyin 3.19.0 (#963), MIT License, Copyright (c) 2026 Avenox.
+# Who may see a note, read the way the phone app reads it (mobile/src/lib/frontmatter.ts
+# isPrivate), and fail closed: Obsidian users write `Visibility: Private`, `private: true`,
+# `gizli: evet` or `tags: [gizli]` and expect the note to stay home. Only public and internal
+# open a note; any other visibility value, or two spellings that disagree, keep it private.
+VALID_VISIBILITIES = ("public", "internal", "private")
+PRIVACY_ALIAS_KEYS = ("private", "gizli")
+# A `private`/`gizli` flag counts unless its value is an explicit no, so `private: 1`, `on`, `y`
+# or `doğru` cannot leave a note open. An empty property says nothing. Folded spellings:
+# `hayır`/`HAYIR` fold to "hayir", `yanlış`/`YANLIŞ` to "yanliş".
+PRIVACY_FALSY_VALUES = ("", "false", "no", "n", "off", "0", "hayir", "yok", "yanlis", "yanliş")
+PRIVACY_TAG_KEYS = ("tags", "tag")
+
+
+def _fold_privacy_token(value):
+    """Trimmed, case-folded text, with Turkish dotted and dotless i read as i; '' for non-text."""
+    if not isinstance(value, str):
+        return ""
+    stripped = value.strip()
+    if stripped.isascii():
+        return stripped.casefold()
+    text = unicodedata.normalize("NFC", stripped).replace("İ", "i").replace("ı", "i")
+    return unicodedata.normalize("NFC", text.casefold().replace("i̇", "i"))
+
+
+@functools.lru_cache(maxsize=4096)
+def _privacy_key(key):
+    """'visibility', an alias or a tag key as folded, else ''. Cached: every gate reads every key."""
+    folded = _fold_privacy_token(key)
+    return folded if folded == "visibility" or folded in PRIVACY_ALIAS_KEYS or folded in PRIVACY_TAG_KEYS else ""
+
+
+def _privacy_flag(value):
+    """A `private`/`gizli` value: on unless missing or an explicit no; anything unreadable is on."""
+    if value is None or value is False:
+        return False
+    if value is True:
+        return True
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        return _fold_privacy_token(value) not in PRIVACY_FALSY_VALUES
+    return True
+
+
+def _privacy_tag(value):
+    """A `tags` value naming private or gizli, with or without `#`, or a tag below them."""
+    if isinstance(value, str):
+        items = value.split(",")
+    elif isinstance(value, list):
+        items = [item for item in value if isinstance(item, str)]
+    else:
+        return False
+    for item in items:
+        token = _fold_privacy_token(item.strip().lstrip("#"))
+        if token in PRIVACY_ALIAS_KEYS or token.startswith(("private/", "gizli/")):
+            return True
+    return False
+
+
+def _privacy_scan(entries):
+    """(visibility, problem, marked) of top-level (key, value) pairs, keys in any case.
+
+    visibility is None when no key names one. A value that is not text naming public, internal
+    or private is the problem 'unknown', and keys that name different ones are a 'conflict';
+    both read as private. marked is a `private`/`gizli` flag or a private tag.
+    """
+    values, marked = [], False
+    for key, value in entries:
+        kind = _privacy_key(key)
+        if not kind:
+            continue
+        if kind == "visibility":
+            folded = _fold_privacy_token(value)
+            values.append(folded if isinstance(value, str) and folded in VALID_VISIBILITIES else None)
+        elif kind in PRIVACY_ALIAS_KEYS:
+            marked = marked or _privacy_flag(value)
+        else:
+            marked = marked or _privacy_tag(value)
+    if not values:
+        return None, None, marked
+    if None in values:
+        return "private", "unknown", marked
+    if len(set(values)) > 1:
+        return "private", "conflict", marked
+    return values[0], None, marked
+
+
+def normalize_privacy_metadata(metadata, pairs=None, keep_unknown=False):
+    """(metadata, problem): frontmatter with one lowercase `visibility` the rule above decided.
+
+    `pairs` are the header's own (key, value) pairs when it may repeat a key (JSON keeps the
+    last one), so `{"private": true, "private": false}` still counts. Metadata without a
+    visibility key in another spelling, a flag or a private tag comes back as the same object,
+    so a note that never used them reads and renders exactly as before. Otherwise the first
+    visibility key becomes the lowercase one in its place, or one is added at the end; every
+    other key stays. The problem ('unknown' or 'conflict') is for writers that refuse it. With
+    keep_unknown, an unreadable value stays the value instead of private, so record validation
+    still refuses it.
+    """
+    if not isinstance(metadata, dict):
+        return metadata, None
+    entries = list(pairs) if pairs is not None else list(metadata.items())
+    visibility, problem, marked = _privacy_scan(entries)
+    if marked:
+        visibility = "private"
+    if problem == "unknown" and keep_unknown:
+        visibility = next(value for key, value in entries if _privacy_key(key) == "visibility" and not (
+            isinstance(value, str) and _fold_privacy_token(value) in VALID_VISIBILITIES))
+    if visibility is None and problem is None:
+        return metadata, None
+    if problem is None and metadata.get("visibility") == visibility and not any(
+            key != "visibility" and _privacy_key(key) == "visibility" for key in metadata):
+        return metadata, None
+    result, placed = {}, False
+    for key, value in metadata.items():
+        if _privacy_key(key) == "visibility":
+            if not placed:
+                result["visibility"] = visibility
+                placed = True
+            continue
+        result[key] = value
+    if not placed:
+        result["visibility"] = visibility
+    return result, problem
+
+
+def effective_visibility(record, missing="internal"):
+    """The audience a record or frontmatter may reach: public, internal or private.
+
+    `missing` is the answer when nothing names one. Every audience gate reads this, so an index
+    row written before the rule (a `Visibility: private` or `private: true` kept beside the
+    default `visibility: internal`) stays private until the next sync rewrites it.
+    """
+    if not isinstance(record, dict):
+        return "private"
+    visibility, _, marked = _privacy_scan(record.items())
+    if marked:
+        return "private"
+    return missing if visibility is None else visibility
+
+
+_PRIVACY_HEADER_KEY = re.compile(r'''(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"'#:\-][^:]*?))[ \t]*:(?:[ \t]+(.*)|[ \t]*)''')
+
+
+def header_marks_private(lines):
+    """Whether frontmatter lines the bounded parser cannot read still mark the note private.
+
+    Read line by line and on the safe side: a top-level `visibility` other than public or
+    internal, a `private`/`gizli` key that is not an explicit no (a block value counts), or a
+    private tag in `tags`, `#gizli` included, which YAML itself would read as a comment.
+    """
+    lines = [line.rstrip("\r\n") for line in lines]
+    in_tags = False
+    for index, line in enumerate(lines):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if line[:1] in (" ", "\t", "-"):
+            item = re.fullmatch(r"[ \t]*-[ \t]+(.*)", line)
+            if in_tags and item and _privacy_tag(item[1].strip().strip("\"'")):
+                return True
+            continue
+        match = _PRIVACY_HEADER_KEY.fullmatch(line.rstrip())
+        in_tags = False
+        if not match:
+            continue
+        key = _fold_privacy_token(next(group for group in match.groups()[:3] if group is not None))
+        raw = (match[4] or "").strip()
+        if key in PRIVACY_TAG_KEYS:
+            in_tags = True
+            if _privacy_tag([part.strip().strip("\"'") for part in raw.strip("[]").split(",")]):
+                return True
+            continue
+        if key != "visibility" and key not in PRIVACY_ALIAS_KEYS:
+            continue
+        value = re.sub(r"[ \t]+#.*$", "", raw).strip().strip("\"'")
+        if key == "visibility":
+            if _fold_privacy_token(value) not in ("public", "internal"):
+                return True
+        elif value[:1] in ("|", ">", "[", "{") or _privacy_flag(value):
+            return True
+        elif not value and index + 1 < len(lines) and lines[index + 1][:1] in (" ", "\t", "-"):
+            return True  # a block list or mapping under the flag is not an explicit no
+    return False
+
 
 def _in_package_container(pinned: str) -> bool:
     """True when a pinned path runs through an MSIX package container."""
@@ -1008,8 +1193,13 @@ class MemoryStore:
         record.setdefault("revision", 1)
         if type(record["revision"]) is not int or record["revision"] < 1:
             raise ValueError("positive revision required")
+        # Case variants, flags and private tags settle into one lowercase key. A value outside the
+        # three, or keys that disagree, are refused here; sync has already read them as private.
+        record, problem = normalize_privacy_metadata(record)
+        if problem is not None:
+            raise ValueError("invalid visibility")
         record.setdefault("visibility", "internal")
-        if record["visibility"] not in ("public", "internal", "private"):
+        if record["visibility"] not in VALID_VISIBILITIES:
             raise ValueError("invalid visibility")
         supersedes = record.get("supersedes", [])
         if isinstance(supersedes, str):
@@ -1140,7 +1330,7 @@ class MemoryStore:
         # trail. Later clean notes at a retired path have sequences past the cutoff.
         if rows[-1][0] <= quarantined.get(boundary.get("source"), 0):
             return []
-        if (boundary.get("visibility") not in allowed or boundary.get("trust") == "untrusted" or
+        if (effective_visibility(boundary, None) not in allowed or boundary.get("trust") == "untrusted" or
                 boundary.get("trusted") is False or boundary.get("status") == "untrusted" or
                 boundary.get("kind") == "untrusted"):
             return []
@@ -1153,7 +1343,7 @@ class MemoryStore:
             except (ValueError, OSError, TypeError):
                 return []
         return [{"sequence": row[0], "event_type": row[1], "record_id": row[2], "revision": row[3], "record": record}
-                for row in rows if (record := json.loads(row[4])).get("visibility") in allowed and
+                for row in rows if effective_visibility(record := json.loads(row[4]), None) in allowed and
                 row[0] > quarantined.get(record.get("source"), 0) and
                 record.get("trust") != "untrusted" and record.get("trusted") is not False and
                 record.get("status") != "untrusted" and record.get("kind") != "untrusted"]
@@ -1243,7 +1433,7 @@ class MemoryStore:
         for record in records:
             if sensitive_source(record.get("source")):
                 continue
-            if (record.get("visibility") not in allowed or record.get("trust") == "untrusted" or
+            if (effective_visibility(record, None) not in allowed or record.get("trust") == "untrusted" or
                     record.get("trusted") is False or record.get("status") == "untrusted" or
                     record.get("kind") == "untrusted" or _rejected_inference(record)):
                 continue
@@ -1447,7 +1637,9 @@ class MemoryStore:
             # Old indexes can still hold these notes until the next sync. Never deliver them.
             if sensitive_source(record.get("source")):
                 continue
-            if record["visibility"] not in allowed or record.get("trust") == "untrusted" or record.get("trusted") is False or record.get("status") == "untrusted" or record.get("kind") == "untrusted" or _rejected_inference(record) != rejected_only:
+            # Not record["visibility"] alone: a row indexed before the privacy rule may keep
+            # `private: true` or `Visibility: private` beside it (#963).
+            if effective_visibility(record, None) not in allowed or record.get("trust") == "untrusted" or record.get("trusted") is False or record.get("status") == "untrusted" or record.get("kind") == "untrusted" or _rejected_inference(record) != rejected_only:
                 continue
             if project is not None:
                 if scopes is None:

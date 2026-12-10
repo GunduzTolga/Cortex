@@ -100,9 +100,10 @@ def _hidden_ref_sources(db, refs):
                 folded = db.execute('SELECT m.source, r.payload FROM markdown_sources m JOIN records r ON r.id = m.id '
                                     'WHERE m.source IN (' + ','.join('?' * len(part)) + ')', part).fetchall()
                 rows.extend((ref, payload) for source, payload in folded for ref in aliases[ref_key(source)])
+        from beyin_v3 import effective_visibility  # rows indexed before #963 may keep `private: true` aside
         for source, payload in rows:
             record = json.loads(payload)
-            if (record.get('visibility', 'internal') not in ('public', 'internal') or record.get('trust') == 'untrusted' or
+            if (effective_visibility(record) not in ('public', 'internal') or record.get('trust') == 'untrusted' or
                     record.get('trusted') is False or record.get('status') == 'untrusted' or record.get('kind') == 'untrusted'):
                 hidden.add(source)
     return hidden
