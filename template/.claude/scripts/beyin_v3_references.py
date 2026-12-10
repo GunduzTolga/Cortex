@@ -201,7 +201,9 @@ def _wiki_dead(vault, source, target, index):
 
 
 def _link_dead(vault, source, target, index):
-    target = unquote(target.strip('<>')).split('#', 1)[0].split('?', 1)[0].strip()
+    # Cut the heading and query first, then decode: %23 and %3F are a file name's own # and ?
+    # (C%23.md is C#.md). From AvenoxBeyin 3.23.0 (#1364), MIT License, Copyright (c) 2026 Avenox.
+    target = unquote(target.strip('<>').split('#', 1)[0].split('?', 1)[0]).strip()
     if not target or SCHEME.match(target) or target.startswith('//') or PLACEHOLDER & set(target):
         return None
     return target if _live(vault, source, target, index) is False else None
