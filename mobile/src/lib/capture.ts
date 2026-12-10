@@ -47,6 +47,9 @@ export interface Card {
 
 /** The card for a capture: its first file name (without the folder) and its text. */
 export function buildCard(input: { title?: string; text: string; origin?: string; now?: Date }): Card {
+  // A NUL byte makes the file look broken to other programs; the engine refuses it in note writes (#1306), and
+  // every writer of a card (the capture screen, Pyn's tool) comes through here.
+  if (`${input.title ?? ''}${input.text}${input.origin ?? ''}`.includes('\u0000')) throw new Error('Notta yazdırılamayan bir karakter (NUL) var.');
   const now = input.now ?? new Date();
   const titleMasked = redact(oneLine(input.title ?? '') || firstWords(input.text) || 'Not');
   const textMasked = redact(input.text);
@@ -79,9 +82,9 @@ export function firstWords(text: string): string {
   return line.length > 60 ? line.slice(0, 60).replace(/\s+\S*$/, '') + '…' : line;
 }
 
-export function checkText(text: string): string | null {
+export function checkText(text: string, title = ''): string | null {
   if (!text.trim()) return 'Boş not kaydedilmez.';
   if (new TextEncoder().encode(text).length > TEXT_LIMIT) return 'Not 200 KB’tan uzun; kısaltıp yeniden dene.';
-  if (text.includes('\u0000')) return 'Notta yazdırılamayan bir karakter (NUL) var.';
+  if (text.includes('\u0000') || title.includes('\u0000')) return 'Notta yazdırılamayan bir karakter (NUL) var.';
   return null;
 }

@@ -15,7 +15,7 @@ export function Capture({ onClose, onSaved }: { onClose: () => void; onSaved: (p
   const [error, setError] = useState<string | null>(null);
 
   const save = async () => {
-    const wrong = checkText(text);
+    const wrong = checkText(text, title);
     if (wrong) {
       setError(wrong);
       return;

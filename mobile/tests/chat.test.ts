@@ -56,6 +56,10 @@ test('capture: written only when the person approves', async () => {
   assert.deepEqual(JSON.parse(await runTool(call('capture_note', { title: 'N', text: 'metin' }), approved)), { path: '📥 000-Inbox/Yakala/x.md' });
   assert.deepEqual(approved.captured, ['N']);
   assert.deepEqual(JSON.parse(await runTool(call('capture_note', { title: 'N', text: ' ' }), approved)), { error: 'text is empty' });
+  const nul = tools();
+  const refused = JSON.parse(await runTool(call('capture_note', { title: 'N\u0000', text: 'metin' }), nul)) as { error: string };
+  assert.match(refused.error, /NUL/);
+  assert.deepEqual(nul.captured, [], 'not written, not even asked');
 });
 
 test('secrets in what the model gets are masked, as the engine masks before delivery', async () => {

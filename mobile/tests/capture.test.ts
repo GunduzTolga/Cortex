@@ -67,4 +67,10 @@ test('names after a taken one, first words, checks', () => {
   assert.match(checkText('a\u0000b') ?? '', /NUL/);
   assert.match(checkText('x'.repeat(200 * 1024 + 1)) ?? '', /200 KB/);
   assert.equal(checkText('tamam'), null);
+  assert.match(checkText('tamam', 'Baş\u0000lık') ?? '', /NUL/, 'the title is checked too');
+});
+
+test('a card never carries a NUL byte, whoever writes it (engine #1306)', () => {
+  assert.throws(() => buildCard({ title: 'A\u0000', text: 'metin' }), /NUL/);
+  assert.throws(() => buildCard({ text: 'me\u0000tin' }), /NUL/);
 });

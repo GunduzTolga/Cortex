@@ -1,4 +1,5 @@
 import type { Hit } from './search';
+import { checkText } from './capture';
 import { redact } from './secrets';
 import type { Task } from './tasks';
 
@@ -196,6 +197,8 @@ export async function runTool(call: ToolCall, tools: VaultTools): Promise<string
       const title = typeof args.title === 'string' ? args.title : '';
       const text = typeof args.text === 'string' ? args.text : '';
       if (!text.trim()) return JSON.stringify({ error: 'text is empty' });
+      const wrong = checkText(text, title);
+      if (wrong) return JSON.stringify({ error: wrong });
       if (!(await tools.confirm(title, text))) return JSON.stringify({ error: 'the user declined this write' });
       return JSON.stringify({ path: await tools.capture(title, text) });
     }
