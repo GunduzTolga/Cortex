@@ -59,8 +59,9 @@ class CompactJsonTest(unittest.TestCase):
         self.assertGreaterEqual(len(parsed['records']), 2)
         text = compact.stdout.decode('utf-8')
         self.assertEqual(json.loads(text), parsed)
+        # One line, ended as print ends it on this platform (CRLF on Windows).
         self.assertEqual(text.count('\n'), 1)
-        self.assertTrue(text.endswith('}\n'))
+        self.assertTrue(text.endswith('}' + os.linesep), repr(text[-5:]))
         self.assertIn('Çalışma düzeni', text)
         self.assertNotIn('\\u00c7', text)
         self.assertNotIn('": ', text)
@@ -74,7 +75,9 @@ class CompactJsonTest(unittest.TestCase):
         plain = self.run_cli('context', 'çalışma', '--no-sync')
         self.assertEqual(plain.returncode, 0, plain.stderr)
         raw = plain.stdout.decode('ascii')
-        self.assertEqual(raw, json.dumps(json.loads(raw), ensure_ascii=True, indent=2) + '\n')
+        # Byte for byte as before, line ends included: print writes CRLF on Windows, as it always did.
+        expected = json.dumps(json.loads(raw), ensure_ascii=True, indent=2) + '\n'
+        self.assertEqual(raw, expected.replace('\n', os.linesep))
 
     def test_a_windows_code_page_pipe_gets_utf8(self):
         # A piped Windows console writes the ANSI code page unless the output is switched to UTF-8.
