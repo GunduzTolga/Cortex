@@ -119,3 +119,5 @@ Mobil veya harici cihazlardan toplanan girdiler `000-Inbox/` klasöründe biriki
 Güvenlik: yerel ağda dinleme Bearer token gerektirir. Token yalnız Authorization başlığıyla kabul edilir; URL sorgusuna yazılmaz. Bağlantı başına 5 saniye okuma zaman aşımı uygulanır.
 
 Tokensiz loopback modunda Origin taşıyan tarayıcı yazma istekleri ve cross-site Fetch Metadata reddedilir; yerel CLI yakalamaları çalışır. Tarayıcı CORS erişimi token korumalı mod gerektirir.
+
+Loopback dinleyicisi yalnız loopback adıyla gelen isteklere yanıt verir (`Host: 127.0.0.1`, `localhost`, `::1`); kendi alan adını 127.0.0.1'e çözdüren bir sayfa (DNS rebinding) reddedilir. Sunucuya makine adıyla ya da yerel ağdan erişmek istiyorsanız `--host` ile o arayüze bağlanın ve Bearer token verin.
