@@ -229,8 +229,10 @@ only source synchronization failures do that.
 every Markdown file under `.agents/skills`, `.claude/skills` and `.kiro/skills` for `[[wikilink]]`
 and `[text](path)` links that resolve to nothing inside the vault, and lists them
 with file and line under `instruction_references`. Code blocks, inline code,
-URLs and links that leave the vault are skipped. It is information only: it
-makes no model call, writes nothing and does not change the doctor status.
+complete HTML and Obsidian comments, URLs and links that leave the vault are
+skipped. Escaped opening backticks and unmatched inline backtick runs are
+treated as text. The check makes no model call, writes nothing and does not
+change the doctor status.
 
 Hooks enqueue only event metadata, never raw prompts or transcripts. They start
 an opportunistic detached Python worker; a file edit (PostToolUse) only queues its

@@ -3,6 +3,7 @@
 Reads files only: no model call, no network, no write. Code (fenced blocks and inline spans) is
 skipped so examples in skills never count, and a link that leaves the vault is not ours to judge.
 """
+from heapq import merge
 import os
 from pathlib import Path
 import re
@@ -10,11 +11,12 @@ import unicodedata
 from urllib.parse import unquote
 
 # A fence closes only on a run of the same character at least as long; an unclosed one runs to the end.
-FENCE = re.compile(r'(?ms)^[ \t]*(?P<run>(?P<ch>[`~])(?P=ch){2,})[^\n]*\n.*?(?:^[ \t]*(?P=run)(?P=ch)*[ \t]*$|\Z)')
-INLINE = re.compile(r'(`+)[^\n]*?\1')
-COMMENT = re.compile(r'(?s)<!--.*?-->|%%.*?%%')
-WIKI = re.compile(r'!?\[\[([^\]\n]+)\]\]')
-LINK = re.compile(r'!?\[[^\]\n]*\]\((<[^>\n]+>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+(?:"[^"\n]*"|\'[^\'\n]*\'))?\)')
+FENCE_START = re.compile(r'^[ \t]*(?P<run>(?P<ch>[`~])(?P=ch){2,})[^\n]*\n', re.MULTILINE)
+FENCE = re.compile(FENCE_START.pattern + r'.*?(?:^[ \t]*(?P=run)(?P=ch)*[ \t]*$|\Z)', re.MULTILINE | re.DOTALL)
+BACKTICK_RUN = re.compile(r'`+')
+# A masked comment can occur within a Markdown label, but must not splice a link or target.
+WIKI = re.compile(r'!?\[\[([^\]\n\x00]+)\]\]')
+LINK = re.compile(r'!?\[[^\]\n]*\]\((<[^>\n\x00]+>|(?:[^()\s\x00]|\([^()\s\x00]*\))+)(?:\s+(?:"[^"\n]*"|\'[^\'\n]*\'))?\)')
 SCHEME = re.compile(r'^[A-Za-z][A-Za-z0-9+.-]*:')
 PLACEHOLDER = set('<>{}*$')
 LIMIT = 20
@@ -79,12 +81,70 @@ def _note_index(vault):
     return keys
 
 
+# Code and comments are found in one left-to-right pass, as CommonMark reads them: an escaped or
+# unmatched backtick no longer swallows a dead link up to the next backtick, a fence opener inside a
+# comment is text, and a backtick inside a comment does not hide the links after it.
+# From AvenoxBeyin 3.22.0 (#1296), MIT License, Copyright (c) 2026 Avenox.
+def _inline_code_candidates(line):
+    """Yield each valid backtick opener and its next same-length closer, including overlaps."""
+    runs = [match.span() for match in BACKTICK_RUN.finditer(line)]
+    closer, openers, later = [None] * len(runs), [0] * len(runs), {}
+    for index in range(len(runs) - 1, -1, -1):
+        start, stop = runs[index]
+        before = start
+        while before and line[before - 1] == '\\':
+            before -= 1
+        # Outside code an odd backslash escapes the first opening tick. Inside, all ticks close literally.
+        opener = start + (start - before) % 2
+        openers[index] = opener
+        closer[index] = later.get(stop - opener)
+        later[stop - start] = index
+    for opener, end in zip(openers, closer):
+        if end is not None:
+            yield opener, runs[end][1]
+
+
+def _comment_candidates(text, opener, closer):
+    """Yield each complete comment candidate, keeping the closing search forward-only."""
+    start, close = text.find(opener), -1
+    while start != -1:
+        after_opener = start + len(opener)
+        if close < after_opener:
+            close = text.find(closer, after_opener)
+            if close == -1:
+                return
+        yield start, close + len(closer), True
+        start = text.find(opener, after_opener)
+
+
 def _blank_code(text):
-    """Blank code while keeping every newline, so reported line numbers stay true."""
-    def lines(match):
-        return '\n' * match.group(0).count('\n')
-    text = INLINE.sub(lambda match: ' ' * len(match.group(0)), FENCE.sub(lines, text))
-    return COMMENT.sub(lines, text)
+    """Blank code and comments while keeping every newline, so line numbers stay true."""
+    def inline_candidates():
+        offset = 0
+        for line in text.split('\n'):
+            for start, stop in _inline_code_candidates(line):
+                yield offset + start, offset + stop, False
+            offset += len(line) + 1
+
+    # A fence wins at the same opening offset as an inline span. Find its end only if selected.
+    fences = ((match.start(), match.start(), True) for match in FENCE_START.finditer(text))
+    candidates = merge(fences, inline_candidates(), _comment_candidates(text, '<!--', '-->'),
+                       _comment_candidates(text, '%%', '%%'))
+    parts, kept = [], 0
+    for start, stop, is_comment in candidates:
+        if start < kept:
+            continue
+        if start == stop:
+            stop = FENCE.match(text, start).end()
+            blank = '\n' * text.count('\n', start, stop)
+        elif is_comment:
+            # A comment on one line leaves a NUL, which WIKI and LINK never cross.
+            blank = '\n' * text.count('\n', start, stop) or '\x00'
+        else:
+            blank = ' ' * (stop - start)
+        parts.extend((text[kept:start], blank))
+        kept = stop
+    return ''.join(parts) + text[kept:]
 
 
 def _inside(vault, path):
