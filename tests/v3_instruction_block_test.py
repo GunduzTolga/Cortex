@@ -193,6 +193,16 @@ class InstructionBlockTest(unittest.TestCase):
             for forbidden in ('\u2014', '\u2013', '\u00e2'):  # em dash, en dash, circumflex a
                 self.assertNotIn(forbidden, text)
 
+    def test_weak_search_is_retried_once_in_the_notes_language(self):
+        # A Turkish question over English notes (or the reverse) shares no stem with them, so
+        # the skill retries once in the notes' language before the narrow Markdown fallback.
+        # From AvenoxBeyin 3.19.0, MIT License, Copyright (c) 2026 Avenox.
+        skill = ' '.join((ROOT / 'template/.agents/skills/beyin/SKILL.md').read_text(encoding='utf-8').split())
+        retry = ('Sonuç yoksa ya da zayıfsa ve notlar başka dildeyse, özel adları koruyup konu sözcüklerini '
+                 'o dilde yazarak aynı kapsamda bir kez daha ara. Yine yoksa ilgili Markdown kaynaklarında '
+                 'dar bir arama yap;')
+        self.assertIn(retry, skill)
+
     def test_generated_block_paragraphs_are_single_line_softwrapped(self):
         self.seed('CLAUDE.md', CLAUDE)
         self.install()

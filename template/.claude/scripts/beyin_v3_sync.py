@@ -1543,7 +1543,16 @@ class SyncEngine:
 
     def note_edit(self, request):
         """Targeted edits of a human source that still has the SHA-256 note_read gave."""
-        return note_apply_edits(self, request)
+        result = note_apply_edits(self, request)
+        if result.get('status') == 'written':
+            try:
+                from beyin_v3_companion import note_edit_limit_notice
+                notice = note_edit_limit_notice(self.root, self.state, result['source'])
+            except Exception:
+                notice = ''  # An optional diagnostic cannot invalidate a verified write.
+            if notice:
+                result['hygiene_notice'] = notice
+        return result
 
     def note_create(self, source, text, metadata=None):
         if not isinstance(text, str) or not text.strip() or (metadata is not None and not isinstance(metadata, dict)):

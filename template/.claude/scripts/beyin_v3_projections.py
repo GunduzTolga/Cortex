@@ -949,8 +949,14 @@ def _retire_stale_views(engine, db, desired, _hash, recover_views=False, recover
 # YAML lines (updated: 2026-09-25) and one-line JSON frontmatter ("updated": "2026-09-25").
 _FRONTMATTER_KEY = r'(?:^|[\s{,])["\']?%s["\']?\s*[:=]\s*'
 _FRONTMATTER_GENERATED = re.compile(_FRONTMATTER_KEY % 'generated' + r'true\b', re.M)
+# Z or a UTC offset (+05:45 or +0545) fixes the instant; cut off, it was read as local wall time
+# and moved the last distillation by hours. An invalid offset (+0360, -24:00) is no date at all,
+# not a shorter prefix of one. From AvenoxBeyin 3.21.0 and 3.21.2 (#1291), MIT License,
+# Copyright (c) 2026 Avenox.
 _FRONTMATTER_UPDATED = re.compile(_FRONTMATTER_KEY % '(?:updated|modified)' +
-                                  r'["\']?([0-9]{4}-[0-9]{2}-[0-9]{2}(?:[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2})?)?)', re.M)
+                                  r'["\']?([0-9]{4}-[0-9]{2}-[0-9]{2}(?:[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]+)?)?'
+                                  r'(?:Z|[+-](?:[01][0-9]|2[0-3]):?[0-5][0-9])?)?)'
+                                  r'(?![0-9T:.+\-]| [0-9])', re.M)
 
 
 # Agent concepts live in knowledge/; the official template keeps human-curated notes in 500-Knowledge/.
@@ -1002,7 +1008,8 @@ def knowledge_freshness(vault, db, now=None):
             # A bare date keeps the same-day mtime, so receipts earlier that day do not count as later.
             if m and not (len(m.group(1)) == 10 and datetime.fromtimestamp(mtime).date().isoformat() == m.group(1)):
                 try:
-                    mtime = datetime.fromisoformat(m.group(1).replace(' ', 'T')).timestamp()
+                    # A bare time stays local wall time, as before.
+                    mtime = datetime.fromisoformat(m.group(1).replace(' ', 'T').replace('Z', '+00:00')).timestamp()
                 except (ValueError, OverflowError, OSError):
                     pass
             if latest_mtime is None or mtime > latest_mtime:

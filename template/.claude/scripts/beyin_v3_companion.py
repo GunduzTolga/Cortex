@@ -279,6 +279,22 @@ def hygiene_notice(report, *, parallel=False):
             'afterwards rewrite in place, never append.\n')
 
 
+def note_edit_limit_notice(vault, state, source):
+    """The opening's hygiene line for a note-edit that left a handoff file of the main companion
+    directory over its limit, '' otherwise. Without it the writing agent learns of the overflow
+    only in the next session. A same-named file elsewhere (a project folder) has no limit.
+    From AvenoxBeyin 3.22.0 (#1271), MIT License, Copyright (c) 2026 Avenox."""
+    path = Path(source)
+    if path.name not in LIMITS:
+        return ''
+    vault = Path(vault).resolve()
+    target = directory(vault)
+    if target is None or target.is_symlink() or target.resolve() != (vault / path.parent).resolve():
+        return ''
+    from beyin_v3_parallel import enabled as parallel_enabled
+    return hygiene_notice(hygiene(vault, state, (path.name,), target), parallel=parallel_enabled(state)).strip()
+
+
 # Turkish letters that NFKD does not decompose; the rest (ş, ü, ç, â, ...) lose their marks there.
 FOLD = str.maketrans('ıİ', 'iI')
 # "We are back, what were we doing" in its common first-person forms, matched on folded
@@ -767,10 +783,13 @@ def context(store, budget, session, harness, query='', receipt='', warning='', p
                     try:
                         if candidate.is_relative_to(store.vault_root.resolve()) and candidate.is_file() and not candidate.is_symlink():
                             p_rel = candidate.relative_to(store.vault_root.resolve()).parent.as_posix()
+                            # A project's own Kurallar.md is already scoped to it, so it is not
+                            # filtered: prose such as "Kapsam: Faz 2" would read as a foreign scope tag
+                            # and drop the rule silently. From AvenoxBeyin 3.18.0 (#898), MIT License,
+                            # Copyright (c) 2026 Avenox.
                             project_snapshot = store.source_snapshot(
                                 [p_name], source_directory=p_rel, budget_chars=200000,
-                                text_transform=lambda name, text: filter_scoped_rules(
-                                    without_v2_window(text), active_project=rules_project))
+                                text_transform=lambda name, text: without_v2_window(text))
                             for record in project_snapshot['records']:
                                 if record['text'].strip():
                                     sections.append((f"\n[{record['source']}]\n", record['text'], 'Kurallar.md'))
