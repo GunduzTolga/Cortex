@@ -40,6 +40,12 @@ test('private by a private/gizli flag unless it is an explicit no', () => {
   assert.equal(isPrivate(front('private: 0')), false);
 });
 
+test('a note saved with a BOM (Notepad, PowerShell 5.1) keeps its frontmatter, so a private one stays private', () => {
+  const parsed = parseNote('\uFEFF---\ngizli: evet\ntitle: Banka\n---\nmetin');
+  assert.equal(isPrivate(parsed.front), true);
+  assert.equal(frontText(parsed.front, 'title'), 'Banka');
+});
+
 test('private by a private/gizli tag', () => {
   assert.equal(isPrivate(front('tags: [proje, gizli]')), true);
   assert.equal(isPrivate(front('tags:\n  - "#private"')), true);
