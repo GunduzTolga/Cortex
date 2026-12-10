@@ -10,10 +10,14 @@ on:
   push:
     paths:
       - 'mobile/**'
+      # The app draws the theme's icons, faces and label font from tema/ananas.
+      - 'tema/ananas/**'
       - '.github/workflows/mobile.yml'
   pull_request:
     paths:
       - 'mobile/**'
+      # The app draws the theme's icons, faces and label font from tema/ananas.
+      - 'tema/ananas/**'
       - '.github/workflows/mobile.yml'
   workflow_dispatch:
 
