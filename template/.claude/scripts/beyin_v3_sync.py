@@ -591,7 +591,8 @@ class SyncEngine:
     def _protect(self, text):
         if not read_preferences(self.root)['secret_filter']:
             return text, 0
-        return redact_secrets(text, self.state)
+        # A note line such as "Şifre: değiştirilmedi." reports a password's state and is kept on a write.
+        return redact_secrets(text, self.state, preserve_status=True)
 
     def _protect_metadata(self, metadata):
         if not read_preferences(self.root)['secret_filter'] or not metadata:
@@ -601,7 +602,7 @@ class SyncEngine:
 
         for field in ('title', 'next_action', 'completion_criterion'):
             if field in protected and isinstance(protected[field], str):
-                redacted_text, count = redact_secrets(protected[field], self.state)
+                redacted_text, count = redact_secrets(protected[field], self.state, preserve_status=True)
                 total_redacted += count
                 protected[field] = redacted_text
 
