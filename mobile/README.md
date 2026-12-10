@@ -26,8 +26,11 @@ Tasarım: [docs/superpowers/specs/2026-12-10-telefon-github-design.md](../docs/s
 
 1. GitHub'da depo sayfasının **Actions › mobile** bölümünden son başarılı koşuyu aç. **cortex-telefon-apk**
    yapıtını indir, içindeki `.apk`'yı telefona at ve aç. Android "bilinmeyen kaynak" izni ister.
-2. Uygulamada **GitHub ile giriş yap**: ekrandaki kodu kopyala, açılan sayfaya yapıştır, "Cortex Kasa"ya izin ver.
-   Masaüstündeki "GitHub ile bağlan"ın kullandığı uygulama aynısıdır.
+2. Uygulamada **GitHub ile bağlan**'a bas. Giriş kodun ekranda görünür. **Kodu kopyala ve GitHub'ı aç**'a bas:
+   kod kopyalanır, GitHub açılır. GitHub'da ilk kutuya uzun basıp **Yapıştır**, sonra **Continue** ve **Authorize**.
+   Cortex'e geri dön; giriş kendiliğinden tamamlanır. Masaüstündeki "GitHub ile bağlan"ın kullandığı uygulama
+   aynısıdır. Tarayıcıdayken telefon uygulamanın internetini kesse ya da uygulamayı kapatsa da giriş kaybolmaz:
+   uygulamaya dönünce kaldığı yerden sürer.
 3. Kasanın deposunu seç. Depo listede yoksa **Depo ekle** ile Cortex Kasa'yı o depoya kur.
 4. İlk eşitleme notları indirir. Sonra Pyn için **Ayarlar › Pyn: OpenCode Go**'ya anahtarını gir.
 

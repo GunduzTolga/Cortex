@@ -38,6 +38,7 @@ const TABS: Array<{ id: Tab; label: string; Icon: typeof MessageCircle }> = [
 
 function syncError(err: unknown): string {
   if (err instanceof GithubError) {
+    if (err.status === 0) return 'İnternete ulaşılamadı; telefondaki notlarla devam ediliyor.';
     if (err.status === 401) return 'GitHub oturumu düştü: Ayarlar’dan çıkıp yeniden giriş yap.';
     if (err.status === 404) return 'Depo ya da dal bulunamadı: Cortex Kasa uygulamasının bu depoya erişimi kalkmış olabilir.';
     return `GitHub: ${err.message}`;

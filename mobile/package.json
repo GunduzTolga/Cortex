@@ -1,7 +1,7 @@
 {
   "name": "cortex-telefon",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Cortex telefonda: GitHub'daki kasaya bağlanan Android uygulaması.",
   "type": "module",
   "scripts": {
@@ -15,6 +15,7 @@
     "@capacitor/android": "^9.0.0",
     "@capacitor/app": "^9.0.0",
     "@capacitor/browser": "^9.0.0",
+    "@capacitor/clipboard": "^9.0.2",
     "@capacitor/core": "^9.0.0",
     "@capacitor/local-notifications": "^9.0.0",
     "@fontsource-variable/fraunces": "^5.3.1",

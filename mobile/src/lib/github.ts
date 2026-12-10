@@ -50,12 +50,20 @@ async function keepTokens(answer: Record<string, unknown>): Promise<void> {
   await setSecret(TOKENS, JSON.stringify(tokens));
 }
 
+const OFFLINE = 'GitHub’a ulaşılamadı: internet bağlantını kontrol et.';
+
 async function postForm(path: string, fields: Record<string, string>): Promise<Record<string, unknown>> {
-  const response = await fetch(WEB + path, {
-    method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(fields).toString(),
-  });
+  let response: Response;
+  try {
+    response = await fetch(WEB + path, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(fields).toString(),
+    });
+  } catch {
+    // No network, or the phone holds back a background app's network (data saver, battery saver).
+    throw new GithubError(OFFLINE, 0);
+  }
   if (!response.ok) throw new GithubError(`GitHub cevap vermedi (${response.status}).`, response.status);
   return (await response.json()) as Record<string, unknown>;
 }
@@ -81,25 +89,59 @@ export async function startSignIn(): Promise<DeviceCode> {
   };
 }
 
-/** Asks until the person has entered the code; true when signed in, false when the code ran out or was refused. */
-export async function waitForSignIn(code: DeviceCode, stopped: () => boolean): Promise<boolean> {
-  let interval = code.interval;
-  while (Date.now() < code.expiresAt && !stopped()) {
-    await new Promise((resolve) => setTimeout(resolve, interval * 1000));
-    if (stopped()) return false;
-    const answer = await postForm('/login/oauth/access_token', {
+export type SignInCheck = 'done' | 'pending' | 'slower' | 'offline' | 'expired' | 'denied';
+
+const PENDING = 'github.pending';
+
+/**
+ * One ask whether the person has entered the code yet. A failed request is `offline`, never the end of the sign-in:
+ * while the person is in the browser the phone may hold back this app's network, and the next ask (or the one made
+ * when the app comes back to the front) goes through.
+ */
+export async function checkSignIn(code: DeviceCode): Promise<SignInCheck> {
+  if (Date.now() >= code.expiresAt) {
+    await forgetPendingSignIn();
+    return 'expired';
+  }
+  let answer: Record<string, unknown>;
+  try {
+    answer = await postForm('/login/oauth/access_token', {
       client_id: GITHUB_APP.clientId,
       device_code: code.deviceCode,
       grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
     });
-    if (typeof answer.access_token === 'string') {
-      await keepTokens(answer);
-      return true;
-    }
-    if (answer.error === 'slow_down') interval += 5;
-    else if (answer.error !== 'authorization_pending') return false;
+  } catch {
+    return 'offline';
   }
-  return false;
+  if (typeof answer.access_token === 'string') {
+    await keepTokens(answer);
+    await forgetPendingSignIn();
+    return 'done';
+  }
+  if (answer.error === 'authorization_pending') return 'pending';
+  if (answer.error === 'slow_down') return 'slower';
+  await forgetPendingSignIn();
+  return answer.error === 'expired_token' ? 'expired' : 'denied';
+}
+
+/** The code being entered, kept so a sign-in survives Android closing the app while the person is in the browser. */
+export async function rememberPendingSignIn(code: DeviceCode): Promise<void> {
+  await setSecret(PENDING, JSON.stringify(code));
+}
+
+export async function pendingSignIn(): Promise<DeviceCode | null> {
+  const raw = await getSecret(PENDING);
+  if (!raw) return null;
+  try {
+    const code = JSON.parse(raw) as DeviceCode;
+    return Date.now() < code.expiresAt ? code : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function forgetPendingSignIn(): Promise<void> {
+  await removeSecret(PENDING);
 }
 
 export async function signOut(): Promise<void> {
@@ -124,16 +166,22 @@ async function token(): Promise<string> {
 }
 
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(API + path, {
-    ...init,
-    headers: {
-      Accept: 'application/vnd.github+json',
-      'X-GitHub-Api-Version': '2022-11-28',
-      Authorization: `Bearer ${await token()}`,
-      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(init.headers ?? {}),
-    },
-  });
+  const bearer = await token();
+  let response: Response;
+  try {
+    response = await fetch(API + path, {
+      ...init,
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        Authorization: `Bearer ${bearer}`,
+        ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(init.headers ?? {}),
+      },
+    });
+  } catch {
+    throw new GithubError(OFFLINE, 0);
+  }
   if (!response.ok) {
     let detail = '';
     try {
