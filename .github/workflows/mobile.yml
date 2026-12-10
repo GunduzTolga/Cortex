@@ -1,0 +1,101 @@
+name: mobile
+
+# Cortex on the phone (mobile/): the Android app, built as an APK and kept for two weeks as the run's artifact
+# (cortex-telefon-apk). Type check and tests first, then the web app, then Capacitor's Android project with Gradle.
+# The APK is a debug build signed with the runner's own debug key, so a newer one installs over an older one only
+# after an uninstall; with the four CORTEX_* repository secrets a signed release APK is built as well, and those
+# install over each other. Not a release: nothing is published. On a push to any branch, as tailnet-helper.yml: an
+# APK of a branch is there to be tried on the phone before it is merged.
+on:
+  push:
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/mobile.yml'
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/mobile.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      HAS_KEY: ${{ secrets.CORTEX_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Capacitor's CLI asks for Node 24.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Bagimliliklar
+        run: npm ci
+
+      - name: Tip denetimi
+        run: npm run typecheck
+
+      - name: Testler
+        run: npm test
+
+      - name: Uygulama
+        run: npm run build
+
+      - name: Android projesi
+        run: npx cap sync android
+
+      - name: Surum
+        run: echo "CORTEX_VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+
+      - name: APK (debug)
+        working-directory: mobile/android
+        run: ./gradlew --no-daemon assembleDebug -PcortexVersionCode=${{ github.run_number }} -PcortexVersionName=$CORTEX_VERSION
+
+      - name: Imzali APK (release)
+        if: env.HAS_KEY == 'true' && github.event_name != 'pull_request'
+        working-directory: mobile/android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.CORTEX_KEYSTORE_BASE64 }}
+          CORTEX_KEYSTORE_PASSWORD: ${{ secrets.CORTEX_KEYSTORE_PASSWORD }}
+          CORTEX_KEY_ALIAS: ${{ secrets.CORTEX_KEY_ALIAS }}
+          CORTEX_KEY_PASSWORD: ${{ secrets.CORTEX_KEY_PASSWORD }}
+        run: |
+          export CORTEX_KEYSTORE="$RUNNER_TEMP/cortex.jks"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$CORTEX_KEYSTORE"
+          ./gradlew --no-daemon assembleRelease -PcortexVersionCode=${{ github.run_number }} -PcortexVersionName=$CORTEX_VERSION
+          rm -f "$CORTEX_KEYSTORE"
+
+      - name: Dosya adlari
+        run: |
+          mkdir -p apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk "apk/cortex-telefon-$CORTEX_VERSION-${{ github.run_number }}-debug.apk"
+          if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk "apk/cortex-telefon-$CORTEX_VERSION-${{ github.run_number }}.apk"
+          fi
+          (cd apk && sha256sum *.apk | tee SHA256SUMS.txt)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cortex-telefon-apk
+          path: mobile/apk/
+          retention-days: 14
+          if-no-files-found: error

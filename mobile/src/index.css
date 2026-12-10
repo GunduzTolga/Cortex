@@ -1,0 +1,138 @@
+/*
+  The phone's look: the desktop's palette (desktop/src/index.css): paper and ink, Pinea yellow (#FEC104) for what is
+  pressed, its dark gold for small yellow marks on paper, and the dark theme the phone asks for.
+*/
+@import 'tailwindcss';
+
+@theme {
+  --color-paper: #f3efe4;
+  --color-paper-2: #fffaf0;
+  --color-panel-2: #e4e0d5;
+  --color-line: #d5d1c7;
+  --color-ink: #1b1712;
+  --color-muted: #75716a;
+  --color-dim: #a5a198;
+  --color-gold: #fec104;
+  --color-signal: #ffd579;
+  --color-warn: #7d5e01;
+  --color-good: #5c6b4a;
+  --color-bad: #b4472f;
+  --color-accent: #3f6670;
+  --color-onGold: #1b1712;
+  --font-sans: 'Schibsted Grotesk Variable', 'Schibsted Grotesk', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Fraunces Variable', 'Fraunces', Georgia, 'Times New Roman', serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-paper: #1c1a16;
+    --color-paper-2: #26231e;
+    --color-panel-2: #2a2722;
+    --color-line: #36322c;
+    --color-ink: #ece6d8;
+    --color-muted: #a39d92;
+    --color-dim: #8a847a;
+    --color-warn: #fec104;
+    --color-good: #a7b892;
+    --color-bad: #e6866b;
+    --color-accent: #8db3bd;
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+/* The phone's notch and gesture bar: the app keeps clear of them. */
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* A note as read: headings, lists, code and quotes, in the paper's colours. */
+.note h1 {
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 600;
+  margin: 0.6rem 0;
+}
+.note h2 {
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin: 1rem 0 0.4rem;
+}
+.note h3 {
+  font-size: 1rem;
+  font-weight: 700;
+  margin: 0.8rem 0 0.3rem;
+}
+.note p {
+  margin: 0.45rem 0;
+  line-height: 1.55;
+}
+.note ul,
+.note ol {
+  padding-left: 1.3rem;
+  margin: 0.4rem 0;
+}
+.note ul {
+  list-style: disc;
+}
+.note ol {
+  list-style: decimal;
+}
+.note code {
+  font-size: 0.85em;
+  background: var(--color-panel-2);
+  padding: 0.05rem 0.3rem;
+  border-radius: 0.3rem;
+}
+.note pre {
+  background: var(--color-panel-2);
+  padding: 0.7rem;
+  border-radius: 0.6rem;
+  overflow-x: auto;
+  font-size: 0.8rem;
+}
+.note pre code {
+  background: none;
+  padding: 0;
+}
+.note blockquote {
+  border-left: 3px solid var(--color-gold);
+  padding-left: 0.7rem;
+  color: var(--color-muted);
+}
+.note a {
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+.note table {
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  display: block;
+  overflow-x: auto;
+}
+.note th,
+.note td {
+  border: 1px solid var(--color-line);
+  padding: 0.25rem 0.5rem;
+}
+.note hr {
+  border: none;
+  border-top: 1px solid var(--color-line);
+  margin: 1rem 0;
+}

@@ -1,0 +1,104 @@
+import { foldToken } from './frontmatter';
+
+/**
+ * Search over the notes the phone keeps: words folded the Turkish way (ı/İ/i, ş/s, ç/c, ğ/g, ö/o, ü/u), a query word
+ * matching a note word that starts with it, or one that starts with the query word's first five letters (Turkish
+ * adds suffixes: "toplantıları" finds "toplantı"). The title weighs more than the text. No private note is ever
+ * in what is searched (vault.ts keeps none).
+ */
+
+export interface Searchable {
+  path: string;
+  title: string;
+  text: string;
+  untrusted: boolean;
+}
+
+export interface Hit {
+  path: string;
+  title: string;
+  snippet: string;
+  untrusted: boolean;
+  score: number;
+}
+
+const ASCII: Record<string, string> = { ş: 's', ç: 'c', ğ: 'g', ö: 'o', ü: 'u', â: 'a', î: 'i', û: 'u' };
+
+/** Lower case, Turkish letters to their plain forms, other accents dropped. */
+export function fold(text: string): string {
+  return foldToken(text)
+    .replace(/[şçğöüâîû]/g, (letter) => ASCII[letter] ?? letter)
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '');
+}
+
+// Words too common to mean anything in a question (the engine's strict search drops the same kind).
+const STOP = new Set(
+  'bir bu su ve ile icin gibi da de mi mu ne neler nedir nasil hangi var yok olan olarak daha cok en ama veya ya hem ki ben sen o biz siz onlar benim senin hakkinda ilgili konusunda notlarda notlarimizda biliyoruz the a an of to in on for and or is are what'.split(
+    ' ',
+  ),
+);
+
+export function words(text: string): string[] {
+  return fold(text)
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 1);
+}
+
+export function queryWords(query: string): string[] {
+  const all = words(query);
+  const meaningful = all.filter((word) => !STOP.has(word));
+  return [...new Set(meaningful.length ? meaningful : all)];
+}
+
+const matches = (word: string, wanted: string) =>
+  word.startsWith(wanted) || (wanted.length >= 5 && word.startsWith(wanted.slice(0, 5))) || (word.length >= 5 && wanted.startsWith(word));
+
+/** A note's text without its frontmatter and its Markdown marks, on one line. */
+export function plainText(text: string): string {
+  return text
+    .replace(/^---[\s\S]*?\n---\n/, '')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/!?\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
+    .replace(/!?\[\[([^\]]+)\]\]/g, '$1')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|__|`)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function snippetOf(text: string, wanted: string[]): string {
+  const plain = plainText(text);
+  const folded = fold(plain);
+  let at = -1;
+  for (const word of wanted) {
+    const found = folded.indexOf(word.slice(0, Math.min(word.length, 5)));
+    if (found >= 0 && (at < 0 || found < at)) at = found;
+  }
+  const start = Math.max(0, at - 60);
+  const piece = plain.slice(start, start + 220);
+  return (start > 0 ? '…' : '') + piece + (start + 220 < plain.length ? '…' : '');
+}
+
+export function search(notes: Iterable<Searchable>, query: string, limit = 20): Hit[] {
+  const wanted = queryWords(query);
+  if (!wanted.length) return [];
+  const hits: Hit[] = [];
+  for (const note of notes) {
+    const titleWords = words(note.title + ' ' + note.path.split('/').pop());
+    const textWords = words(note.text);
+    let score = 0;
+    let found = 0;
+    for (const want of wanted) {
+      const inTitle = titleWords.filter((word) => matches(word, want)).length;
+      const inText = textWords.filter((word) => matches(word, want)).length;
+      if (inTitle || inText) found += 1;
+      score += inTitle * 5 + Math.min(inText, 20);
+    }
+    if (!found) continue;
+    // Every word found counts far more than one word found often.
+    score += found * found * 10;
+    hits.push({ path: note.path, title: note.title, snippet: snippetOf(note.text, wanted), untrusted: note.untrusted, score });
+  }
+  return hits.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title, 'tr')).slice(0, limit);
+}

@@ -189,6 +189,7 @@ Tam açıklama: [Gizlilik ve güvenlik](docs/KULLANIM.md#gizlilik-ve-güvenlik).
 | [Tercihler](docs/v3/PREFERENCES.md) · [Birden çok makine](docs/v3/MULTI-MACHINE.md) | Motorun ayarları; aynı kasayı birkaç bilgisayarda kullanmak |
 | [Kaynak formatı](docs/v3/MARKDOWN.md) · [Runtime](docs/v3/RUNTIME.md) | Notların ve motorun iç yapısı |
 | [Masaüstü uygulaması](desktop/README.md) | Uygulamayı derlemek ve geliştirmek |
+| [Telefon uygulaması](mobile/README.md) | Android: GitHub'daki kasaya bağlanır; Pyn, arama, görevler, hızlı not |
 | [Sürüm geçmişi](docs/v3/releases/README.md) | Her sürümün notu |
 
 ## Son sürümler
@@ -235,6 +236,7 @@ Tam açıklama: [Gizlilik ve güvenlik](docs/KULLANIM.md#gizlilik-ve-güvenlik).
 ```
 Cortex/
 ├── desktop/    Masaüstü uygulaması: Electron, React, TypeScript
+├── mobile/     Telefon uygulaması (Android): Capacitor, React, TypeScript
 ├── template/   Kasaya kurulan motor (template/.claude/scripts/), skill'ler ve başlangıç notları
 ├── scripts/    Kurucu, sürüm paketi ve test betikleri
 ├── tests/      Motorun testleri
@@ -244,6 +246,7 @@ Cortex/
 
 - **Motor:** yalnız Python standart kütüphanesiyle yazılır (3.11+). Testler: `python scripts/run_v3_tests.py`. Sesle yazma, kendi sanal ortamında çalışan ayrı bir yardımcıdır; motor onun paketlerini içe almaz.
 - **Masaüstü uygulaması:** `desktop/` içinde `npm ci`, ardından `npm run dev` (geliştirme), `npm test` (birim testleri), `npm run e2e` (gizli pencerede uçtan uca testler), `npm run package` (Windows kurulum dosyası). Ayrıntılar: [desktop/README.md](desktop/README.md).
+- **Telefon uygulaması:** `mobile/` içinde `npm ci`, ardından `npm test` ve `npm run build`; APK'yı CI derler (`cortex-telefon-apk`). Ayrıntılar: [mobile/README.md](mobile/README.md).
 - **Testler:** motorun 2.000'i aşkın testi Windows, macOS ve Linux'ta Python 3.11 ve 3.13 için yazılmıştır; masaüstü uygulamasının birim testleri ve 150'yi aşkın uçtan uca kontrolü vardır.
 
 Arama yerel kelime eşleştirmesi kullanır; genel doğal dil anlama ya da her soruda doğru hatırlama sözü vermez.
