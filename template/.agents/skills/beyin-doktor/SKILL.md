@@ -5,6 +5,8 @@ description: Beynin gerçekten çalışıp çalışmadığını, kaynak güncell
 
 # Beyin doktoru
 
+Bu dosyayı düzenleme, yerel ekleri `.agents/skills-local/beyin-doktor.md` dosyasına yaz. Varsa eki oku ve uygula, güvenlik ve onay kuralları dışında ek önceliklidir.
+
 Vault kökündeki `beyin.py` ile çalış. macOS/Linux: `python3 beyin.py doctor`; Windows: `py -3 beyin.py doctor`. Eski Bash hook listelerini veya başka bir kullanıcının yollarını kopyalama.
 
 Çıktıdaki sürüm, bekleyen/başarısız işler, son sync, kaynak çakışmaları ve skill durumunu oku. Komut exit 0 olsa bile boş lifecycle geçmişini 'istemci bağlantısı doğrulandı' diye yorumlama. Hata loglarını veya özel notları sohbete dökmeden, arızayı ve en küçük düzeltmeyi açıkla.

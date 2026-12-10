@@ -168,7 +168,8 @@ def read_inbox_settings(state):
     try:
         if path.is_symlink():
             raise ValueError('symlink')
-        return check_inbox_settings(json.loads(path.read_text(encoding='utf-8'))), True
+        # utf-8-sig: a settings file saved by Notepad or Windows PowerShell 5.1 starts with a BOM.
+        return check_inbox_settings(json.loads(path.read_text(encoding='utf-8-sig'))), True
     except (ValueError, OSError):
         return dict(INBOX_DEFAULTS), False
 
@@ -204,7 +205,7 @@ def read_settings(state):
     try:
         if path.is_symlink():
             raise ValueError('symlink')
-        return check_settings(json.loads(path.read_text(encoding='utf-8'))), True
+        return check_settings(json.loads(path.read_text(encoding='utf-8-sig'))), True
     except (ValueError, OSError):
         return dict(SETTINGS_DEFAULTS), False
 
@@ -273,13 +274,18 @@ def companion_names(vault, state=None):
 
 
 def _words(text):
-    """Whitespace word count without the frontmatter block."""
-    return len(FRONT.sub('', text, count=1).split())
+    """Whitespace word count without the frontmatter block.
+
+    A note saved by Notepad starts with a BOM before its `---`; the frontmatter after it is still
+    frontmatter, not words counted against the cap."""
+    # From AvenoxBeyin 3.22.0 (#1282), MIT License, Copyright (c) 2026 Avenox.
+    return len(FRONT.sub('', text.lstrip('\ufeff'), count=1).split())
 
 
 def _front_header(text):
     lines = text.splitlines()
-    if not lines or lines[0].strip() != '---':
+    # A BOM before the opening `---` (Notepad) does not hide the frontmatter; sync reads it too.
+    if not lines or lines[0].lstrip('\ufeff').strip() != '---':
         return None, []
     end = next((index for index in range(1, len(lines)) if lines[index].strip() == '---'), None)
     if end is None:
@@ -295,7 +301,8 @@ def _front_values(text, keys):
     if header.startswith('{'):
         try:
             data = json.loads(header)
-        except ValueError:
+        except (ValueError, RecursionError):
+            # One pathologically nested header must not take the whole report down.
             return {}
         return {key: fold(data[key]).strip() for key in keys if isinstance(data, dict) and isinstance(data.get(key), str)}
     found = {}
@@ -719,7 +726,7 @@ def closed_tasks(vault, days=30, limit=20, now=None):
                 modified = path.stat().st_mtime
                 if modified > cutoff:
                     continue
-                text = path.read_text(encoding='utf-8', errors='replace')
+                text = path.read_text(encoding='utf-8-sig', errors='replace')
             except (OSError, ValueError):
                 continue
             if _front_status(text) not in TERMINAL_STATUSES:
@@ -749,7 +756,7 @@ def _capture_time(path):
     waiting is unknown, so it is not guessed from the mtime.
     """
     modified = path.stat().st_mtime
-    with path.open(encoding='utf-8', errors='replace') as handle:
+    with path.open(encoding='utf-8-sig', errors='replace') as handle:
         head = handle.read(4096)
     values = _front_values(head, ('created', 'tur', 'durum', 'yakalandi'))
     if values.get('tur') == 'yakala' and values.get('durum') == 'islendi':

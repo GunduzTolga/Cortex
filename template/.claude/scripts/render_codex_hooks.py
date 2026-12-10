@@ -54,7 +54,10 @@ def render(vault: Path, platform: str) -> dict[str, Any]:
 
     destination = vault / ".codex" / "hooks.json"
     try:
-        current = json.loads(destination.read_text(encoding="utf-8"))
+        # utf-8-sig: a hooks.json edited in Notepad or written by Windows PowerShell 5.1 starts with
+        # a BOM. The merged file is written back without one.
+        # From AvenoxBeyin 3.24.0 (#1418), MIT License, Copyright (c) 2026 Avenox.
+        current = json.loads(destination.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         current = {}
     if not isinstance(current, dict):

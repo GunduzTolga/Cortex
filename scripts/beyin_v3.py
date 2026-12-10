@@ -160,7 +160,8 @@ def state_location(vault: Path, state: Path, windows=None) -> dict:
     pinned = None
     if config.is_file():
         try:
-            data = json.loads(config.read_text(encoding="utf-8"))
+            # utf-8-sig: Windows PowerShell 5.1 and Notepad write a BOM.
+            data = json.loads(config.read_text(encoding="utf-8-sig"))
             value = data.get("state") if isinstance(data, dict) else None
         except (ValueError, OSError):
             value = None
@@ -369,7 +370,8 @@ def hook_paths(vault: Path, limit=20) -> dict:
         if not path.is_file():
             continue
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            # utf-8-sig: a hook file edited in Notepad or Windows PowerShell 5.1 starts with a BOM.
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError, UnicodeError):
             stale.append({"file": name, "reason": "unreadable"})
             continue
@@ -548,7 +550,7 @@ def hook_reconcile(vault: Path, state: Path, force: bool = False) -> dict:
 
         try:
             original_bytes = path.read_bytes()
-            data = json.loads(original_bytes.decode("utf-8"))
+            data = json.loads(original_bytes.decode("utf-8-sig"))
             if not isinstance(data, dict):
                 continue
         except (OSError, ValueError, UnicodeError):
@@ -679,7 +681,7 @@ def hook_reconcile(vault: Path, state: Path, force: bool = False) -> dict:
     manifest_path = state / "v3-install.json"
     if manifest_path.is_file() and (all_new_commands or reconciled_files):
         try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
             cmds = set(manifest.get("commands", []))
             cmds.update(all_new_commands)
             manifest["commands"] = sorted(cmds)
@@ -823,7 +825,7 @@ def _relocate_hooks(vault: Path, state: Path) -> dict:
 def _shares_state(original: Path, state: Path) -> bool:
     """Whether the installed vault at `original` is pinned to this same runtime state."""
     try:
-        pinned = Path(json.loads((original / ".beyin-runtime.json").read_text(encoding="utf-8")).get("state")).expanduser()
+        pinned = Path(json.loads((original / ".beyin-runtime.json").read_text(encoding="utf-8-sig")).get("state")).expanduser()
     except (OSError, ValueError, AttributeError, TypeError, RuntimeError):
         # A pin that cannot be read still marks an installed vault: keeping the two apart is the safe side.
         return (original / ".beyin-runtime.json").is_file()
@@ -927,7 +929,7 @@ def _separate(vault: Path, state: Path, original: str) -> dict:
                                 taken + "); Cortex'i bu kasaya yeniden kur.")
     pin = vault / ".beyin-runtime.json"
     try:
-        pinned = json.loads(pin.read_text(encoding="utf-8"))
+        pinned = json.loads(pin.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         pinned = None
     if not isinstance(pinned, dict) or not isinstance(pinned.get("state"), str):

@@ -101,7 +101,8 @@ def read_limits(state):
     try:
         if path.is_symlink():
             raise ValueError('symlink')
-        return check_limits(json.loads(path.read_text(encoding='utf-8'))), True
+        # utf-8-sig: a settings file saved by Notepad or Windows PowerShell 5.1 starts with a BOM.
+        return check_limits(json.loads(path.read_text(encoding='utf-8-sig'))), True
     except (ValueError, OSError):
         return dict(LIMITS), False
 
@@ -144,7 +145,7 @@ def read_context(state):
     try:
         if path.is_symlink():
             raise ValueError('symlink')
-        return check_context(json.loads(path.read_text(encoding='utf-8'))), True
+        return check_context(json.loads(path.read_text(encoding='utf-8-sig'))), True
     except (ValueError, OSError):
         return {'context_chars': 0}, False
 
@@ -330,7 +331,11 @@ def excerpt(name, text, project=None):
         # Same active headings compaction recognizes (beyin_v3_compact.ACTIVE), so a
         # '## Açık konular' file does not inject its closed threads too (#153).
         # A heading inside a fenced example (a sample `## Closed Threads`) is not a boundary.
-        live = list(unfenced_lines(text))
+        # A Threads.md saved by Notepad starts with a BOM, which is not part of its first
+        # heading: without this the active heading went unseen and closed threads came along.
+        # From AvenoxBeyin 3.24.0 (#1412), MIT License, Copyright (c) 2026 Avenox.
+        bom = 1 if text.startswith('\ufeff') else 0
+        live = [(start + bom, line) for start, line in unfenced_lines(text[bom:])]
         active = next((start for start, line in live if re.match(
             r'(?i)## (?:(?:Active|Open)(?: Threads)?|Aktif[^\n]*|A[çc][ıi]k(?:[ \t][^\n]*)?)\s*$', line)), None)
         if active is not None:
