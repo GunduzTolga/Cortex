@@ -208,6 +208,38 @@ def eligible(cwd, vault, roots):
     return any(cwd.is_relative_to(root) for root in roots)
 
 
+class RootTooBroad(ValueError):
+    """A --project-root that would make the bridge answer across the whole machine."""
+
+
+def _same_directory(a, b):
+    # Two spellings of one directory (case-insensitive volumes, Windows short names) must agree.
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return Path(a) == Path(b)
+
+
+# From AvenoxBeyin 3.19.0, MIT License, Copyright (c) 2026 Avenox.
+def refused_root(root, vault, home=None):
+    """Why a project root is too broad for the bridge, or None.
+
+    A root covers every folder below it, so home (or a folder above it), a disk or mount
+    root, and a folder holding the vault would carry the bridge into every project on the
+    machine. Home and vault are compared by directory identity, not by spelling.
+    """
+    root = Path(root)
+    vault = Path(vault)
+    home = Path(home).expanduser().resolve() if home is not None else Path.home().resolve()
+    if root == Path(root.anchor) or os.path.ismount(root):
+        return 'filesystem root or mount point'
+    if any(_same_directory(root, p) for p in (home, *home.parents)):
+        return 'home directory or one of its parents'
+    if any(_same_directory(root, p) for p in (vault, *vault.parents)):
+        return 'contains the vault'
+    return None
+
+
 def shell_command(argv):
     # The vault's own hooks are spelled the same way (beyin_v3_powershell): any quote in a path
     # stays literal, and an exit code of 2 - a moved vault - never blocks the client.
@@ -255,6 +287,14 @@ def main(argv=None):
         roots = [p.expanduser().resolve() for p in args.project_root]
         if any(not p.is_dir() for p in roots):
             raise ValueError('Project roots must exist')
+        if args.print_config:
+            # Only where the config is made: a hook a client already runs with such a root keeps
+            # answering after an update, and making its config again is refused.
+            for root in roots:
+                reason = refused_root(root, vault)
+                if reason:
+                    raise RootTooBroad(f'Project root is too broad ({reason}): {root}. '
+                                       'Name the project folders themselves.')
         events = list(dict.fromkeys(args.event or EVENTS))
         if args.harness == 'antigravity':
             events = [event for event in events if event in ANTIGRAVITY.values()]
@@ -351,9 +391,11 @@ def main(argv=None):
         # Do not cut a command, path or JSON token in half for a small budget.
         print(json.dumps(output_context(args.harness, event, text)) if len(text) <= args.context_chars else '{}')
         return 0
-    except Exception:
+    except Exception as exc:
         if args.print_config:
-            print('Bridge configuration invalid; verify paths and budget.', file=sys.stderr)
+            # The person runs --print-config themselves, so a too broad root is named with its reason.
+            print(str(exc) if isinstance(exc, RootTooBroad) else 'Bridge configuration invalid; verify paths and budget.',
+                  file=sys.stderr)
             return 1
         print(quiet)  # Never block the host or expose a path/payload in an error.
         return 0
