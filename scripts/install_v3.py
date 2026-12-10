@@ -176,6 +176,57 @@ def failure(message, code=None, kind=ValueError):
     return error
 
 
+def appended_lines(baseline, current):
+    """How many installed lines an edited file still starts with when the person only added lines
+    after them (line endings aside); None for any other edit."""
+    if baseline is None or current is None:
+        return None
+    baseline, current = baseline.replace(b"\r\n", b"\n"), current.replace(b"\r\n", b"\n")
+    if not baseline.endswith(b"\n") or len(current) <= len(baseline) or not current.startswith(baseline):
+        return None
+    return baseline.count(b"\n")
+
+
+def conflict_message(changed, deleted, unmanaged, skills):
+    """One refusal that names every file the install or update would have written over.
+
+    Stopping at the first one let a person who wrote into a skill (one edit is mirrored to its
+    three copies) meet the next file at every retry. `skills` maps each managed skill among the
+    changed files to how many installed lines its copies start with (None: not only appended).
+    The first update to a release runs this installer under the older CLI, which prints this
+    sentence as it is, and the desktop app shows it up to 400 characters: the next step travels
+    inside it, the file lists first so the app still finds the first file.
+    From AvenoxBeyin 3.19.0 (#995), MIT License, Copyright (c) 2026 Avenox."""
+    if len(changed) + len(deleted) + len(unmanaged) == 1 and not skills:
+        if unmanaged:
+            return ("Kasada Cortex'in yazacağı " + unmanaged[0] + " dosyası zaten var ve içeriği farklı; üzerine "
+                    "yazılmadı. Dosyayı başka bir yere taşıyıp yeniden dene.")
+        return ("Cortex'in yönettiği " + (changed + deleted)[0] + " dosyası " + ("silinmiş" if deleted else "elle değiştirilmiş") +
+                "; üzerine yazılmadı. O değişikliği geri alıp ya da dosyayı başka bir yere taşıyıp yeniden dene.")
+    managed = (["elle değiştirilmiş: " + ", ".join(changed)] if changed else []) + \
+              (["silinmiş: " + ", ".join(deleted)] if deleted else [])
+    sentences = []
+    if managed:
+        sentences.append("Cortex'in yönettiği şu " + ("dosya " if len(changed) + len(deleted) == 1 else "dosyalar ") +
+                         "; ".join(managed) + ".")
+    if unmanaged:
+        sentences.append("Kasada Cortex'in yazacağı şu " + ("dosya" if len(unmanaged) == 1 else "dosyalar") +
+                         " zaten var ve içeriği farklı: " + ", ".join(unmanaged) + ".")
+    total = len(changed) + len(deleted) + len(unmanaged)
+    sentences.append("Hiçbirinin üzerine yazılmadı." if total > 1 else "Üzerine yazılmadı.")
+    if skills:
+        target = "`.agents/skills-local/" + (next(iter(skills)) if len(skills) == 1 else "<beceri-adı>") + ".md`"
+        added = ", ".join((name + ": " if len(skills) > 1 else "") + "ilk " + str(kept) + " satırdan sonrası"
+                          for name, kept in sorted(skills.items()) if kept is not None)
+        sentences.append("Beceriye eklediğin metni " + target + " dosyasına taşı" + (" (" + added + ")" if added else "") +
+                         " ve beceri dosyalarını kurulu haline döndür; Cortex bu eki beceriyle birlikte okur.")
+    others = total > sum(1 for name in changed if name in MANAGED_SKILL_PATHS)
+    sentences.append(("Öteki değişiklikleri geri alıp ya da dosyaları başka bir yere taşıyıp yeniden dene."
+                      if skills else "Değişiklikleri geri alıp ya da dosyaları başka bir yere taşıyıp yeniden dene.")
+                     if others else "Sonra yeniden dene.")
+    return " ".join(sentences)
+
+
 def atomic(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=path.parent, prefix=".beyin-install-")
@@ -1079,6 +1130,9 @@ Use Markdown source files as truth; run `python3 beyin.py sync` in the vault roo
     stamp = vault / ".beyin-version"
     own_earlier = (not manifest.get("files") and (vault / "beyin.py").is_file() and stamp.is_file()
                    and re.fullmatch(r"1\.\d+\.\d+", stamp.read_text(encoding="utf-8", errors="replace").strip()) is not None)
+    # Every file in the way is collected and named in one refusal (conflict_message); nothing is
+    # written before it. A moved vault's pin still stops at once: relocating comes first.
+    changed, deleted, unmanaged, skills = [], [], [], {}
     for name in planned:
         item = manifest["files"].get(name)
         path = vault / name
@@ -1090,9 +1144,10 @@ Use Markdown source files as truth; run `python3 beyin.py sync` in the vault roo
         if item and not already and (current is None or digest(current) != item["installed_hash"]):
             baseline = base64.b64decode(item["installed_content"]) if item.get("installed_content") else None
             if not semantic_unchanged(name, baseline, current, manifest.get("commands", []), user_owned, user_excluded):
-                raise failure("Cortex'in yönettiği " + name + " dosyası " + ("silinmiş" if current is None else "elle değiştirilmiş") +
-                              "; üzerine yazılmadı. O değişikliği geri alıp ya da dosyayı başka bir yere taşıyıp yeniden dene.",
-                              "update_conflict")
+                (deleted if current is None else changed).append(name)
+                if current is not None and name in MANAGED_SKILL_PATHS:
+                    skill, kept = name.split("/")[2], appended_lines(baseline, current)
+                    skills[skill] = kept if skills.get(skill, kept) == kept else None
         elif not item and current is not None and not line_endings_only(planned[name], current):
             semantic = name in ("AGENTS.md", "CLAUDE.md", ".claude/settings.local.json", ".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json", ".codex/config.toml", ".beyin-version", ".gemini/settings.json", ".qwen/settings.json")
             legacy = (digest(current) in legacy_skill_hashes.get(name, []) or stock(name, current)
@@ -1110,8 +1165,9 @@ Use Markdown source files as truth; run `python3 beyin.py sync` in the vault roo
                                   "kopyalanmış olabilir. Önce kasada beyin.py relocate çalıştır, sonra yeniden dene; "
                                   "ya da kurucuyu o state klasörüyle (--state) ve --rebind-state ile yeniden çalıştır.",
                                   "vault_moved")
-                raise failure("Kasada Cortex'in yazacağı " + name + " dosyası zaten var ve içeriği farklı; üzerine "
-                              "yazılmadı. Dosyayı başka bir yere taşıyıp yeniden dene.", "update_conflict")
+                unmanaged.append(name)
+    if changed or deleted or unmanaged:
+        raise failure(conflict_message(changed, deleted, unmanaged, skills), "update_conflict")
     # A file an excluded component installed earlier is planned as None (delete) when untouched,
     # or back to the user's original when it replaced one: the existing encode(None) path,
     # which installed 3.3/3.4 updaters already apply. An edited file stays and is the user's.
