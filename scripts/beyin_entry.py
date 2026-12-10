@@ -714,7 +714,8 @@ def main(argv=None):
         config_path = vault / '.beyin-runtime.json'
         if not config_path.is_file():
             raise ValueError('Kurulum ayari eksik; resmi V3 installer ile bu vault kurulumunu tamamlayin.')
-        config = json.loads(config_path.read_text(encoding='utf-8'))
+        # utf-8-sig like resolve_state: a pin saved by Notepad or Windows PowerShell 5.1 starts with a BOM.
+        config = json.loads(config_path.read_text(encoding='utf-8-sig'))
         directory = vault / '.claude/scripts'
         sys.path.insert(0, str(directory))
         cli = None

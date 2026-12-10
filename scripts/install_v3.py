@@ -21,7 +21,10 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[1]
 START, END = "<!-- beyin-v3:start -->", "<!-- beyin-v3:end -->"
 # By default Claude Code skips AGENTS.md whenever a CLAUDE.md exists; an import keeps it loaded once (#84).
-AGENTS_IMPORT = re.compile(r"(?m)^@(?:\./)?AGENTS\.md\s*$")
+# A CLAUDE.md saved by Notepad or Windows PowerShell 5.1 starts with a BOM; the import line after it is
+# still the import, not text of the user's that makes the file look hand-edited.
+# From AvenoxBeyin 3.22.0 (#1316), MIT License, Copyright (c) 2026 Avenox.
+AGENTS_IMPORT = re.compile(r"(?m)(?:\A\ufeff|^)@(?:\./)?AGENTS\.md\s*$")
 CLAUDE_IMPORT = b"@AGENTS.md\n"
 LEGACY_HOOK_FILES = tuple(name + suffix for name in ("session-start", "session-end", "pre-compact", "prompt-counter") for suffix in (".sh", ".ps1"))
 LEGACY = tuple(".claude/hooks/" + name for name in LEGACY_HOOK_FILES)
@@ -448,7 +451,8 @@ def unmanaged_json(name, data, previous, kept):
 
 def unmanaged_toml(text, original):
     """config.toml with the installer's `hooks = true` undone in place; None when that line is gone."""
-    section = re.search(r"(?m)^\[features\]\s*$", text)
+    # A BOM may stand before the first header; _install keeps it there.
+    section = re.search(r"(?m)^\ufeff?\[features\]\s*$", text)
     line = None
     if section:
         end = re.search(r"(?m)^\[", text[section.end():])
@@ -457,7 +461,7 @@ def unmanaged_toml(text, original):
         line = re.search(r"(?m)^hooks\s*=\s*true[ \t]*(?:\r?\n|$)", body)
     if line is None:
         return None
-    before = re.search(r"(?m)^\[features\]\s*$", original)
+    before = re.search(r"(?m)^\ufeff?\[features\]\s*$", original)
     prior = ""
     if before:
         end = re.search(r"(?m)^\[", original[before.end():])
@@ -876,7 +880,10 @@ def _install(vault, state, uninstall=False, plan_only=False, version="0.0.0", le
     kiro_adapter = vault / ".claude/scripts/beyin_v3_kiro.py"
     for harness, name in (("claude", ".claude/settings.local.json"), ("codex", ".codex/hooks.json")):
         path = vault / name
-        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        # utf-8-sig: these files are often edited in Notepad or written by Windows PowerShell 5.1,
+        # which start them with a BOM. The merged file is written back without one.
+        # From AvenoxBeyin 3.12.0 (#431), MIT License, Copyright (c) 2026 Avenox.
+        data = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
         hooks = data.setdefault("hooks", {})
         for event, groups in list(hooks.items()):
             cleaned = []
@@ -918,7 +925,7 @@ def _install(vault, state, uninstall=False, plan_only=False, version="0.0.0", le
             ("gemini", ".gemini/settings.json", GEMINI_HOOK_EVENTS, "write_file|replace", "GEMINI.md"),
             ("qwen", ".qwen/settings.json", QWEN_HOOK_EVENTS, "write_file|edit", "QWEN.md")):
         path = vault / name
-        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        data = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
         if not isinstance(data, dict):
             raise ValueError("Unreadable client settings " + name + "; fix or remove it, then install again")
         hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
@@ -966,13 +973,13 @@ def _install(vault, state, uninstall=False, plan_only=False, version="0.0.0", le
     # Claude merges checked-in and local settings; retire only recognized legacy adapters.
     path = vault / ".claude/settings.json"
     if path.exists():
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
         for event, groups in data.get("hooks", {}).items():
             data["hooks"][event] = [dict(group, hooks=remaining) for group in groups
                                      if (remaining := [h for h in group.get("hooks", []) if not managed_handler(h, manifest.get("commands", []), kept)])]
         add(".claude/settings.json", jbytes(data))
     path = vault / ".agents/hooks.json"
-    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    data = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
     data.pop("cortex-beyin", None)
     if "harnesses/antigravity" in user_excluded:
         data.pop("beyin-v3", None)
@@ -987,7 +994,9 @@ def _install(vault, state, uninstall=False, plan_only=False, version="0.0.0", le
         add(".agents/hooks.json", jbytes(data))
     cfg = vault / ".codex/config.toml"
     text = cfg.read_text(encoding="utf-8") if cfg.exists() else ""
-    section = re.search(r"(?m)^\[features\]\s*$", text)
+    # A config.toml saved with a BOM has it right before its first header. Missing [features] there
+    # appended a second [features] table, which Codex rejects as a duplicate key.
+    section = re.search(r"(?m)^\ufeff?\[features\]\s*$", text)
     if section:
         end = re.search(r"(?m)^\[", text[section.end():])
         stop = section.end() + end.start() if end else len(text)
@@ -1336,7 +1345,7 @@ def main():
             selected_state = args.state
             if selected_state is None:
                 pin_path = args.vault / '.beyin-runtime.json'
-                pin_data = json.loads(pin_path.read_text(encoding='utf-8')) if pin_path.is_file() else {}
+                pin_data = json.loads(pin_path.read_text(encoding='utf-8-sig')) if pin_path.is_file() else {}
                 pinned = pin_data.get('state') if isinstance(pin_data, dict) else None
                 selected_state = Path(pinned).expanduser() if isinstance(pinned, str) and Path(pinned).expanduser().is_absolute() else default_state(args.vault.resolve())
             result = defaults.hook_reconcile(args.vault, selected_state)

@@ -39,7 +39,8 @@ def read_settings(state):
     try:
         if path.is_symlink():
             raise ValueError('symlink')
-        data = json.loads(path.read_text(encoding='utf-8'))
+        # utf-8-sig: a settings file saved by Notepad or Windows PowerShell 5.1 starts with a BOM.
+        data = json.loads(path.read_text(encoding='utf-8-sig'))
         if not isinstance(data, dict) or set(data) - {'schema', 'enabled'} or data.get('schema', 1) != 1 \
                 or type(data.get('enabled')) is not bool:
             raise ValueError('shape')

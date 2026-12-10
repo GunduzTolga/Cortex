@@ -903,7 +903,9 @@ def knowledge_freshness(vault, db, now=None):
             try:
                 mtime = path.stat().st_mtime
                 with path.open('rb') as handle:  # frontmatter only; a whole (possibly evicted) note is never read
-                    head = handle.read(4096).decode('utf-8', errors='ignore')
+                    # utf-8-sig: a BOM (Notepad) before `---` hid the frontmatter, so a generated
+                    # view was counted as a stale distilled note.
+                    head = handle.read(4096).decode('utf-8-sig', errors='ignore')
             except OSError:
                 continue
             end_idx = head.find('\n---', 3) if head.startswith('---') else -1
