@@ -737,11 +737,44 @@ def main():
             if event == 'SessionStart' or relevant(query):
                 # The opening may carry its own machine-local budget (#140); never a vault preference.
                 limit = client_budget(args.harness, opening_budget(state, settings['context_chars']))
-                text = companion_context(store, limit, session, args.harness, query, receipt, warning, project=project)
+                own_notice, own_card = '', ''
+                if event == 'SessionStart' and payload.get('source') == 'compact':
+                    # The compaction summary can drop the open step. This session's own handoff card
+                    # holds it, while the opening shows Last-Session.md from the top, often another
+                    # session's card (#906). Read through the opening's own gated snapshot; its room
+                    # is taken from the opening, so the whole text stays inside the client's limit.
+                    try:
+                        from beyin_v3_companion import compact_card_notice
+                        own_notice, own_card = compact_card_notice(store, payload.get('session_id'))
+                    except Exception:
+                        own_notice, own_card = '', ''
+
+                def render(budget):
+                    return companion_context(store, max(0, budget - len(own_notice)), session, args.harness,
+                                             query, receipt, warning, project=project)
+
+                def shows_card(before, opening):
+                    # Whole in the text the client is finally given: cut at limit, fitted to its measure.
+                    return own_card in fit_client(args.harness, (before + opening)[:limit])
+
+                text = render(limit)
+                if own_notice and own_card in text:
+                    # The opening already shows the whole card: draw it again without the copy's room,
+                    # so the copy never costs the opening (#1409). Keep the first render if the roomier
+                    # one no longer shows the card, or is over the client's own measure: the smaller
+                    # render below could cut the card, and the session would lose its open step (#1420).
+                    roomy = companion_context(store, limit, session, args.harness, query, receipt, warning,
+                                              project=project)
+                    if shows_card(notice, roomy) and client_rebudget(args.harness, limit, notice + roomy) is None:
+                        text, own_notice = roomy, ''
+                notice += own_notice
                 smaller = client_rebudget(args.harness, limit, notice + text)
                 if smaller is not None:
                     limit = smaller
-                    text = companion_context(store, limit, session, args.harness, query, receipt, warning, project=project)
+                    text = render(limit)
+                if own_notice and shows_card(notice.replace(own_notice, '', 1), text):
+                    # An opening that still shows the whole card needs no copy of it.
+                    notice = notice.replace(own_notice, '', 1)
             else:
                 # Per-turn automatic context is strict: only meaningful lexical matches are
                 # injected, and an empty match injects nothing at all instead of a receipt

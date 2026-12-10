@@ -54,6 +54,20 @@ ve dosyayı okumak gerektiğini söyler. Kesme satır sınırındadır, yarım k
 haritası ve ilişkili kaynaklar payını aldıktan sonra artan bütçe kırpılmış companion
 bölümlerine geri verilir; sınır hiçbir durumda aşılmaz.
 
+Sıkıştırmadan sonra kendi devir kartı (upstream #906, #1409, #1420): açılış `Last-Session.md`
+dosyasını baştan gösterir; paralel oturumların olduğu bir kasada en üstteki kart çoğu zaman başka
+bir oturumundur ve bu oturumun açık adımı aşağıda kesilir. Claude Code bağlamı sıkıştırdıktan sonra
+gelen `SessionStart` (`source: compact`), başlığı bu oturumun `· <session_id[:8]>` parçasıyla biten
+tarihli kartı en üstte değilse açılışın önüne ayrıca ekler (`This session's own handoff card`,
+en fazla 1.600 karakter, fazlası `read source` işaretiyle kesilir). Kart açılışın kullandığı aynı
+kaynak doğrulamalı anlık görüntüden okunur: private, güvenilmeyen, dışlanmış ya da eşitlemeden
+sonra değişmiş bir `Last-Session.md` burada da hiçbir şey vermez; kod bloğundaki örnek başlık kart
+sayılmaz, CRLF satır sonlu dosya aynı okunur. Kopyanın yeri açılışın bütçesinden ayrılır, böylece
+toplam metin istemci sınırını aşmaz. Açılış kartı zaten bütün olarak gösteriyorsa kopya eklenmez
+ve açılış tam bütçesiyle yeniden çizilir; bu daha geniş çizim kartı göstermiyor, istemcinin kendi
+ölçüsünü aşıyor ya da açılıştan önceki bildirimler yüzünden kartı sondan kesiyorsa ilk çizim ve
+kopya korunur. Normal açılış, `resume` ve başka bir oturumun sıkıştırması değişmez.
+
 Bu paylaşımdan önce companion dosyaları kaynak doğrulamalı anlık görüntüden 200.000
 karakterlik bir üst sınırla okunur (upstream #374).
 Payından kısa kalan dosya artanı uzun dosyalara bırakır; böylece kural kırpması ve
