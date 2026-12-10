@@ -155,6 +155,22 @@ def latest_receipts(db, vault, sessions=None):
             yield source, event
 
 
+# From AvenoxBeyin 3.19.0, MIT License, Copyright (c) 2026 Avenox.
+def render_receipt(event):
+    """A receipt source exactly as receipt() writes it, from its event.
+
+    The writer uses this, and SessionStart renders an indexed event with it to tell whether
+    today's file still says what the index checked. The frame is sync.render's (JSON metadata
+    between `---` lines), spelled out here so the per-prompt hook needs no sync engine.
+    """
+    metadata = {'kind': 'receipt', 'event_id': event['event_id'], 'harness': event['harness'],
+                'refs': event['refs'], 'visibility': 'internal'}
+    for field in ('links', 'created_at', 'session'):
+        if event.get(field):
+            metadata[field] = event[field]
+    return '---\n' + json.dumps(metadata, ensure_ascii=False, indent=2) + '\n---\n' + event['summary'] + '\n'
+
+
 def _bound_day(bound, zone):
     """Local calendar day of a recap bound; a date bound already is that day."""
     return bound.astimezone(zone).date() if isinstance(bound, datetime) else bound

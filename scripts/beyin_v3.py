@@ -1692,6 +1692,10 @@ def main(argv=None, return_result=False):
                 if not isinstance(supplied, dict) or set(supplied) - set(params):
                     raise ValueError("Context JSON contains unsupported fields")
                 params.update(supplied)
+            # --audience offers only these two; a JSON request may not reach further (the store
+            # also serves "private" to its own callers, never through this command).
+            if params["audience"] not in ("internal", "public"):
+                raise ValueError("context audience must be internal or public")
             if not isinstance(params["query"], str) or not params["query"].strip():
                 raise ValueError("context requires a nonempty query")
             if read_only_context:

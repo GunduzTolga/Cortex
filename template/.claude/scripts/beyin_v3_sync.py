@@ -1688,14 +1688,11 @@ class SyncEngine:
                     raise ReceiptConflict('event id collision')
                 event = old
                 summary = old['summary']  # A replay keeps the stored text, legacy CRLF included, and the first writer.
-            receipt_metadata = {'kind': 'receipt', 'event_id': event_id, 'harness': event['harness'], 'refs': refs, 'visibility': 'internal'}
-            if links:
-                receipt_metadata['links'] = links
-            if event.get('created_at'):
-                receipt_metadata['created_at'] = event['created_at']
-            if event.get('session'):
-                receipt_metadata['session'] = event['session']
-            content = render(receipt_metadata, summary + '\n')
+            # One renderer for the writer and the SessionStart check that compares a file with its index row.
+            from beyin_v3_projections import render_receipt
+            content = render_receipt({'event_id': event_id, 'harness': event['harness'], 'refs': refs, 'links': links,
+                                      'created_at': event.get('created_at'), 'session': event.get('session'),
+                                      'summary': summary})
             path = self._path(source)
             if path.exists():
                 # Only line endings may differ (git autocrlf); metadata, spacing and real edits still conflict.
