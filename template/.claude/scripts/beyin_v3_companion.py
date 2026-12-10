@@ -767,10 +767,13 @@ def context(store, budget, session, harness, query='', receipt='', warning='', p
                     try:
                         if candidate.is_relative_to(store.vault_root.resolve()) and candidate.is_file() and not candidate.is_symlink():
                             p_rel = candidate.relative_to(store.vault_root.resolve()).parent.as_posix()
+                            # A project's own Kurallar.md is already scoped to it, so it is not
+                            # filtered: prose such as "Kapsam: Faz 2" would read as a foreign scope tag
+                            # and drop the rule silently. From AvenoxBeyin 3.18.0 (#898), MIT License,
+                            # Copyright (c) 2026 Avenox.
                             project_snapshot = store.source_snapshot(
                                 [p_name], source_directory=p_rel, budget_chars=200000,
-                                text_transform=lambda name, text: filter_scoped_rules(
-                                    without_v2_window(text), active_project=rules_project))
+                                text_transform=lambda name, text: without_v2_window(text))
                             for record in project_snapshot['records']:
                                 if record['text'].strip():
                                     sections.append((f"\n[{record['source']}]\n", record['text'], 'Kurallar.md'))
