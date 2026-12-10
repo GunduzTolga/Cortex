@@ -110,7 +110,10 @@ def resolve(store, harness, session, query, local, *, budget_chars, project=None
         return local, False
     if not records:
         return local, False
-    vocabulary = set().union(*(_tokens(r.get('title', '') + ' ' + r['text']) for r in records))
+    # An empty YAML title or JSON null is no title; a numeric one (0 included) is matched as text.
+    # Adding a non-string title to the text raised and cost the follow-up its context (#1270).
+    vocabulary = set().union(*(_tokens(('' if r.get('title') is None else str(r['title'])) + ' ' + r['text'])
+                               for r in records))
     familiar = vocabulary | ACTIONS | DEICTIC | GENERIC
     # A command with a deictic, or an action referring only to the active subject.
     if terms - familiar:

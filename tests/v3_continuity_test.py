@@ -163,5 +163,61 @@ class ContinuityTest(unittest.TestCase):
         (self.vault / blocker['source']).write_text('Stale blocker.', encoding='utf-8')
         self.assertEqual(continuity._current(self.store, saved), full_scan_current(self.store, saved))
 
+    # From AvenoxBeyin 3.22.0 (#1270), MIT License, Copyright (c) 2026 Avenox.
+    def test_non_string_frontmatter_title_keeps_continuity_working(self):
+        import beyin_v3_sync as sync_mod
+        rollback = 'Quartz rollback switch uses amber profile.'
+        deployment = 'Copper deployment restart uses indigo protocol.'
+        cases = [
+            ('empty-yaml-title', '---\ntitle:\n---\n\n', None),
+            ('numeric-yaml-title', '---\ntitle: 2026\n---\n\n', 2026),
+            ('json-null-title', '---\n{"title": null}\n---\n\n', None),
+            ('zero-yaml-title', '---\ntitle: 0\n---\n\n', 0),
+            ('zero-json-title', '---\n{"title": 0.0}\n---\n\n', 0.0),
+            ('false-yaml-title', '---\ntitle: false\n---\n\n', False),
+        ]
+        for label, header, expected_title in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory(prefix='v3-cont-title-') as tmp:
+                vault = Path(tmp) / 'vault'
+                vault.mkdir()
+                (vault / 'guide.md').write_text(header + rollback + '\n', encoding='utf-8')
+                (vault / 'deploy.md').write_text('# Deploy\n\n' + deployment + '\n', encoding='utf-8')
+                engine = sync_mod.SyncEngine(vault, Path(tmp) / 'state')
+                self.addCleanup(engine.store.close)
+                synced = engine.sync()
+                self.assertEqual(synced['status'], 'succeeded')
+                stored = next(r for r in engine.store._records() if r['source'] == 'guide.md')
+                self.assertEqual(stored['title'], expected_title)
+
+                query = 'quartz rollback switch'
+                context = engine.store.context_for('claude', query, strict=True, budget_chars=5000)
+                _, delivered = runtime.render_context(context, 5000)
+                continuity.remember(engine.store, 'claude', 'session', query, delivered, now=100)
+                result, inherited = continuity.resolve(engine.store, 'claude', 'session', 'bunu detaylandır',
+                                                       runtime.pack_context([]), budget_chars=5000, now=101)
+                self.assertTrue(inherited)
+                self.assertIn(rollback, runtime.render_context(result, 5000)[0])
+
+                local = engine.store.context_for('claude', 'copper deployment anlat', strict=True, budget_chars=5000)
+                switched, inherited = continuity.resolve(engine.store, 'claude', 'session', 'copper deployment anlat',
+                                                         local, budget_chars=5000, now=102)
+                self.assertFalse(inherited)
+                self.assertIs(switched, local)
+
+                empty = runtime.pack_context([])
+                if expected_title is None:
+                    # None must not turn into the word "none" and make it look familiar.
+                    result, inherited = continuity.resolve(engine.store, 'claude', 'session', 'none anlat',
+                                                           empty, budget_chars=5000, now=103)
+                    self.assertFalse(inherited)
+                    self.assertIs(result, empty)
+                else:
+                    result, inherited = continuity.resolve(engine.store, 'claude', 'session',
+                                                           f'{expected_title} detaylandır', empty,
+                                                           budget_chars=5000, now=103)
+                    self.assertTrue(inherited)
+                    self.assertIn(rollback, runtime.render_context(result, 5000)[0])
+
+
 if __name__ == '__main__':
     unittest.main()
