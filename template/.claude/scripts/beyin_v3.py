@@ -682,11 +682,43 @@ QUESTION_FORMS = frozenset((
 _AFTER_NE = ("zaman", "kadar", "vakit")
 
 
+# A pasted link's scheme, www, top-level domain and IPv4 host matched every note that holds a
+# link (https, www, com), so unrelated notes reached the per-turn context. Only the strict query
+# is cleaned, never the index: meaningful host and path words stay, and file names (main.py,
+# README.md) and e-mail addresses are left alone. A bare host is cleaned only after www., a
+# generic TLD or a second-level ccTLD (co.uk). From AvenoxBeyin 3.21.0, MIT License,
+# Copyright (c) 2026 Avenox.
+_QUERY_URL = re.compile(
+    r"(?<![\w.@/-])(?:(?P<scheme>[a-z][a-z0-9+.-]*://)(?:[^\s/@]+@)?(?P<host>[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)"
+    r"(?::\d+)?|(?P<bare>(?:[a-z0-9-]+\.)+[a-z]{2,6}))(?![\w-]|\.[a-z0-9])", re.IGNORECASE)
+_GENERIC_TLDS = frozenset(("com", "net", "org", "io", "dev", "app", "ai", "info", "xyz"))
+_SECOND_LEVELS = frozenset(("co", "com", "net", "org", "gov", "edu", "ac"))
+
+
+def _clean_query_urls(query):
+    """The query with URL hosts reduced to their meaningful labels; other text unchanged."""
+    def clean(match):
+        host = (match.group("host") or match.group("bare")).lower()
+        labels = host.split(".")
+        if (not match.group("scheme") and labels[0] != "www" and labels[-1] not in _GENERIC_TLDS
+                and not (len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVELS)):
+            return match.group()
+        if len(labels) == 4 and all(label.isdigit() for label in labels):
+            return " "
+        if len(labels) > 1:
+            tld = labels.pop()
+            if len(tld) == 2 and labels[-1] in _SECOND_LEVELS:
+                labels.pop()
+        return " ".join(label for label in labels if label != "www") + " "
+
+    return _QUERY_URL.sub(clean, str(query))
+
+
 def query_words(text):
     """The words of a question as the search takes them: stems, without question words,
     the wrappers of a question about the notes (STRICT_WRAPPERS) or the conjugated verbs that
     say how it is asked (_VERB_FORM). The strict per-turn (passage) search reads these."""
-    text = _APOSTROPHE_SUFFIX.sub("", str(text))
+    text = _APOSTROPHE_SUFFIX.sub("", _clean_query_urls(text))
     text = unicodedata.normalize("NFKD", text.casefold())
     text = "".join(c for c in text if not unicodedata.combining(c)).replace("ı", "i")
     words, previous, asked = [], "", False
@@ -714,8 +746,8 @@ STRICT_WRAPPERS = frozenset((
 
 
 def _strict_query_tokens(query):
-    """_tokens(query) without the Turkish question wrappers in STRICT_WRAPPERS."""
-    text = _APOSTROPHE_SUFFIX.sub("", str(query))
+    """_tokens(query) without the Turkish question wrappers in STRICT_WRAPPERS or URL noise."""
+    text = _APOSTROPHE_SUFFIX.sub("", _clean_query_urls(query))
     text = unicodedata.normalize("NFKD", text.casefold())
     text = "".join(c for c in text if not unicodedata.combining(c)).replace("ı", "i")
     return _tokens(re.sub(r"[a-z0-9]+", lambda word: " " if word.group() in STRICT_WRAPPERS else word.group(), text))
