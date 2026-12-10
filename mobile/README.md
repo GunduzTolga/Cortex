@@ -7,12 +7,18 @@ Tasarım: [docs/superpowers/specs/2026-12-10-telefon-github-design.md](../docs/s
 
 - **Pyn:** OpenCode Go anahtarınla sohbet. Pyn notlarında arayabilir, bir notu okuyabilir, açık görevlerine bakabilir.
   Gelen kutusuna not bırakmak isterse önce sana sorar.
-- **Notlar:** telefondaki notlarda Türkçe arama (ı/i, ş/s… aynı sayılır, ek almış sözcük de bulunur). Arama boşken
-  gelen kutusunun en yeni 30 notu görünür. Not açılır, `[[bağlantı]]`lar dokununca açılır.
+- **Notlar:** kasanın klasörleri, Obsidian'daki Ananas temasının ikonları ve sade adlarıyla (Gelen Kutusu, Projeler,
+  Bilgi…); klasörler tek tek açılır. Telefondaki notlarda Türkçe arama (ı/i, ş/s… aynı sayılır, ek almış sözcük de
+  bulunur). Not masaüstündeki gibi okunur: özellikler kutusu, etiketler, onay kutuları, callout'lar; `[[bağlantı]]`lar
+  dokununca açılır.
 - **Görevler:** görev klasörlerindeki açık görevler: gecikmiş, bugün, yakında, tarihsiz. Tarihi olan görev için o gün
   saat 09.00'da bildirim gelir.
 - **Hızlı not (+):** gelen kutusuna (`📥 000-Inbox/Yakala/`) masaüstünün Yakala kartıyla aynı biçimde yeni bir not.
   Sesli not için klavyenin mikrofonu yazı alanına dikte eder.
+
+Görünüş masaüstününki: kâğıt ve mürekkep, Pinea sarısı, başlıklarda Fraunces, etiketlerde JetBrains Mono, Pyn'in
+yüzü cevaplarının yanında. Telefon koyu temadaysa uygulama da koyu açılır. Uygulama ikonu Android'in temalı ikonlarında
+tek renk görünür.
 
 ## Ne yapmaz
 
@@ -75,8 +81,8 @@ CI: `.github/workflows/mobile.yml`. `mobile/` değişince her dalda çalışır;
 
 ```
 mobile/
-├── src/lib/     GitHub, kasa önbelleği, ön bilgi, arama, görevler, hatırlatmalar, Yakala kartı, sır maskesi, Pyn
-├── src/ui/      Ekranlar: giriş, Pyn, notlar, not, görevler, hızlı not, ayarlar
+├── src/lib/     GitHub, kasa önbelleği, ön bilgi, arama, klasörler, görevler, hatırlatmalar, Yakala kartı, sır maskesi, Pyn
+├── src/ui/      Ekranlar: giriş, Pyn, notlar, not, görevler, hızlı not, ayarlar, model seçimi; temanın ikonları
 ├── tests/       Birim testleri
 └── android/     Capacitor'ın Android projesi (simgeler Pyn logosundan)
 ```

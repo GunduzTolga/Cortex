@@ -58,7 +58,8 @@ Kurallarla ilişkisi:
 | `mobile/src/lib/tasks.ts` | Görev klasörleri (`tasks/`, `500-Tasks`, `Görevler`, `✅ 500-Tasks`, adında task/görev geçen üst klasör: triage'ın kuralı); bitmiş durumlar (`done`, `cancelled`, `kapandi`, `completed`, `tamamlandi`, `iptal`, `closed`) dışarıda |
 | `mobile/src/lib/reminders.ts`, `notify.ts` | `due_at`'i gelecek olan açık görevler için yerel bildirim (o gün 09.00, en yakın 40'ı), her eşitlemede yeniden kurulur; tam saatli alarm izni istenmez |
 | `mobile/src/lib/chat.ts` | OpenAI uyumlu `chat/completions` (OpenCode Go: `https://opencode.ai/inference/go/openai/v1`); araçlar `search_notes`, `read_note`, `list_tasks`, `capture_note`; `capture_note` her seferinde kişiye onay kartıyla sorulur |
-| `mobile/android/` | Capacitor'ın Android projesi: Pyn simgesi, bildirim simgesi, yedekleme kapalı (notlar ve anahtarlar Google yedeğine gitmez) |
+| `mobile/src/lib/folders.ts`, `ui/icons.tsx` | Klasörlerin görünüşü Ananas temasının tablosundan (`tema/ananas/ananas.css`): sistem klasörünün Türkçe adı, `tema/ananas/ikonlar` ikonu ve tonu; diskteki ad değişmez. Klasörler tek tek açılır |
+| `mobile/android/` | Capacitor'ın Android projesi: Pyn simgesi (temalı ikonlar için tek renk katmanı da), bildirim simgesi, yedekleme kapalı (notlar ve anahtarlar Google yedeğine gitmez) |
 | `.github/workflows/mobile.yml` | Tip denetimi, testler, derleme ve APK (`cortex-telefon-apk` yapıtı); her dala itişte |
 
 ### OpenCode Go

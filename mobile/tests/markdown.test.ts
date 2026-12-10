@@ -27,3 +27,17 @@ test('a link name cannot break out of its attribute', () => {
   const html = renderNote('[[a" onclick="x]]');
   assert.ok(!html.includes('" onclick'));
 });
+
+test('an Obsidian callout is a tinted box with its title; its HTML stays text', () => {
+  const html = renderNote('> [!warning] Kurulum <b>imzasız</b>\n> Sertifika gelene kadar [[Uyarı]] çıkar.\n\n> [!tip]\n> Kısa yol\n\n> düz alıntı');
+  assert.match(html, /<div data-callout="warning"><p class="callout-title">Kurulum &lt;b&gt;imzasız&lt;\/b&gt;<\/p>/);
+  assert.match(html, /<a href="#" data-note="Uyarı">Uyarı<\/a>/);
+  assert.match(html, /<div data-callout="tip"><p class="callout-title">İpucu<\/p><p>Kısa yol<\/p>/);
+  assert.match(html, /<blockquote>\n<p>düz alıntı<\/p>\n<\/blockquote>/);
+});
+
+test('a task list keeps its boxes, ticked or not', () => {
+  const html = renderNote('- [x] bitti\n- [ ] sırada');
+  assert.match(html, /<input checked="" disabled="" type="checkbox">/);
+  assert.match(html, /<input disabled="" type="checkbox">/);
+});

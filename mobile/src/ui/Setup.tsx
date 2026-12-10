@@ -175,7 +175,7 @@ export function Setup({ onRepo, current, onBack }: { onRepo: (repo: Repo) => voi
       {step === 'code' && code ? (
         <div className="space-y-5">
           <div>
-            <p className="mb-2 text-[13px] font-semibold tracking-wide text-muted uppercase">Giriş kodun</p>
+            <p className="label mb-2 text-muted">Giriş kodun</p>
             <button
               type="button"
               onClick={() => void copy()}

@@ -32,7 +32,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
     <div className="fixed inset-0 z-40 flex flex-col justify-end bg-ink/40" onClick={onClose}>
       <div className="max-h-[92vh] overflow-y-auto rounded-t-3xl bg-paper px-5 pt-3 pb-[calc(env(safe-area-inset-bottom)+1.5rem)]" onClick={(event) => event.stopPropagation()}>
         <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-line" />
-        <h2 className="mb-3 font-display text-xl font-semibold">{title}</h2>
+        <h2 className="mb-3 font-display text-[22px]">{title}</h2>
         {children}
       </div>
     </div>

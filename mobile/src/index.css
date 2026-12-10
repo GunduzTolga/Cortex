@@ -4,6 +4,24 @@
 */
 @import 'tailwindcss';
 
+/* The label face (JetBrains Mono) for the uppercase tracked labels, from the theme's own files as the desktop ships it. */
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url('../../tema/ananas/fonts/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: swap;
+  src: url('../../tema/ananas/fonts/jetbrains-mono-latin-ext-wght-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 @theme {
   --color-paper: #f3efe4;
   --color-paper-2: #fffaf0;
@@ -18,9 +36,14 @@
   --color-good: #5c6b4a;
   --color-bad: #b4472f;
   --color-accent: #3f6670;
+  --color-accent-2: #7a6a9e;
+  --color-arduvaz: #3f6670;
+  --color-menekse: #7a6a9e;
+  --color-paper-3: #eae4d6;
   --color-onGold: #1b1712;
   --font-sans: 'Schibsted Grotesk Variable', 'Schibsted Grotesk', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-display: 'Fraunces Variable', 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -36,6 +59,10 @@
     --color-good: #a7b892;
     --color-bad: #e6866b;
     --color-accent: #8db3bd;
+    --color-accent-2: #b0a2d0;
+    --color-arduvaz: #8db3bd;
+    --color-menekse: #b0a2d0;
+    --color-paper-3: #23201b;
   }
 }
 
@@ -62,77 +89,245 @@ body {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
-/* A note as read: headings, lists, code and quotes, in the paper's colours. */
-.note h1 {
+/* The desktop's three faces with three jobs: Fraunces for titles, JetBrains Mono for the uppercase tracked labels. */
+.font-display {
   font-family: var(--font-display);
-  font-size: 1.45rem;
+  font-weight: 900;
+  letter-spacing: -0.035em;
+}
+.label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
   font-weight: 600;
-  margin: 0.6rem 0;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+/* Pyn's small face at night: on a paper disc, as the desktop shows it (kg-logo); its ink would sink into the dark. */
+@media (prefers-color-scheme: dark) {
+  .logo {
+    background: #f3efe4;
+    border-radius: 9999px;
+    padding: 1px;
+  }
+}
+
+/* A press: the hard ink offset goes as the piece goes down (kg-press). */
+.press {
+  box-shadow: 2px 2px 0 0 var(--color-ink);
+  transition: transform 0.08s, box-shadow 0.08s;
+}
+.press:active {
+  transform: translate(2px, 2px);
+  box-shadow: none;
+}
+
+/*
+  A note as read, as the desktop sets it (desktop/src/notes/notes.css): the body face at a reading size, Fraunces for
+  the first two heading levels, wiki links in the violet Obsidian readers know links by, tags in the slate.
+*/
+.note {
+  --note-link: var(--color-accent-2);
+  --note-tag: var(--color-accent);
+  font-size: 15.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.note > :first-child {
+  margin-top: 0;
+}
+.note p,
+.note ul,
+.note ol,
+.note pre,
+.note table,
+.note blockquote,
+.note [data-callout] {
+  margin: 0 0 0.85em;
+}
+.note h1,
+.note h2,
+.note h3,
+.note h4,
+.note h5,
+.note h6 {
+  margin: 1.4em 0 0.45em;
+  line-height: 1.25;
+  font-weight: 700;
+}
+.note h1,
+.note h2 {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.note h1 {
+  font-size: 1.6em;
 }
 .note h2 {
-  font-size: 1.15rem;
-  font-weight: 700;
-  margin: 1rem 0 0.4rem;
+  font-size: 1.3em;
 }
 .note h3 {
-  font-size: 1rem;
-  font-weight: 700;
-  margin: 0.8rem 0 0.3rem;
+  font-size: 1.1em;
 }
-.note p {
-  margin: 0.45rem 0;
-  line-height: 1.55;
-}
-.note ul,
-.note ol {
-  padding-left: 1.3rem;
-  margin: 0.4rem 0;
+.note h4,
+.note h5,
+.note h6 {
+  font-size: 1em;
 }
 .note ul {
   list-style: disc;
+  padding-left: 1.4em;
 }
 .note ol {
   list-style: decimal;
+  padding-left: 1.5em;
+}
+.note li {
+  margin: 0.15em 0;
+}
+.note li > ul,
+.note li > ol {
+  margin: 0.15em 0 0;
+}
+.note li::marker {
+  color: var(--color-muted);
+}
+.note li:has(> input[type='checkbox']) {
+  list-style: none;
+  margin-left: -1.3em;
+}
+.note input[type='checkbox'] {
+  width: 1em;
+  height: 1em;
+  margin: 0 0.45em 0 0;
+  vertical-align: -0.12em;
+  accent-color: var(--color-accent);
+}
+.note li:has(> input:checked) {
+  color: var(--color-muted);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in oklab, var(--color-muted) 50%, transparent);
+}
+.note strong {
+  font-weight: 700;
+}
+.note em {
+  font-style: italic;
+}
+.note del {
+  color: var(--color-muted);
+}
+.note mark {
+  background: color-mix(in oklab, var(--color-warn) 28%, transparent);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+.note a {
+  color: var(--note-link);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--note-link) 35%, transparent);
+  text-underline-offset: 3px;
 }
 .note code {
-  font-size: 0.85em;
-  background: var(--color-panel-2);
-  padding: 0.05rem 0.3rem;
-  border-radius: 0.3rem;
+  font-family: var(--font-mono);
+  font-size: 0.84em;
+  background: var(--color-paper-3);
+  border-radius: 4px;
+  padding: 0.12em 0.35em;
 }
 .note pre {
-  background: var(--color-panel-2);
-  padding: 0.7rem;
-  border-radius: 0.6rem;
+  background: var(--color-paper-3);
+  border: 1px solid var(--color-panel-2);
+  border-radius: 10px;
+  padding: 0.8em 0.95em;
   overflow-x: auto;
-  font-size: 0.8rem;
+  line-height: 1.5;
 }
 .note pre code {
   background: none;
   padding: 0;
+  font-size: 0.8em;
 }
 .note blockquote {
-  border-left: 3px solid var(--color-gold);
-  padding-left: 0.7rem;
+  border-left: 3px solid var(--color-line);
+  padding: 0.1em 0 0.1em 0.9em;
   color: var(--color-muted);
 }
-.note a {
-  color: var(--color-accent);
-  text-decoration: underline;
+.note hr {
+  border: 0;
+  border-top: 1px solid var(--color-line);
+  margin: 1.6em 0;
 }
 .note table {
   border-collapse: collapse;
-  font-size: 0.85rem;
   display: block;
   overflow-x: auto;
+  font-size: 0.9em;
 }
 .note th,
 .note td {
   border: 1px solid var(--color-line);
-  padding: 0.25rem 0.5rem;
+  padding: 0.3em 0.6em;
+  overflow-wrap: normal;
+  min-width: 4em;
 }
-.note hr {
-  border: none;
-  border-top: 1px solid var(--color-line);
-  margin: 1rem 0;
+.note th {
+  background: var(--color-paper-3);
+  text-align: left;
+}
+
+/* A tag: the slate, in a pill. */
+.tag {
+  display: inline-block;
+  padding: 0 0.55em;
+  border-radius: 999px;
+  font-size: 0.85em;
+  line-height: 1.65;
+  color: var(--color-accent);
+  background: color-mix(in oklab, var(--color-accent) 12%, transparent);
+}
+
+/* Callouts, as Obsidian draws them: a tinted box and a title in the kind's colour. */
+.note [data-callout] {
+  --callout: var(--color-accent);
+  border-radius: 10px;
+  padding: 0.65em 0.95em 0.15em;
+  background: color-mix(in oklab, var(--callout) 9%, transparent);
+  border: 1px solid color-mix(in oklab, var(--callout) 22%, transparent);
+}
+.note .callout-title {
+  font-weight: 700;
+  color: var(--callout);
+  margin-bottom: 0.35em;
+}
+.note [data-callout='tip'],
+.note [data-callout='success'],
+.note [data-callout='check'],
+.note [data-callout='done'] {
+  --callout: var(--color-good);
+}
+.note [data-callout='question'],
+.note [data-callout='help'],
+.note [data-callout='faq'],
+.note [data-callout='warning'],
+.note [data-callout='caution'],
+.note [data-callout='attention'] {
+  --callout: var(--color-warn);
+}
+.note [data-callout='failure'],
+.note [data-callout='fail'],
+.note [data-callout='missing'],
+.note [data-callout='danger'],
+.note [data-callout='error'],
+.note [data-callout='bug'] {
+  --callout: var(--color-bad);
+}
+.note [data-callout='example'] {
+  --callout: var(--color-accent-2);
+}
+.note [data-callout='quote'],
+.note [data-callout='cite'] {
+  --callout: var(--color-muted);
 }

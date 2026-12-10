@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, BookOpen, ListChecks, NotebookPen, RotateCcw, Search } from 'lucide-react';
-import { ChatError, type Message, type Model, type Step, type VaultTools, systemPrompt, turn } from '../lib/chat';
+import { ArrowUp, BookOpen, ChevronDown, KeyRound, ListChecks, NotebookPen, Plus, Search } from 'lucide-react';
+import sitting from '../../../tema/ananas/marka/pyn-oturan-512.png';
+import { ChatError, type Message, type Model, SUGGESTED_MODELS, type Step, type VaultTools, listModels, systemPrompt, turn } from '../lib/chat';
+import { setSetting } from '../lib/storage';
+import { PynFace } from './icons';
+import { ModelPicker } from './ModelPicker';
 import { Browser } from '@capacitor/browser';
 import { renderNote } from '../lib/markdown';
 import { linkTarget } from '../lib/vault';
-import { Banner, Button, Sheet, Spinner } from './kit';
+import { Banner, Button, Sheet } from './kit';
 
 /**
  * Pyn on the phone. The conversation is kept on the phone (localStorage, the last 60 messages) until "Yeni sohbet";
@@ -68,7 +72,23 @@ function shownOf(messages: Message[]): Shown[] {
   return out;
 }
 
-export function Chat({ model, tools, core, onSettings, onOpen }: { model: Model | null; tools: VaultTools; core: string | null; onSettings: () => void; onOpen: (path: string) => void }) {
+const SUGGESTIONS = ['Bugün neler var?', 'Gelen kutumda neler birikti?', 'Açık görevlerimi özetle'];
+
+export function Chat({
+  model,
+  tools,
+  core,
+  onSettings,
+  onOpen,
+  onModel,
+}: {
+  model: Model | null;
+  tools: VaultTools;
+  core: string | null;
+  onSettings: () => void;
+  onOpen: (path: string) => void;
+  onModel: () => void;
+}) {
   const [messages, setMessages] = useState<Message[]>(load);
   const [session, setSession] = useState(() => sessionId());
   const [draft, setDraft] = useState('');
@@ -77,6 +97,9 @@ export function Chat({ model, tools, core, onSettings, onOpen }: { model: Model 
   const [live, setLive] = useState<Step[]>([]);
   const [asking, setAsking] = useState<{ title: string; text: string; answer: (yes: boolean) => void } | null>(null);
   const end = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [picking, setPicking] = useState(false);
+  const [others, setOthers] = useState<string[]>([]);
 
   useEffect(() => {
     try {
@@ -113,91 +136,170 @@ export function Chat({ model, tools, core, onSettings, onOpen }: { model: Model 
   };
 
   const shown = shownOf(messages);
+  // Pyn's turns as the desktop shows them: one face beside each run of steps and answers.
+  const blocks: Array<{ user: string } | { pyn: Shown[] }> = [];
+  for (const one of shown) {
+    const last = blocks[blocks.length - 1];
+    if (one.role === 'user') blocks.push({ user: one.text });
+    else if (last && 'pyn' in last) last.pyn.push(one);
+    else blocks.push({ pyn: [one] });
+  }
+  const working = busy || live.length > 0;
+  const lastBlock = blocks[blocks.length - 1];
+  const liveInLast = Boolean(lastBlock && 'pyn' in lastBlock);
+
+  const ask = (text: string) => {
+    setDraft(text);
+    requestAnimationFrame(() => box.current?.focus());
+  };
+
+  const startOver = () => {
+    setMessages([]);
+    setError(null);
+    setSession(sessionId(true));
+  };
+
+  const openPicker = async () => {
+    setPicking(true);
+    if (model) setOthers((await listModels(model.base, model.key)).filter((one) => !SUGGESTED_MODELS.includes(one)));
+  };
+
+  const tapLink = (event: React.MouseEvent<HTMLDivElement>) => {
+    const hit = linkTarget(event.target);
+    if (!hit) return;
+    event.preventDefault();
+    if ('external' in hit) void Browser.open({ url: hit.external });
+    else if (hit.note) onOpen(hit.note);
+  };
+
+  const pynRows = (items: Shown[], key: string) =>
+    items.map((one, index) =>
+      one.role === 'step' ? (
+        <StepLine key={key + index} step={one.step!} />
+      ) : (
+        <div key={key + index} className="note" onClick={tapLink} dangerouslySetInnerHTML={{ __html: renderNote(one.text) }} />
+      ),
+    );
+
+  const liveRows = (
+    <>
+      {live.map((step, index) => (
+        <StepLine key={'live' + index} step={step} />
+      ))}
+      {busy ? <p className="text-[14px] text-muted">Pyn düşünüyor…</p> : null}
+    </>
+  );
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex-1 overflow-y-auto px-4 py-3">
+      <div className="flex-1 overflow-y-auto px-4 pt-3 pb-4">
         {!model ? (
-          <div className="space-y-3 py-6">
-            <Banner tone="warn">Pyn’le konuşmak için Ayarlar’dan OpenCode Go anahtarını gir.</Banner>
-            <Button tone="gold" className="w-full" onClick={onSettings}>
-              Ayarlar’a git
+          <div className="flex flex-col items-center px-2 pt-6 text-center">
+            <img src={sitting} alt="" className="h-36 w-36" />
+            <p className="mt-3 font-display text-[26px] leading-tight">Merhaba, ben Pyn.</p>
+            <p className="mt-2 text-[14.5px] leading-relaxed text-muted">Benimle konuşmak için Ayarlar’a OpenCode Go anahtarını gir.</p>
+            <Button tone="gold" className="mt-5 w-full" onClick={onSettings}>
+              <KeyRound size={17} /> Anahtarı gir
             </Button>
           </div>
         ) : null}
-        {model && !shown.length && !busy ? (
-          <div className="py-10 text-center">
-            <p className="font-display text-2xl font-semibold">Merhaba, ben Pyn.</p>
-            <p className="mt-2 text-[14.5px] text-muted">Notlarında arayabilir, görevlerine bakabilir, gelen kutuna not bırakabilirim.</p>
+        {model && !shown.length && !working ? (
+          <div className="flex flex-col items-center px-2 pt-6 text-center">
+            <img src={sitting} alt="" className="h-36 w-36" />
+            <p className="mt-3 font-display text-[26px] leading-tight">Merhaba, ben Pyn.</p>
+            <p className="mt-2 text-[14.5px] leading-relaxed text-muted">Notlarında arar, görevlerine bakar, istersen gelen kutuna not bırakırım.</p>
+            <div className="mt-5 flex w-full flex-col gap-2">
+              {SUGGESTIONS.map((one) => (
+                <button key={one} type="button" onClick={() => ask(one)} className="rounded-xl border border-line bg-paper-2 px-4 py-3 text-left text-[14.5px] active:bg-panel-2">
+                  {one}
+                </button>
+              ))}
+            </div>
           </div>
         ) : null}
-        <div className="space-y-3">
-          {shown.map((one, index) =>
-            one.role === 'user' ? (
-              <div key={index} className="ml-10 rounded-2xl rounded-br-md bg-gold/25 px-3.5 py-2.5 text-[15px] whitespace-pre-wrap">
-                {one.text}
+        {shown.length ? (
+          <div className="mb-2 flex justify-end">
+            <button type="button" onClick={startOver} disabled={busy} className="label flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-muted active:bg-panel-2 disabled:opacity-40">
+              <Plus size={13} /> Yeni sohbet
+            </button>
+          </div>
+        ) : null}
+        <div className="space-y-4">
+          {blocks.map((block, index) =>
+            'user' in block ? (
+              <div key={index} className="flex justify-end">
+                <div className="ml-10 rounded-2xl rounded-br-md border border-line bg-paper-2 px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap">{block.user}</div>
               </div>
-            ) : one.role === 'assistant' ? (
-              <div
-                key={index}
-                className="note mr-4 text-[15px]"
-                onClick={(event) => {
-                  const hit = linkTarget(event.target);
-                  if (!hit) return;
-                  event.preventDefault();
-                  if ('external' in hit) void Browser.open({ url: hit.external });
-                  else if (hit.note) onOpen(hit.note);
-                }}
-                dangerouslySetInnerHTML={{ __html: renderNote(one.text) }}
-              />
             ) : (
-              <StepLine key={index} step={one.step!} />
+              <div key={index} className="flex gap-3">
+                <PynFace size={28} busy={working && index === blocks.length - 1} />
+                <div className="min-w-0 flex-1 space-y-2 pt-0.5">
+                  {pynRows(block.pyn, String(index))}
+                  {index === blocks.length - 1 && working ? liveRows : null}
+                </div>
+              </div>
             ),
           )}
-          {live.map((step, index) => (
-            <StepLine key={'live' + index} step={step} />
-          ))}
-          {busy ? (
-            <p className="flex items-center gap-2 text-[14px] text-muted">
-              <Spinner size={14} /> Pyn düşünüyor…
-            </p>
+          {working && !liveInLast ? (
+            <div className="flex gap-3">
+              <PynFace size={28} busy />
+              <div className="min-w-0 flex-1 space-y-2 pt-1">{liveRows}</div>
+            </div>
           ) : null}
           {error ? <Banner tone="bad">{error}</Banner> : null}
           <div ref={end} />
         </div>
       </div>
-      <div className="border-t border-line bg-paper px-3 pt-2 pb-2">
-        <div className="flex items-end gap-2">
-          {messages.length ? (
-            <button type="button" onClick={() => {
-                setMessages([]);
-                setError(null);
-                setSession(sessionId(true));
-              }}
-              disabled={busy} className="mb-1 rounded-lg p-2 text-muted active:bg-panel-2" aria-label="Yeni sohbet">
-              <RotateCcw size={20} />
-            </button>
-          ) : null}
+      <div className="bg-paper px-3 pt-1 pb-2">
+        <div className={`rounded-2xl border bg-paper-2 px-3.5 pt-2.5 pb-2 transition-colors ${model ? 'border-line focus-within:border-ink' : 'border-line opacity-60'}`}>
           <textarea
+            ref={box}
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) => {
+              setDraft(event.target.value);
+              const area = event.target;
+              area.style.height = 'auto';
+              area.style.height = `${Math.min(area.scrollHeight, 160)}px`;
+            }}
             placeholder={model ? 'Pyn’e yaz…' : 'Önce anahtar gir'}
             rows={1}
             disabled={!model}
-            className="max-h-36 min-h-11 flex-1 resize-none rounded-2xl border border-line bg-paper-2 px-3.5 py-2.5 text-[15px] outline-none focus:border-ink"
+            className="block max-h-40 min-h-7 w-full resize-none bg-transparent text-[15.5px] leading-relaxed outline-none placeholder:text-dim"
           />
-          <button
-            type="button"
-            onClick={() => void send()}
-            disabled={busy || !draft.trim() || !model}
-            className="mb-0.5 flex h-11 w-11 items-center justify-center rounded-full border-[1.5px] border-ink bg-gold text-onGold disabled:opacity-40"
-            aria-label="Gönder"
-          >
-            <ArrowUp size={20} />
-          </button>
+          <div className="mt-1.5 flex items-center gap-2">
+            {model ? (
+              <button type="button" onClick={() => void openPicker()} className="flex min-w-0 items-center gap-1 rounded-lg py-1 pr-1 text-[12.5px] text-muted active:text-ink">
+                <span className="truncate">{model.model}</span>
+                <ChevronDown size={14} className="shrink-0" />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => {
+                void send();
+                if (box.current) box.current.style.height = 'auto';
+              }}
+              disabled={busy || !draft.trim() || !model}
+              className="ml-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-[1.5px] border-ink bg-gold text-onGold disabled:border-line disabled:bg-panel-2 disabled:text-dim"
+              aria-label="Gönder"
+            >
+              <ArrowUp size={19} />
+            </button>
+          </div>
         </div>
-        {model ? <p className="mt-1 px-1 text-[11px] text-dim">{model.model}</p> : null}
       </div>
+      {picking && model ? (
+        <ModelPicker
+          current={model.model}
+          others={others}
+          onPick={(one) => {
+            setSetting('model', one.trim() || null);
+            setPicking(false);
+            onModel();
+          }}
+          onClose={() => setPicking(false)}
+        />
+      ) : null}
       {asking ? (
         <Sheet
           title="Pyn not yazmak istiyor"
@@ -240,7 +342,7 @@ function StepLine({ step }: { step: Step }) {
   const Icon = STEP_ICONS[step.name as keyof typeof STEP_ICONS] ?? Search;
   return (
     <p className="flex items-center gap-2 text-[13px] text-muted">
-      <Icon size={14} className="shrink-0" />
+      <Icon size={14} className="shrink-0 text-dim" />
       <span className="truncate">
         {STEP_WORDS[step.name] ?? step.name}
         {step.detail ? `: ${step.detail}` : ''}

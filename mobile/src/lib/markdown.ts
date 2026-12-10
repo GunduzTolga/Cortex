@@ -26,11 +26,49 @@ const wikilink: TokenizerAndRendererExtension = {
   },
 };
 
-const marked = new Marked({
+/** Obsidian's callout kinds in the person's words, for a callout written without its own title. */
+const CALLOUT_WORDS: Record<string, string> = {
+  note: 'Not',
+  abstract: 'Özet',
+  summary: 'Özet',
+  info: 'Bilgi',
+  todo: 'Yapılacak',
+  tip: 'İpucu',
+  hint: 'İpucu',
+  success: 'Tamam',
+  check: 'Tamam',
+  done: 'Tamam',
+  question: 'Soru',
+  help: 'Soru',
+  faq: 'Soru',
+  warning: 'Uyarı',
+  caution: 'Uyarı',
+  attention: 'Uyarı',
+  failure: 'Olmadı',
+  fail: 'Olmadı',
+  missing: 'Eksik',
+  danger: 'Tehlike',
+  error: 'Hata',
+  bug: 'Hata',
+  example: 'Örnek',
+  quote: 'Alıntı',
+  cite: 'Alıntı',
+};
+
+const marked: Marked = new Marked({
   gfm: true,
   breaks: true,
   extensions: [wikilink],
   renderer: {
+    // `> [!warning] Title` is an Obsidian callout: a tinted box with its title, as the desktop draws it.
+    blockquote(token: Tokens.Blockquote) {
+      const found = /^\[!([a-z-]+)\][+-]?[ \t]*([^\n]*)\n?([\s\S]*)$/i.exec(token.text);
+      if (!found) return `<blockquote>\n${this.parser.parse(token.tokens)}</blockquote>\n`;
+      const kind = found[1].toLowerCase();
+      const title = found[2].trim() ? marked.parseInline(found[2].trim(), { async: false }) : escape(CALLOUT_WORDS[kind] ?? kind);
+      const inner = found[3].trim() ? marked.parse(found[3], { async: false }) : '';
+      return `<div data-callout="${kind}"><p class="callout-title">${title}</p>${inner}</div>\n`;
+    },
     html(token: Tokens.HTML | Tokens.Tag) {
       return escape(token.text);
     },

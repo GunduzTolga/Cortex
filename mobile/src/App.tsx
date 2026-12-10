@@ -16,6 +16,8 @@ import { Notes } from './ui/Notes';
 import { Settings } from './ui/Settings';
 import { Setup } from './ui/Setup';
 import { Tasks } from './ui/Tasks';
+import { PynFace } from './ui/icons';
+import { parentOf } from './lib/folders';
 
 /**
  * Cortex on the phone: a thin window on the vault's GitHub repository. The notes are read from GitHub into the phone
@@ -67,6 +69,7 @@ export function App() {
   const [syncedAt, setSyncedAt] = useState<number | null>(null);
   const [reminders, setReminders] = useState(0);
   const [opened, setOpened] = useState<string[]>([]);
+  const [folder, setFolder] = useState('');
   const [capturing, setCapturing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [model, setModel] = useState<Model | null>(null);
@@ -139,6 +142,7 @@ export function App() {
     if (opened.length) setOpened((now) => now.slice(0, -1));
     else if (capturing) setCapturing(false);
     else if (phase === 'setup' && repo) setPhase('main');
+    else if (tab === 'notlar' && folder) setFolder(parentOf(folder) ?? '');
     else if (tab !== 'pyn') setTab('pyn');
     else void Native.exitApp();
   };
@@ -236,8 +240,9 @@ export function App() {
     <div className="flex h-[100dvh] flex-col">
       <header className="safe-top border-b border-line bg-paper">
         <div className="flex items-center gap-3 px-4 py-2.5">
+          <PynFace size={34} busy={syncing} />
           <div className="min-w-0 flex-1">
-            <p className="font-display text-[22px] leading-tight font-semibold">{tab === 'pyn' ? 'Cortex' : TABS.find((one) => one.id === tab)?.label}</p>
+            <p className="font-display text-[22px] leading-tight">{tab === 'pyn' ? 'Cortex' : TABS.find((one) => one.id === tab)?.label}</p>
             <p className="truncate text-[12px] text-muted">
               {syncing ? (progress?.total ? `Eşitleniyor ${progress.done}/${progress.total}` : 'Eşitleniyor…') : repo}
             </p>
@@ -245,7 +250,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setCapturing(true)}
-            className="flex h-11 w-11 items-center justify-center rounded-full border-[1.5px] border-ink bg-gold text-onGold shadow-[2px_2px_0_var(--color-ink)] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none"
+            className="press flex h-11 w-11 items-center justify-center rounded-full border-[1.5px] border-ink bg-gold text-onGold"
             aria-label="Hızlı not"
           >
             <Plus size={22} />
@@ -280,10 +285,10 @@ export function App() {
         ) : null}
         {/* Pyn stays mounted on the other tabs: a turn in progress, or a write waiting for approval, is not lost. */}
         <div className={firstSync || tab !== 'pyn' ? 'hidden' : 'h-full'}>
-          <Chat model={model} tools={tools} core={core} onSettings={() => setTab('ayarlar')} onOpen={(path) => setOpened([path])} />
+          <Chat model={model} tools={tools} core={core} onSettings={() => setTab('ayarlar')} onOpen={(path) => setOpened([path])} onModel={() => void loadModel()} />
         </div>
         {firstSync || tab === 'pyn' ? null : tab === 'notlar' ? (
-          <Notes notes={notes} onOpen={(path) => setOpened([path])} />
+          <Notes notes={notes} folder={folder} onFolder={setFolder} onOpen={(path) => setOpened([path])} />
         ) : tab === 'gorevler' ? (
           <Tasks tasks={tasks} onOpen={(path) => setOpened([path])} />
         ) : (
@@ -304,9 +309,15 @@ export function App() {
       <nav className="safe-bottom border-t border-line bg-paper">
         <div className="grid grid-cols-4">
           {TABS.map(({ id, label, Icon }) => (
-            <button key={id} type="button" onClick={() => setTab(id)} className={`flex flex-col items-center gap-0.5 py-2 text-[11.5px] font-semibold ${tab === id ? 'text-ink' : 'text-dim'}`}>
-              <span className={`rounded-full px-4 py-1 ${tab === id ? 'bg-gold/30' : ''}`}>
-                <Icon size={21} />
+            <button
+              key={id}
+              type="button"
+              onClick={() => (id === tab && id === 'notlar' ? setFolder('') : setTab(id))}
+              aria-current={tab === id ? 'page' : undefined}
+              className={`label flex flex-col items-center gap-1 pt-2 pb-1.5 ${tab === id ? 'text-ink' : 'text-dim'}`}
+            >
+              <span className={`rounded-full px-4 py-1 transition-colors ${tab === id ? 'bg-gold/30' : ''}`}>
+                <Icon size={21} strokeWidth={tab === id ? 2.2 : 1.8} />
               </span>
               {label}
             </button>
