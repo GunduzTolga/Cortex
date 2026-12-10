@@ -686,13 +686,42 @@ def mcp_refusal(vault, installed_version, error):
     return mcp.main([], vault=vault, state=None, version=installed_version, setup_error=error)
 
 
+def print_version(as_json):
+    """The installed version from .beyin-version, nothing else: no state, index or network.
+
+    Only the stamp the installer and updater write and accept is shown. A damaged one (a BOM,
+    extra lines, control characters) is unknown, not echoed to a terminal or a legacy code page.
+    From AvenoxBeyin 3.24.0 (#1376), MIT License, Copyright (c) 2026 Avenox."""
+    import re
+    try:
+        version = (Path(__file__).resolve().parent / '.beyin-version').read_text(encoding='utf-8').strip()
+    except (OSError, UnicodeError):
+        version = ''
+    if not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version):
+        message = 'Beyin surumu bilinmiyor: .beyin-version okunamadi veya gecersiz.'
+        print(json.dumps({'error': 'VersionUnknown', 'message': message}) if as_json else message, file=sys.stderr)
+        return 1
+    print(json.dumps({'version': version}) if as_json else 'Beyin ' + version)
+    return 0
+
+
+def asks_for_help(argv):
+    """-h, --help, or a prefix of --help that argparse takes for it (--hel)."""
+    return any(arg == '-h' or (len(arg) > 3 and '--help'.startswith(arg)) for arg in argv)
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     passthrough = argv[1:]  # `pyn` hands these to the client untouched, --json and --human included
     force_json = '--json' in argv
     human = ('--human' in argv or sys.stdout.isatty()) and not force_json
     argv = [arg for arg in argv if arg not in ('--human', '--json')]
-    if human:
+    if argv == ['--version']:
+        return print_version(force_json)
+    # The voice, Telegram, sync, theme and pairing commands print Turkish help, which a redirected
+    # cp1252 stream cannot encode (UnicodeEncodeError instead of the help): it is written as UTF-8
+    # like human output. From AvenoxBeyin 3.23.0 (#1372), MIT License, Copyright (c) 2026 Avenox.
+    if human or asks_for_help(argv):
         # A piped or redirected Windows stream uses a legacy code page (cp1252 has no s-cedilla, no
         # emoji): redirected output is written as UTF-8 so stored text and source paths survive. An
         # interactive terminal keeps its encoding; there an unencodable character prints as '?'
