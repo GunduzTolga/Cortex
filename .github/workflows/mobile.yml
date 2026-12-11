@@ -78,7 +78,8 @@ jobs:
 
       - name: APK (debug)
         working-directory: mobile/android
-        # Through scripts/gradle-ci.sh: a 429 from Maven Central is tried again, up to three times.
+        # Through scripts/gradle-ci.sh: Maven Central through Google's mirror (scripts/maven-mirror.gradle); a 429, a 5xx or
+        # a timeout is tried again, up to three times.
         run: ../scripts/gradle-ci.sh assembleDebug -PcortexVersionCode=${{ github.run_number }} -PcortexVersionName=$CORTEX_VERSION
 
       - name: Imzali APK (release)
