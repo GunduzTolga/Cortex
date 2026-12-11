@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, BookOpen, ChevronDown, KeyRound, ListChecks, NotebookPen, Plus, Search } from 'lucide-react';
+import { ArrowUp, BookOpen, ChevronDown, FolderGit2, GitPullRequest, KeyRound, ListChecks, NotebookPen, Plus, Search } from 'lucide-react';
 import sitting from '../../../tema/ananas/marka/pyn-oturan-512.png';
 import { ChatError, type Message, type Model, SUGGESTED_MODELS, type Step, type VaultTools, listModels, systemPrompt, turn } from '../lib/chat';
 import { setSetting } from '../lib/storage';
@@ -47,8 +47,15 @@ function load(): Message[] {
   }
 }
 
-const STEP_ICONS = { search_notes: Search, read_note: BookOpen, list_tasks: ListChecks, capture_note: NotebookPen } as const;
-const STEP_WORDS: Record<string, string> = { search_notes: 'Notlarda aradı', read_note: 'Notu okudu', list_tasks: 'Görevlere baktı', capture_note: 'Not yazmak istedi' };
+const STEP_ICONS = { search_notes: Search, read_note: BookOpen, list_tasks: ListChecks, capture_note: NotebookPen, list_projects: FolderGit2, project_status: GitPullRequest } as const;
+const STEP_WORDS: Record<string, string> = {
+  search_notes: 'Notlarda aradı',
+  read_note: 'Notu okudu',
+  list_tasks: 'Görevlere baktı',
+  capture_note: 'Not yazmak istedi',
+  list_projects: 'Projelere baktı',
+  project_status: 'Projenin durumuna baktı',
+};
 
 /** The messages as shown: the person's and Pyn's words, and the tool steps between them. */
 function shownOf(messages: Message[]): Shown[] {

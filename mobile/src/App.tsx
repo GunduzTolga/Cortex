@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as Native } from '@capacitor/app';
-import { ListChecks, MessageCircle, NotebookText, Plus, Settings as Gear } from 'lucide-react';
+import { FolderGit2, ListChecks, MessageCircle, NotebookText, Plus, Settings as Gear } from 'lucide-react';
 import { DEFAULT_BASE, DEFAULT_MODEL, KEY_NAME, type Model, type VaultTools } from './lib/chat';
 import { GithubError, type Repo, signOut, signedIn } from './lib/github';
 import { scheduleReminders } from './lib/notify';
+import { findProject, forgetProjects, listProjects, projectStatus } from './lib/projects';
 import { type Searchable, search } from './lib/search';
 import { getSecret, getSetting, setSetting } from './lib/storage';
 import { type Task, sortTasks } from './lib/tasks';
@@ -13,6 +14,7 @@ import { Chat } from './ui/Chat';
 import { Banner, Button, Spinner } from './ui/kit';
 import { NoteView } from './ui/NoteView';
 import { Notes } from './ui/Notes';
+import { Projects } from './ui/Projects';
 import { Settings } from './ui/Settings';
 import { Setup } from './ui/Setup';
 import { Tasks } from './ui/Tasks';
@@ -22,10 +24,11 @@ import { parentOf } from './lib/folders';
 /**
  * Cortex on the phone: a thin window on the vault's GitHub repository. The notes are read from GitHub into the phone
  * (never a private one), searched and read here; a capture is written back as a new inbox card; Pyn answers with the
- * person's own OpenCode Go key. Nothing here edits or deletes a note.
+ * person's own OpenCode Go key. Nothing here edits or deletes a note. The person's other repositories are followed
+ * read only under Projeler.
  */
 
-type Tab = 'pyn' | 'notlar' | 'gorevler' | 'ayarlar';
+type Tab = 'pyn' | 'notlar' | 'gorevler' | 'projeler' | 'ayarlar';
 
 const CORE = '🔮 850-Companion/Core.md';
 /** Back from the background after this long, the vault is synced again. */
@@ -35,6 +38,7 @@ const TABS: Array<{ id: Tab; label: string; Icon: typeof MessageCircle }> = [
   { id: 'pyn', label: 'Pyn', Icon: MessageCircle },
   { id: 'notlar', label: 'Notlar', Icon: NotebookText },
   { id: 'gorevler', label: 'Görevler', Icon: ListChecks },
+  { id: 'projeler', label: 'Projeler', Icon: FolderGit2 },
   { id: 'ayarlar', label: 'Ayarlar', Icon: Gear },
 ];
 
@@ -70,6 +74,7 @@ export function App() {
   const [reminders, setReminders] = useState(0);
   const [opened, setOpened] = useState<string[]>([]);
   const [folder, setFolder] = useState('');
+  const [project, setProject] = useState<string | null>(null);
   const [capturing, setCapturing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [model, setModel] = useState<Model | null>(null);
@@ -143,6 +148,7 @@ export function App() {
     else if (capturing) setCapturing(false);
     else if (phase === 'setup' && repo) setPhase('main');
     else if (tab === 'notlar' && folder) setFolder(parentOf(folder) ?? '');
+    else if (tab === 'projeler' && project) setProject(null);
     else if (tab !== 'pyn') setTab('pyn');
     else void Native.exitApp();
   };
@@ -174,6 +180,11 @@ export function App() {
         return made.path;
       },
       confirm: async () => false,
+      projects: async () => (await listProjects(getSetting('repo'))).projects,
+      project: async (name) => {
+        const found = findProject((await listProjects(getSetting('repo'))).projects, name);
+        return found ? projectStatus(found, { readme: true }) : null;
+      },
     }),
     [notes, tasks, sync],
   );
@@ -181,6 +192,8 @@ export function App() {
   const chooseRepo = async (chosen: Repo) => {
     if (chosen.fullName !== getSetting('repo')) {
       await forgetVault();
+      forgetProjects();
+      setProject(null);
       setNotes([]);
       setTasks([]);
       setCore(null);
@@ -197,6 +210,8 @@ export function App() {
     if (!window.confirm('GitHub oturumu kapatılsın ve telefondaki notlar silinsin mi? Kasadaki notlara dokunulmaz.')) return;
     await signOut();
     await forgetVault();
+    forgetProjects();
+    setProject(null);
     setSetting('repo', null);
     setSetting('branch', null);
     try {
@@ -291,6 +306,8 @@ export function App() {
           <Notes notes={notes} folder={folder} onFolder={setFolder} onOpen={(path) => setOpened([path])} />
         ) : tab === 'gorevler' ? (
           <Tasks tasks={tasks} onOpen={(path) => setOpened([path])} />
+        ) : tab === 'projeler' ? (
+          <Projects vault={repo} selected={project} onSelect={setProject} />
         ) : (
           <Settings
             repo={repo ?? ''}
@@ -307,12 +324,12 @@ export function App() {
       </main>
 
       <nav className="safe-bottom border-t border-line bg-paper">
-        <div className="grid grid-cols-4">
+        <div className="grid grid-cols-5">
           {TABS.map(({ id, label, Icon }) => (
             <button
               key={id}
               type="button"
-              onClick={() => (id === tab && id === 'notlar' ? setFolder('') : setTab(id))}
+              onClick={() => (id === tab && id === 'notlar' ? setFolder('') : id === tab && id === 'projeler' ? setProject(null) : setTab(id))}
               aria-current={tab === id ? 'page' : undefined}
               className={`label flex flex-col items-center gap-1 pt-2 pb-1.5 ${tab === id ? 'text-ink' : 'text-dim'}`}
             >
