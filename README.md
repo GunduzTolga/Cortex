@@ -51,7 +51,7 @@ Cortex'le birlikte bir düşünme ortağı gelir: ananas **Pyn**. Seni tanır, f
 | --- | --- |
 | **Ortak hafıza** | Desteklenen her istemci aynı notları, kararları ve açık işleri görür; hafıza modele değil istemciye bağlıdır, yerel modeller de tam hafızayla çalışır. |
 | **Masaüstü uygulaması** | Terminalsiz kurulum. Pyn'le kendi yapay zeka aracın üzerinden sohbet, Obsidian'sız not okuma ve yazma, not grafiği. |
-| **Beyin** | Pyn'in ekibinin bir beynin içine çizilmiş piksel sanatı ofiste çalıştığı ekran; istersen ekip son notların hakkında konuşur. |
+| **Ofis** | Pyn'in ekibinin bir beynin içine çizilmiş piksel sanatı ofiste çalıştığı ekran; istersen ekip son notların hakkında konuşur. |
 | **Not al ve sesle yazma** | Her uygulamanın üstünde `Ctrl+Alt+C` ile açılan pencere; Windows'ta "Pyn, not al" ya da "Hey Pyn" demek de açar. Ses yerel Whisper ile yazıya dökülür, bilgisayardan çıkmaz. |
 | **Yakala** | Tarayıcıdaki sayfa, video, makale, ekran görüntüsü ya da dosya tek tuşla kasaya; asistan metni çıkarıp derslerini notlara bağlar. |
 | **Telegram** | Telefondan kendi botuna gönderdiğin yazı, bağlantı, fotoğraf, dosya ya da sesli not gelen kutusuna düşer. |
@@ -63,7 +63,7 @@ Cortex'le birlikte bir düşünme ortağı gelir: ananas **Pyn**. Seni tanır, f
 <table>
   <tr>
     <td width="50%"><img src="docs/gorseller/notlar.png" alt="Notlar: lansman planı notu, özellikler, görevler, uyarı kutusu ve geri bağlantılar"><br><sub><b>Notlar:</b> Obsidian'sız okuma ve yazma; wiki bağlantıları, görevler, uyarı kutuları, geri bağlantılar.</sub></td>
-    <td width="50%"><img src="docs/gorseller/beyin.webp" alt="Beyin: bir beynin içine çizilmiş piksel sanatı ofis; akşam olurken ekip çalışıyor, tıklanan kişi cevap veriyor"><br><sub><b>Beyin:</b> Pyn'in ekibi beynin içindeki ofiste çalışır; ışık saate göre yavaşça değişir, tıkladığın kişi sana döner. Son notların hakkında konuşabilirler.</sub></td>
+    <td width="50%"><img src="docs/gorseller/beyin.webp" alt="Ofis: bir beynin içine çizilmiş piksel sanatı ofis; akşam olurken ekip çalışıyor, tıklanan kişi cevap veriyor"><br><sub><b>Ofis:</b> Pyn'in ekibi beynin içindeki ofiste çalışır; ışık saate göre yavaşça değişir, tıkladığın kişi sana döner. Son notların hakkında konuşabilirler.</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/gorseller/grafik.png" alt="Grafik: lansman notları ve aralarındaki bağlantılar"><br><sub><b>Grafik:</b> notların ve aralarındaki bağlantılar; yanındaki rehber bağlantı bekleyen ve yazılmayı bekleyen notları gösterir.</sub></td>
@@ -71,7 +71,7 @@ Cortex'le birlikte bir düşünme ortağı gelir: ananas **Pyn**. Seni tanır, f
   </tr>
 </table>
 
-<sub>Görüntüler uygulamanın kendisinden, örnek bir kasayla ve gizli bir pencerede alındı (`desktop/e2e/vitrin.mjs`). Sohbetteki cevabı ve Beyin'deki konuşmayı, LM Studio'nun yerine geçen bir test sunucusu yazdı.</sub>
+<sub>Görüntüler uygulamanın kendisinden, örnek bir kasayla ve gizli bir pencerede alındı (`desktop/e2e/vitrin.mjs`). Sohbetteki cevabı ve Ofis'teki konuşmayı, LM Studio'nun yerine geçen bir test sunucusu yazdı.</sub>
 
 ## Hızlı başlangıç (Windows)
 
@@ -120,7 +120,7 @@ flowchart TB
 Cortex iki parçadır:
 
 1. **Hafıza motoru (kasada).** Kasaya kurulan küçük bir Python programı. Notlarını yerel bir arama indeksine alır; kullandığın istemciye kurulan hook'lar (oturum ve mesaj olaylarında çalışan küçük komutlar) sayesinde ilgili notları asistanın bağlamına ekler, iş bitince kaynak bağlantılı kayıt tutar. Windows, macOS ve Linux'ta çalışır.
-2. **Masaüstü uygulaması (Windows).** Motoru ve gerekenleri terminalsiz kurar; sohbet, notlar, grafik, Beyin, sesle yazma ve Telegram'ı tek pencerede toplar. Uygulama olmadan da motor terminalden kurulup kullanılabilir.
+2. **Masaüstü uygulaması (Windows).** Motoru ve gerekenleri terminalsiz kurar; sohbet, notlar, grafik, Ofis, sesle yazma ve Telegram'ı tek pencerede toplar. Uygulama olmadan da motor terminalden kurulup kullanılabilir.
 
 <details>
 <summary><b>Kasadaki klasörler</b></summary>
@@ -256,7 +256,7 @@ Arama yerel kelime eşleştirmesi kullanır; genel doğal dil anlama ya da her s
 
 **Cortex is a local, persistent second brain for AI assistants.** Your notes stay on your computer as plain Markdown files, and Claude Code, Codex, OpenCode, Gemini CLI, Qwen Code, Kiro and local models (LM Studio, Ollama) share the same memory. Relevant notes are added to the assistant's context at session start and with each message, finished work is recorded as short source-linked receipts, and corrections you make become rules the next session already knows. The engine is a standard-library Python program that calls no model on its own, needs no account or server, and collects no telemetry.
 
-- **Windows desktop app:** a no-terminal setup that brings Python if needed, chat with your own AI tool inside your notes, a note editor and graph, and *Beyin*, a living pixel-art office inside a brain.
+- **Windows desktop app:** a no-terminal setup that brings Python if needed, chat with your own AI tool inside your notes, a note editor and graph, and *Ofis*, a living pixel-art office inside a brain.
 - **Take a note anywhere:** `Ctrl+Alt+C` opens a small window over any app; on Windows, "Pyn, not al" or "Hey Pyn" opens it too. Speech is transcribed locally by Whisper (CUDA, Vulkan or CPU) and never leaves the computer.
 - **Capture:** save the open browser page, a screenshot, a video, an article or a file with one key; your assistant extracts the text and links the lessons into your notes.
 - **From your phone:** send a text, link, photo, file or voice note to your own Telegram bot and it lands in the vault's inbox.

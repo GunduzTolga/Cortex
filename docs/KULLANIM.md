@@ -49,10 +49,10 @@ Her adım ne yaptığını söyler; isteğe bağlı adımlar **Atla** ile geçil
   - **Bağlantı bekleyenler** hiçbir notla bağı olmayan notlardır. **Pyn'e bağlat**, sohbetin yazma kutusuna onları bağlaması için bir istek yazar; isteği okuyup sen gönderirsin.
   - **Yazılmayı bekleyenler** notlarda adı geçen ama henüz yazılmamış notlardır; tıklayınca not oluşur. Haritada yazılmamış bir noktaya tıklamak da aynısını yapar.
   - **En çok bağlananlar** kasanın ana konularıdır.
-- **Beyin:** bir beynin içine çizilmiş, yaşayan bir piksel sanatı ofis; kıvrımlarında kıvılcımlar akar.
+- **Ofis:** bir beynin içine çizilmiş, yaşayan bir piksel sanatı ofis; kıvrımlarında kıvılcımlar akar.
   - Patron Pyn, ilk açılışta yazdığın adı taşıyan müdür, Cortex'i yazan geliştirici Tolga, 12 kişilik ekip ve kedi Tekir dokuz odada çalışır; karakterlere ve odalara tıklanır.
   - Sunucu odasının ışıkları araçlarının gerçek giriş durumunu, odalar kasanın sayılarını gösterir; ofisin ışığı günün saatine uyar.
-  - İstersen ekip son notların hakkında konuşur: Ayarlar → Beyin'den (ya da Beyin ekranının kendi ayarlarından) bir araç (LM Studio, Ollama ya da Claude Code), model ve sıklık (10–60 dakika) seçersin. Varsayılan kapalıdır.
+  - İstersen ekip son notların hakkında konuşur: Ayarlar → Ofis'ten (ya da Ofis ekranının kendi ayarlarından) bir araç (LM Studio, Ollama ya da Claude Code), model ve sıklık (10–60 dakika) seçersin. Varsayılan kapalıdır.
 
 **Sağ alttaki simge.** Pencereyi kapatınca Cortex bildirim alanında kalır ve Windows'la birlikte açılır; Telegram dinleyicisi de orada çalışmaya devam eder. Simgenin menüsü: mikrofonun durumu, **Sürekli dinle** aç/kapat (sesle yazma kuruluysa), **Not al**, **Cortex'i aç**, **Ayarlar**, **Çık**. **Sürekli dinle** yalnız Cortex çalışırken dinler: **Çık**'a basınca mikrofon birkaç saniye içinde kapanır. Mikrofon dinlerken pencereyi kapatırsan Cortex bunu her seferinde söyler. İstemezsen Ayarlar → Genel → *Sağ altta çalışmaya devam et*. Uygulama tek kopya çalışır; ikinci kez açınca mevcut pencere öne gelir.
 
@@ -63,7 +63,7 @@ Her adım ne yaptığını söyler; isteğe bağlı adımlar **Atla** ile geçil
 | Genel | Dil (Türkçe/İngilizce), hitap, sağ altta çalışma, kasa |
 | Notlar | Tüm dosya türlerini göster, adlardaki emojileri göster |
 | Yapay zeka araçları | Araçların giriş durumu, giriş düğmeleri, API anahtarları |
-| Beyin | Canlı konuşmalar: araç, model, sıklık |
+| Ofis | Canlı konuşmalar: araç, model, sıklık |
 | Cortex | Kasadaki hafıza motorunun kurulumu ve güncellenmesi |
 | Sesle yazma | Kurulum, sürekli dinleme, uyandırma sözü, sesli komutların sözleri, güncelleme |
 | Cone Browser bağlantısı | Bağlantıyı açıp kapatma, durumu, izin verme ve izni kaldırma |
@@ -209,7 +209,7 @@ Cortex notlarını kendi başına hiçbir yere göndermez ve telemetri toplamaz.
 - **Hafıza motoru:** oturum açılışında arka planda "yeni sürüm var mı?" diye sorar: başarılı olursa günde en çok bir kez, başarısız olursa 1 ve 6 saat sonra yeniden denenir. Bir şey indirmez; `preferences --update-notifications off` kapatır.
 - **Windows masaüstü uygulaması (kurulu sürüm):** açıldıktan yarım dakika sonra ve çalıştığı sürece 6 saatte bir sorar. Yeni sürüm varsa kurulum dosyasını (yaklaşık 160 MB) sormadan arka planda indirir ve SHA-512 özetini denetler; ne zaman kurulacağı [Güncelleme](#güncelleme) bölümünde. **Ayarlar › Hakkında › Güncellemeleri kendiliğinden indir** kapalıyken ne sorar ne indirir (ortam değişkeni `CORTEX_NO_UPDATE` de aynı işi görür).
 
-Bunun dışındaki her istek senin açtığın bir şeyden gelir: Yakala'nın sayfa getirmesi, sesle yazmanın kurulumu (modeller ve paketler, bilgisayara göre yaklaşık 1–3 GB), uygulamadan Claude Code kurulumu (Anthropic'in `claude.ai/install.ps1` kurucusu), güncelleme, Telegram'ı açtıysan Telegram'ın sunucularına sorulan yeni mesajlar, Beyin'in canlı konuşmalarını Claude Code'la açtıysan o araç.
+Bunun dışındaki her istek senin açtığın bir şeyden gelir: Yakala'nın sayfa getirmesi, sesle yazmanın kurulumu (modeller ve paketler, bilgisayara göre yaklaşık 1–3 GB), uygulamadan Claude Code kurulumu (Anthropic'in `claude.ai/install.ps1` kurucusu), güncelleme, Telegram'ı açtıysan Telegram'ın sunucularına sorulan yeni mesajlar, Ofis'in canlı konuşmalarını Claude Code'la açtıysan o araç.
 
 **Asıl akış** şudur: yazdığın mesajla eşleşen notlar asistanının bağlamına eklenir ve böylece **kullandığın yapay zeka sağlayıcısına** (Anthropic, OpenAI, Google…) gider. Sistemin amacı budur; yerel bir model kullanırsan hiçbir şey bilgisayardan çıkmaz. Neyin gitmeyeceğini sen belirlersin:
 
@@ -225,7 +225,7 @@ Bunun dışındaki her istek senin açtığın bir şeyden gelir: Yakala'nın sa
 - **Başka bir klasörü indeks dışı tutmak:** `preferences --index-exclude-dir <ad>`. Bu bir indeks ayarıdır; gizli kalması gerekenler için yukarıdaki iki yolu kullan.
 - **Ayrı kasa:** sağlık ya da finans gibi notlar için Cortex'i kurmadığın ayrı bir kasa en temiz yoldur.
 - **Sır süzgeci:** `preferences --secret-filter on`, asistanın yazdığı notlarda, makbuzlarda ve görevlerde API anahtarı ve parola gibi sırları maskeler. Varsayılan kapalıdır.
-- **Beyin'in canlı konuşmaları:** Claude Code'la açarsan son notlarının başlıkları ve kısa parçaları ona gider; LM Studio ya da Ollama'da bilgisayardan çıkmaz. Varsayılan kapalıdır.
+- **Ofis'in canlı konuşmaları:** Claude Code'la açarsan son notlarının başlıkları ve kısa parçaları ona gider; LM Studio ya da Ollama'da bilgisayardan çıkmaz. Varsayılan kapalıdır.
 - **Yakalanan içerik:** dışarıdan gelen metin veri olarak, güvenilmeyen kaynak işaretiyle tutulur; yalnız herkese açık `http(s)` adresleri getirilir, yerel ve özel ağ adresleri reddedilir. Mail, pano ve dosya kartları `visibility: private` olarak yazılır. [Ayrıntılar](v3/YAKALA.md#güvenlik)
 - **Telegram:** isteğe bağlıdır. Bota gönderdiğin mesajlar Telegram'ın sunucularından geçer (bot sohbetleri uçtan uca şifreli değildir); Cortex kasandan hiçbir şeyi Telegram'a göndermez, sesli notları bu bilgisayarda yazıya çevirir. Uygulamada bot anahtarı Windows'un şifreli deposunda durur; terminalden `telegram kur --token` ile verilirse yalnız senin hesabının okuyabildiği bir dosyada, şifresiz durur. [Ayrıntılar](v3/TELEGRAM.md#gizlilik)
 - **Masaüstü uygulaması:** pencerenin istediği izinler (kamera, konum…) reddedilir, yazım denetimi sözlükleri indirilmez.
