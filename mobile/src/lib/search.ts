@@ -1,3 +1,4 @@
+import { GROUPS } from './esanlam';
 import { foldToken } from './frontmatter';
 
 /**
@@ -80,6 +81,36 @@ export function queryWords(query: string): string[] {
 const matches = (word: string, wanted: string) =>
   word.startsWith(wanted) || (wanted.length >= 5 && word.startsWith(wanted.slice(0, 5))) || (word.length >= 5 && wanted.startsWith(word));
 
+let table: Map<string, string[]> | null = null;
+
+/** folded word -> the other folded words of its groups (esanlam.ts). */
+function synonymTable(): Map<string, string[]> {
+  if (table) return table;
+  table = new Map();
+  for (const line of GROUPS.split('\n')) {
+    const group = [...new Set(line.split(/\s+/).map((word) => fold(word)).filter((word) => word.length > 1))];
+    for (const word of group) {
+      const others = table.get(word) ?? [];
+      table.set(word, [...new Set([...others, ...group.filter((other) => other !== word)])]);
+    }
+  }
+  return table;
+}
+
+/** A query word's synonyms: the group of the word itself, or of a group word it is an inflected form of ("toplantıları"). */
+export function synonyms(wanted: string): string[] {
+  const groups = synonymTable();
+  const direct = groups.get(wanted);
+  if (direct) return direct;
+  for (const [word, others] of groups) {
+    if (word.length >= 4 && wanted.startsWith(word)) return [...new Set([word, ...others])].filter((one) => one !== wanted);
+  }
+  return [];
+}
+
+// A synonym matches a whole word, or as a prefix when it is long enough not to catch unrelated words ("ev" is not "evet").
+const matchesSynonym = (word: string, synonym: string) => word === synonym || (synonym.length >= 4 && matches(word, synonym));
+
 /** A note's text without its frontmatter and its Markdown marks, on one line. */
 export function plainText(text: string): string {
   return text
@@ -116,10 +147,18 @@ export function search(notes: Iterable<Searchable>, query: string, limit = 20): 
     let score = 0;
     let found = 0;
     for (const want of wanted) {
-      const inTitle = titleWords.filter((word) => matches(word, want)).length;
-      const inText = textWords.filter((word) => matches(word, want)).length;
-      if (inTitle || inText) found += 1;
-      score += inTitle * 5 + Math.min(inText, 20);
+      let inTitle = titleWords.filter((word) => matches(word, want)).length;
+      let inText = textWords.filter((word) => matches(word, want)).length;
+      let weight = 1;
+      if (!inTitle && !inText) {
+        // Only when the word itself is absent: its group stands in, as one word and a little lighter.
+        const others = synonyms(want);
+        inTitle = titleWords.filter((word) => others.some((other) => matchesSynonym(word, other))).length;
+        inText = textWords.filter((word) => others.some((other) => matchesSynonym(word, other))).length;
+        weight = 0.8;
+      }
+      if (inTitle || inText) found += weight;
+      score += (inTitle * 5 + Math.min(inText, 20)) * weight;
     }
     if (!found) continue;
     // Every word found counts far more than one word found often.

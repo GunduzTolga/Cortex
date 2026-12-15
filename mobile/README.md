@@ -6,10 +6,12 @@ Tasarım: [docs/superpowers/specs/2026-12-10-telefon-github-design.md](../docs/s
 ## Ne yapar
 
 - **Pyn:** OpenCode Go anahtarınla sohbet. Pyn notlarında arayabilir, bir notu okuyabilir, açık görevlerine bakabilir.
-  Gelen kutusuna not bırakmak isterse önce sana sorar.
+  Masaüstündeki ajan gibi açılış hafızasıyla başlar: çekirdek not, kuralların (sabitlenenler önce, tek projeye ait
+  olanlar hariç), son oturum kartları ve açık konular. Gelen kutusuna not bırakmak isterse önce sana sorar. Onu
+  düzelttiğinde gelen kutusuna bir "Kural önerisi" notu önerir; masaüstündeki ajan onu `Kurallar.md`'ye işler.
 - **Notlar:** kasanın klasörleri, Obsidian'daki Ananas temasının ikonları ve sade adlarıyla (Gelen Kutusu, Projeler,
   Bilgi…); klasörler tek tek açılır. Telefondaki notlarda Türkçe arama (ı/i, ş/s… aynı sayılır, ek almış sözcük de
-  bulunur). Not masaüstündeki gibi okunur: özellikler kutusu, etiketler, onay kutuları, callout'lar; `[[bağlantı]]`lar
+  bulunur; motorun eşanlam gruplarıyla "ne kadar para istemiştik" fiyat geçen notu bulur). Not masaüstündeki gibi okunur: özellikler kutusu, etiketler, onay kutuları, callout'lar; `[[bağlantı]]`lar
   dokununca açılır.
 - **Görevler:** görev klasörlerindeki açık görevler: gecikmiş, bugün, yakında, tarihsiz. Tarihi olan görev için o gün
   saat 09.00'da bildirim gelir.

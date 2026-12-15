@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, BookOpen, ChevronDown, KeyRound, ListChecks, NotebookPen, Plus, Search } from 'lucide-react';
 import sitting from '../../../tema/ananas/marka/pyn-oturan-512.png';
+import type { Memory } from '../lib/companion';
 import { ChatError, type Message, type Model, SUGGESTED_MODELS, type Step, type VaultTools, listModels, systemPrompt, turn } from '../lib/chat';
 import { setSetting } from '../lib/storage';
 import { PynFace } from './icons';
@@ -77,14 +78,14 @@ const SUGGESTIONS = ['Bugün neler var?', 'Gelen kutumda neler birikti?', 'Açı
 export function Chat({
   model,
   tools,
-  core,
+  memory,
   onSettings,
   onOpen,
   onModel,
 }: {
   model: Model | null;
   tools: VaultTools;
-  core: string | null;
+  memory: Memory;
   onSettings: () => void;
   onOpen: (path: string) => void;
   onModel: () => void;
@@ -126,7 +127,7 @@ export function Chat({
     setError(null);
     setLive([]);
     try {
-      const added = await turn({ ...model, session }, [{ role: 'system', content: systemPrompt(null, core, new Date()) }, ...before], confirmTools, (step) => setLive((now) => [...now, step]));
+      const added = await turn({ ...model, session }, [{ role: 'system', content: systemPrompt(null, memory, new Date()) }, ...before], confirmTools, (step) => setLive((now) => [...now, step]));
       setMessages([...before, ...added]);
     } catch (err) {
       setError(err instanceof ChatError ? err.message : err instanceof Error ? err.message : 'Bir şey ters gitti.');
