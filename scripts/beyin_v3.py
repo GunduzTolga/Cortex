@@ -1283,6 +1283,10 @@ def parser():
     context.add_argument("--jev", action="store_true", help="Explicit optional remote advisor; requires state/jev.json and --project")
     context.add_argument("--compact-json", action="store_true",
                          help="Print the result as one line of UTF-8 JSON: the same data in fewer tokens")
+    feedback = sub.add_parser("feedback", help="Mark a note's current version wrong or stale for this computer; ok clears it")
+    feedback.add_argument("target", nargs="?", help="Note id or vault-relative path")
+    feedback.add_argument("verdict", nargs="?", choices=("ok", "wrong", "stale"))
+    feedback.add_argument("--list", action="store_true", help="List the notes marked wrong or stale")
     review = sub.add_parser("jev-review", help="Advisory source review; never saves or approves a candidate")
     review.add_argument("--file", required=True, help="JSON proposal (maximum 24,000 characters)")
     review.add_argument("--project", required=True)
@@ -1387,7 +1391,7 @@ def main(argv=None, return_result=False):
         # relocate mends the binding the store would refuse to open with ("runtime belongs to another vault").
         engine = load_engine() if args.command not in ("jev", "project-scope", "ingest-server", "relocate") else None
         store = engine.MemoryStore(state, vault, read_only=read_only_context) if engine else None
-        sync = load_sync()(vault, state) if args.command in ("sync", "recover-views", "recap", "receipt", "task-update", "note-create", "note-read", "note-edit", "task-create", "context", "jev-review", "jev-answer", "jev-memory", "history") and not read_only_context else None
+        sync = load_sync()(vault, state) if args.command in ("sync", "recover-views", "recap", "receipt", "task-update", "note-create", "note-read", "note-edit", "task-create", "context", "feedback", "jev-review", "jev-answer", "jev-memory", "history") and not read_only_context else None
         if args.command == "ingest-server":
             _ensure_scripts_path()
             import beyin_v3_ingest_server
@@ -1898,6 +1902,19 @@ def main(argv=None, return_result=False):
                         'warnings': warnings[:20],
                         'truncated': len(warnings) > 20,
                     }
+        elif args.command == "feedback":
+            if args.list == bool(args.target or args.verdict) or (not args.list and not (args.target and args.verdict)):
+                raise ValueError("feedback needs NOTE and ok|wrong|stale, or --list alone")
+            refreshed = sync.sync()
+            if refreshed.get('status') == 'conflict':
+                raise RuntimeError('Feedback blocked: source sync conflict. Run sync to inspect and reconcile, then retry.')
+            _ensure_scripts_path()
+            import beyin_v3_feedback
+            notes, _ = sync.store._eligible("internal", None)
+            if args.list:
+                result = {"flagged": beyin_v3_feedback.flagged(state, notes)}
+            else:
+                result = beyin_v3_feedback.record_feedback(state, notes, args.target, args.verdict)
         elif args.command in ("jev-review", "jev-answer", "jev-memory"):
             from beyin_v3_jev import review_candidate, verify_answer
             max_chars = 32000 if args.command == "jev-answer" else 24000

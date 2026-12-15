@@ -40,6 +40,10 @@ Eski model derleyicisinin kavram/bağlantı üretimini aktif ajan sürdürür. B
 
 Kullanıcının reddettiği `kind: inference` veya `kind: preference` kaydını silme: kaynak frontmatter'ında `validity: rejected`, `rejected_reason` ve `rejected_at` (ISO tarih ya da zaman damgası) tut. Eski `status: rejected` çıkarım/tercih kayıtları da güncel bağlama girmez. Geçmişi bilinçli incelemek için `python3 beyin.py history KAYIT_ID` kullan; geçmişteki iddiayı geçerli tercih diye uygulama. Aynı iddia `Core.md` gibi daha geniş bir güncel kaynakta da yazılıysa o kaynağı ayrıca düzelt. Geçerli bir çıkarıma dayanarak bir seçeneği elemeden önce kullanıcıya o andaki niyetini ayıran tarafsız bir soru sor; kullanıcı soru sorulmamasını veya açık kapsamı istediyse bu isteğe uy.
 
+Bir kayıtta `local_feedback: "wrong"` ya da `"stale"` varsa kullanıcı o notun bu halini yanlış ya da eski diye işaretlemiştir: ona dayanmadan önce kaynağı aç, kullanıcıya doğrusunu sor ve onaylarsa notu düzelt. Not düzenlenince işaret kendiliğinden kalkar. Kullanıcı bir notun yanlış ya da eskidiğini söylerse ve not hemen düzeltilmeyecekse `python3 beyin.py feedback NOT_KIMLIGI_YA_DA_YOLU wrong` (ya da `stale`) çalıştır; doğrulandığında `ok` işareti kaldırır. `python3 beyin.py feedback --list` işaretli notları listeler.
+
+Kullanıcı bir düzeltme ya da kalıcı tercih söylediğinde ("yanlış anladın", "bundan sonra…", "tercih ediyorum…") ve bu bir kural olarak geçerliyse onayını alıp `Kurallar.md`'ye yaz. Yazılmayan düzeltmeler sonraki oturumun açılışında hatırlatılır.
+
 Kullanıcı "son günlerde ne yaptık" gibi yakın dönem sorusu sorarsa `python3 beyin.py recap --days 7` çalıştır. Sonuç ajanların yazdığı receipt iddialarıdır, doğrulanmış olgu değildir; gerekiyorsa listelenen kaynağı aç. Özel kaynak bağlantıları gizlenir ve sayılır; gizleneni tahmin etme.
 
 ## Not ve görev yazma

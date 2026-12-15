@@ -158,6 +158,12 @@ an agent reads roughly half the tokens. Control, bidirectional and line-separato
 characters stay escaped, and a stream that cannot take UTF-8 gets ASCII. Without the
 option the output is unchanged.
 
+`feedback NOTE wrong|stale` marks a note's current version as wrong or outdated on this
+computer (`ok` clears it, `--list` shows the marks). The mark is kept in the runtime state,
+never in the vault, and holds only for the exact bytes that were judged: once the note is
+edited it no longer applies. Context results, the per-turn hook included, then carry
+`local_feedback: "wrong"` or `"stale"` on that record. Ranking and admission do not change.
+
 Results are JSON; command failures return a nonzero exit code. Check both process
 status and returned data. An abstained retrieval is a valid empty answer, not
 evidence that a fact is false. `--audience internal` includes internal and public

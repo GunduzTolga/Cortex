@@ -630,6 +630,17 @@ def human_result(result, command, installed_version=None):
     elif command == 'context':
         records = result.get('records', [])
         message = '\n\n'.join(str(r.get('source', '')) + '\n' + str(r.get('text', '')) for r in records) or 'Eslesen kaynak bulunamadi.'
+    elif command == 'feedback':
+        if 'flagged' in result:
+            rows = result['flagged']
+            message = '\n'.join(('%s: %s%s' % (r.get('verdict'), r.get('source'),
+                                                '' if r.get('current', True) else ' (not o zamandan beri degisti)'))
+                                 for r in rows) or 'Yanlis ya da eski isaretli not yok.'
+        elif result.get('verdict') == 'ok':
+            message = 'Isaret kaldirildi: ' + str(result.get('source'))
+        else:
+            message = ('Not isaretlendi (' + str(result.get('verdict')) + '): ' + str(result.get('source')) +
+                       '. Not duzenlenince isaret kendiliginden kalkar.')
     elif command == 'project-scope':
         action = result.get('action', 'list')
         if action == 'list':
