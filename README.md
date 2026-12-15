@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="Sürüm 1.0.69" src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-1.0.69-FEC104">
+  <img alt="Sürüm 1.0.70" src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-1.0.70-FEC104">
   <img alt="Windows uygulaması" src="https://img.shields.io/badge/uygulama-Windows-1B1712">
   <img alt="Motor: Windows, macOS, Linux" src="https://img.shields.io/badge/motor-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-1B1712">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-1B1712">
@@ -196,6 +196,7 @@ Tam açıklama: [Gizlilik ve güvenlik](docs/KULLANIM.md#gizlilik-ve-güvenlik).
 
 | Sürüm | Öne çıkan |
 | --- | --- |
+| [1.0.70](docs/v3/releases/1.0.70.md) | Öncülün 3.26 arama iyileştirmeleri: tarihli kayıtlar günüyle ayrılıyor, ayrıntılı soruda genel başlıklı not öne geçmiyor. Bir notu yanlış ya da eski diye işaretleyen `feedback` komutu; kurala yazılmamış düzeltmeler açılışta hatırlatılıyor. Telefondaki Pyn kuralları, son oturumu ve açık konuları biliyor; telefon araması eşanlamlıları buluyor. Piksel ofis ekranının adı Ofis. |
 | [1.0.69](docs/v3/releases/1.0.69.md) | Öncülün 3.17–3.24 düzeltmeleri: gizli notlar her yazımla (`gizli: evet`, `private: true`, `#gizli`) gizli kalıyor; 50'yi aşkın yeni anahtar biçimi ve Türkçe parola adları maskeleniyor; okunamayan klasör, bozuk kanca kaydı ve Web Clipper veri kaybettirmiyor; BOM'lu dosyalar kurulumu durdurmuyor; sabitlenebilen kurallar, sıkıştırmadan sonra kendi devir kartı ve `context --compact-json`. Toplama sunucusu yalnız kendi bilgisayarının adıyla gelen isteklere yanıt veriyor (DNS rebinding reddediliyor); iş akışlarındaki eylemler işleme sabitlendi. |
 | [1.0.68](docs/v3/releases/1.0.68.md) | Kesik yapıştırılmış bir özel anahtarın gövdesi, GitLab jetonu (`glpat-`) ve `Authorization: token` artık notlarda maskeleniyor; en yeni kurallarını sona yazan, açılışta bunların korunmasını isteğe bağlı bir işaretle seçebiliyor ve `doctor` hangi kuralların atlandığını numarasıyla söylüyor. |
 | [1.0.67](docs/v3/releases/1.0.67.md) | Açılış, "Hey Pyn"den pencereye ve konuşmadan yazıya geçen süreler bilgisayardaki bir dosyaya yazılıyor (söylenen hiçbir şey yazılmadan); kasa eşitlemesi PHP kodundaki `Password::sendResetLink(...)` gibi statik çağrıları parola sanıp durmuyor; oturum bağlamındaki saat testlerde sabitlenebiliyor. |
