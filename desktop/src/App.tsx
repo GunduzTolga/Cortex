@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import type { AppUpdate } from '@shared/api';
 import { appLanguage } from '@shared/language';
 import { engineAction } from '@shared/setup';
-import { BookOpen, Building2, FolderOpen, MessageCircle, Network, Settings } from 'lucide-react';
+import { BookOpen, Building2, FolderOpen, MessageCircle, Network, ScanFace, Settings } from 'lucide-react';
 import logo from '../../tema/ananas/marka/pyn-logo-512.png';
 import smallLogo from '../../tema/ananas/marka/pyn-logo-96.png';
 import { translate, type Key } from './i18n';
@@ -13,6 +13,7 @@ import { useChat, waitingChats } from './chat/chatStore';
 import { NotesView } from './notes/NotesView';
 import { GraphView } from './notes/GraphView';
 import { OfficeView } from './office/OfficeView';
+import { AvatarView } from './avatar/AvatarView';
 import { Onboarding } from './onboarding/Onboarding';
 import { NotesDialogs } from './notes/NotesMenus';
 import { useNotes } from './notes/notesStore';
@@ -314,6 +315,7 @@ function VaultScreen({ name, missing }: { name: string; missing: boolean }) {
     ['notes', <BookOpen key="notes" size={13} />, 'app.view.notes'],
     ['graph', <Network key="graph" size={13} />, 'app.view.graph'],
     ['office', <Building2 key="office" size={13} />, 'app.view.office'],
+    ['karakter', <ScanFace key="karakter" size={13} />, 'app.view.karakter'],
   ];
 
   return (
@@ -396,6 +398,11 @@ function VaultScreen({ name, missing }: { name: string; missing: boolean }) {
             {shown.has('office') ? (
               <div className="kg-layer absolute inset-0" style={view === 'office' ? undefined : { visibility: 'hidden' }} aria-hidden={view !== 'office'}>
                 <OfficeView visible={view === 'office'} />
+              </div>
+            ) : null}
+            {shown.has('karakter') ? (
+              <div className="kg-layer absolute inset-0" style={view === 'karakter' ? undefined : { visibility: 'hidden' }} aria-hidden={view !== 'karakter'}>
+                <AvatarView visible={view === 'karakter'} />
               </div>
             ) : null}
           </>
