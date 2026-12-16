@@ -331,3 +331,10 @@ body {
 .note [data-callout='cite'] {
   --callout: var(--color-muted);
 }
+
+/* Pinea's home screen: the desktop's gold lines rising from the bottom right corner, faint on the paper. */
+.pinea-zemin {
+  background:
+    repeating-linear-gradient(135deg, transparent 0 46px, color-mix(in srgb, var(--color-gold) 22%, transparent) 46px 47px) bottom right / 70% 45% no-repeat,
+    radial-gradient(120% 60% at 100% 100%, color-mix(in srgb, var(--color-gold) 12%, transparent), transparent 70%);
+}

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Browser } from '@capacitor/browser';
-import { ChevronRight, KeyRound, LogOut, RefreshCw, Trash2 } from 'lucide-react';
+import { App as Native } from '@capacitor/app';
+import { ChevronRight, House, KeyRound, LogOut, RefreshCw, Trash2 } from 'lucide-react';
 import { DEFAULT_BASE, DEFAULT_MODEL, KEY_NAME as KEY, SUGGESTED_MODELS, listModels } from '../lib/chat';
+import { type HomeState, PineaLauncher, launcherAvailable } from '../lib/launcherNative';
 import { getSecret, getSetting, removeSecret, setSecret, setSetting } from '../lib/storage';
 import { Banner, Button, Spinner, inputClass } from './kit';
 import { ModelPicker, describe } from './ModelPicker';
@@ -17,6 +19,8 @@ export function Settings(props: {
   onChangeRepo: () => void;
   onSignOut: () => void;
   onModel: () => void;
+  home: boolean;
+  onHome: (on: boolean) => void;
 }) {
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [key, setKey] = useState('');
@@ -152,6 +156,8 @@ export function Settings(props: {
         </details>
       </section>
 
+      {launcherAvailable() ? <HomeSection home={props.home} onHome={props.onHome} /> : null}
+
       <section className="space-y-2">
         <h2 className="label text-muted">Hesap</h2>
         <Button tone="danger" className="w-full" onClick={props.onSignOut}>
@@ -161,5 +167,88 @@ export function Settings(props: {
 
       <p className="text-center text-[12px] text-dim">Cortex Telefon {__APP_VERSION__}</p>
     </div>
+  );
+}
+
+/**
+ * Cortex as the phone's home screen. Turning it on only lets Android offer Cortex as a home app; the choice itself is
+ * made on Android's own page, and turning it off here takes Cortex out of that list again.
+ */
+function HomeSection({ home, onHome }: { home: boolean; onHome: (on: boolean) => void }) {
+  const [state, setState] = useState<HomeState | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const read = async () => {
+    try {
+      setState(await PineaLauncher.homeState());
+    } catch (err) {
+      setProblem(err instanceof Error ? err.message : 'Ana ekran durumu okunamadı.');
+    }
+  };
+
+  // Back from Android's settings: what was chosen there.
+  useEffect(() => {
+    void read();
+    const listener = Native.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) void read();
+    });
+    return () => void listener.then((one) => one.remove());
+  }, []);
+
+  const turnOn = async () => {
+    setProblem(null);
+    try {
+      await PineaLauncher.setHomeEnabled({ enabled: true });
+      setSetting('launcher', 'on');
+      onHome(true);
+      await PineaLauncher.openHomeSettings();
+    } catch (err) {
+      setProblem(err instanceof Error ? err.message : 'Ana ekran açılamadı.');
+    }
+    void read();
+  };
+
+  const turnOff = async () => {
+    setProblem(null);
+    try {
+      await PineaLauncher.setHomeEnabled({ enabled: false });
+    } catch (err) {
+      setProblem(err instanceof Error ? err.message : 'Ana ekran kapatılamadı.');
+    }
+    setSetting('launcher', null);
+    onHome(false);
+    void read();
+  };
+
+  const on = home && state?.enabled;
+
+  return (
+    <section className="space-y-2">
+      <h2 className="label text-muted">Ana ekran: Pinea</h2>
+      <div className="rounded-xl border border-line bg-paper-2 px-4 py-3">
+        <p className="flex items-center gap-2 font-semibold">
+          <House size={16} className={state?.isDefault ? 'text-good' : 'text-dim'} />
+          {state === null ? 'Okunuyor…' : state.isDefault ? 'Cortex telefonun ana ekranı' : on ? 'Açık, ama ana ekran olarak seçilmedi' : 'Kapalı'}
+        </p>
+        <p className="mt-1 text-[13px] leading-relaxed text-muted">
+          Cortex telefonun ana ekranı olur: saat, uygulamaların ve tek çubuktan uygulama arama ya da Pyn’e soru. Seçimi Android’in kendi ayarlarında yaparsın.
+        </p>
+      </div>
+      {on ? (
+        <div className="flex gap-2">
+          <Button className="flex-1" onClick={() => void PineaLauncher.openHomeSettings()}>
+            Ana ekran seçimi
+          </Button>
+          <Button tone="danger" className="flex-1" onClick={() => void turnOff()}>
+            Kapat
+          </Button>
+        </div>
+      ) : (
+        <Button tone="gold" className="w-full" onClick={() => void turnOn()}>
+          Cortex’i ana ekran yap
+        </Button>
+      )}
+      {problem ? <Banner tone="bad">{problem}</Banner> : null}
+    </section>
   );
 }

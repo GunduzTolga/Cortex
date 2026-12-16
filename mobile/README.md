@@ -17,6 +17,10 @@ Tasarım: [docs/superpowers/specs/2026-12-10-telefon-github-design.md](../docs/s
   saat 09.00'da bildirim gelir.
 - **Hızlı not (+):** gelen kutusuna (`📥 000-Inbox/Yakala/`) masaüstünün Yakala kartıyla aynı biçimde yeni bir not.
   Sesli not için klavyenin mikrofonu yazı alanına dikte eder.
+- **Ana ekran (Pinea):** Ayarlar'dan açılırsa Cortex telefonun ana ekranı olabilir: saat, tek çubuk (bir sözcük
+  yazıp Enter'a basınca o uygulama açılır, gerisi Pyn'e soru olarak gider), sık açtıkların ve bütün uygulamalar.
+  Kurulunca kapalıdır; açınca da ana ekran seçimini Android'in kendi ayarlarında sen yaparsın. Ayarlar'dan
+  kapatınca Cortex ana ekran listesinden çıkar. Yazdıkların yalnız Pyn'e gider; uygulama listesi telefonda kalır.
 
 Görünüş masaüstününki: kâğıt ve mürekkep, Pinea sarısı, başlıklarda Fraunces, etiketlerde JetBrains Mono, Pyn'in
 yüzü cevaplarının yanında. Telefon koyu temadaysa uygulama da koyu açılır. Uygulama ikonu Android'in temalı ikonlarında

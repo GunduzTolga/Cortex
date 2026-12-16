@@ -82,6 +82,7 @@ export function Chat({
   onSettings,
   onOpen,
   onModel,
+  ask: incoming,
 }: {
   model: Model | null;
   tools: VaultTools;
@@ -89,6 +90,8 @@ export function Chat({
   onSettings: () => void;
   onOpen: (path: string) => void;
   onModel: () => void;
+  /** A question typed on the home screen; a new id is a new question. */
+  ask?: { id: number; text: string } | null;
 }) {
   const [messages, setMessages] = useState<Message[]>(load);
   const [session, setSession] = useState(() => sessionId());
@@ -116,8 +119,8 @@ export function Chat({
     confirm: (title, text) => new Promise<boolean>((resolve) => setAsking({ title, text, answer: resolve })),
   };
 
-  const send = async () => {
-    const text = draft.trim();
+  const send = async (given?: string) => {
+    const text = (given ?? draft).trim();
     if (!text || busy || !model) return;
     const asked: Message = { role: 'user', content: text };
     const before = [...messages, asked];
@@ -135,6 +138,15 @@ export function Chat({
     setLive([]);
     setBusy(false);
   };
+
+  // The home screen's question is sent as if typed here; without a model (or mid-turn) it waits in the box.
+  const taken = useRef<number | null>(null);
+  useEffect(() => {
+    if (!incoming || taken.current === incoming.id) return;
+    taken.current = incoming.id;
+    if (model && !busy) void send(incoming.text);
+    else setDraft(incoming.text);
+  }, [incoming]);
 
   const shown = shownOf(messages);
   // Pyn's turns as the desktop shows them: one face beside each run of steps and answers.

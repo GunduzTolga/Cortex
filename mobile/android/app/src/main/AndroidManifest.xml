@@ -27,6 +27,23 @@
 
         </activity>
 
+        <!-- Pinea's home screen. Off until the person turns it on in Settings (PineaLauncherPlugin.setHomeEnabled);
+             then Android lists Cortex as a home app, and the choice is still made in Android's own settings. -->
+        <activity-alias
+            android:name=".PineaHome"
+            android:targetActivity=".MainActivity"
+            android:label="@string/title_activity_main"
+            android:enabled="false"
+            android:exported="true">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+
+        </activity-alias>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -37,6 +54,14 @@
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
     </application>
+
+    <!-- The home screen lists the apps that have a launcher entry (package visibility, Android 11+). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <!-- Permissions -->
 

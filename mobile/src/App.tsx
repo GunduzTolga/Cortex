@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as Native } from '@capacitor/app';
-import { ListChecks, MessageCircle, NotebookText, Plus, Settings as Gear } from 'lucide-react';
+import { House, ListChecks, MessageCircle, NotebookText, Plus, Settings as Gear } from 'lucide-react';
 import { DEFAULT_BASE, DEFAULT_MODEL, KEY_NAME, type Model, type VaultTools } from './lib/chat';
 import { GithubError, type Repo, signOut, signedIn } from './lib/github';
 import { scheduleReminders } from './lib/notify';
@@ -9,8 +9,10 @@ import { type Searchable, search } from './lib/search';
 import { getSecret, getSetting, setSetting } from './lib/storage';
 import { type Task, sortTasks } from './lib/tasks';
 import { type SyncProgress, captureNote, forgetVault, loadVault, noteText, openTasks, searchable, syncVault, vaultState } from './lib/vault';
+import { PineaLauncher, launcherAvailable } from './lib/launcherNative';
 import { Capture } from './ui/Capture';
 import { Chat } from './ui/Chat';
+import { Launcher } from './ui/Launcher';
 import { Banner, Button, Spinner } from './ui/kit';
 import { NoteView } from './ui/NoteView';
 import { Notes } from './ui/Notes';
@@ -26,10 +28,13 @@ import { parentOf } from './lib/folders';
  * person's own OpenCode Go key. Nothing here edits or deletes a note.
  */
 
-type Tab = 'pyn' | 'notlar' | 'gorevler' | 'ayarlar';
+type Tab = 'ana' | 'pyn' | 'notlar' | 'gorevler' | 'ayarlar';
 
 /** Back from the background after this long, the vault is synced again. */
 const STALE_MS = 3 * 60 * 1000;
+
+/** Shown first only while Cortex is the phone's home screen (Settings › Ana ekran). */
+const HOME_TAB = { id: 'ana' as Tab, label: 'Ana ekran', Icon: House };
 
 const TABS: Array<{ id: Tab; label: string; Icon: typeof MessageCircle }> = [
   { id: 'pyn', label: 'Pyn', Icon: MessageCircle },
@@ -59,7 +64,9 @@ function syncError(err: unknown): Problem {
 export function App() {
   const [phase, setPhase] = useState<'loading' | 'setup' | 'main'>('loading');
   const [repo, setRepo] = useState<string | null>(getSetting('repo'));
-  const [tab, setTab] = useState<Tab>('pyn');
+  const [home, setHome] = useState(() => launcherAvailable() && getSetting('launcher') === 'on');
+  const [tab, setTab] = useState<Tab>(home ? 'ana' : 'pyn');
+  const [pynAsk, setPynAsk] = useState<{ id: number; text: string } | null>(null);
   const [notes, setNotes] = useState<Searchable[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [memory, setMemory] = useState<Memory>(EMPTY_MEMORY);
@@ -137,15 +144,41 @@ export function App() {
     return () => void listener.then((one) => one.remove());
   }, [phase, sync]);
 
-  // Android's back: the open note, then the sheet, then the first tab, then out.
+  // Opened by the home button, or the home button pressed while open: the home screen, with nothing left on top.
+  useEffect(() => {
+    if (!launcherAvailable()) return;
+    void PineaLauncher.homeState()
+      .then((state) => {
+        if (!state.enabled && getSetting('launcher') === 'on') {
+          setSetting('launcher', null);
+          setHome(false);
+        } else if (state.enabled && state.openedAsHome) {
+          setHome(true);
+          setTab('ana');
+        }
+      })
+      .catch(() => undefined);
+    const listener = PineaLauncher.addListener('home', () => {
+      setOpened([]);
+      setCapturing(false);
+      setHome(true);
+      setTab('ana');
+    });
+    return () => void listener.then((one) => one.remove());
+  }, []);
+
+  const first: Tab = home ? 'ana' : 'pyn';
+  const tabs = home ? [HOME_TAB, ...TABS] : TABS;
+
+  // Android's back: the open note, then the sheet, then the first tab, then out (never out of the home screen).
   const back = useRef<() => void>(() => undefined);
   back.current = () => {
     if (opened.length) setOpened((now) => now.slice(0, -1));
     else if (capturing) setCapturing(false);
     else if (phase === 'setup' && repo) setPhase('main');
     else if (tab === 'notlar' && folder) setFolder(parentOf(folder) ?? '');
-    else if (tab !== 'pyn') setTab('pyn');
-    else void Native.exitApp();
+    else if (tab !== first) setTab(first);
+    else if (!home) void Native.exitApp();
   };
   useEffect(() => {
     const listener = Native.addListener('backButton', () => back.current());
@@ -215,7 +248,7 @@ export function App() {
     setMemory(EMPTY_MEMORY);
     setRepo(null);
     setReminders(0);
-    setTab('pyn');
+    setTab(first);
     setPhase('setup');
   };
 
@@ -239,7 +272,7 @@ export function App() {
 
   return (
     <div className="flex h-[100dvh] flex-col">
-      <header className="safe-top border-b border-line bg-paper">
+      <header className={`safe-top border-b border-line bg-paper${tab === 'ana' ? ' hidden' : ''}`}>
         <div className="flex items-center gap-3 px-4 py-2.5">
           <PynFace size={34} busy={syncing} />
           <div className="min-w-0 flex-1">
@@ -276,7 +309,7 @@ export function App() {
       ) : null}
 
       <main className="min-h-0 flex-1 overflow-y-auto">
-        {firstSync ? (
+        {firstSync && tab !== 'ana' ? (
           <div className="flex flex-col items-center gap-3 px-8 py-16 text-center">
             <Spinner size={26} />
             <p className="font-semibold">Kasa ilk kez telefona alınıyor</p>
@@ -286,9 +319,20 @@ export function App() {
         ) : null}
         {/* Pyn stays mounted on the other tabs: a turn in progress, or a write waiting for approval, is not lost. */}
         <div className={firstSync || tab !== 'pyn' ? 'hidden' : 'h-full'}>
-          <Chat model={model} tools={tools} memory={memory} onSettings={() => setTab('ayarlar')} onOpen={(path) => setOpened([path])} onModel={() => void loadModel()} />
+          <Chat model={model} tools={tools} memory={memory} ask={pynAsk} onSettings={() => setTab('ayarlar')} onOpen={(path) => setOpened([path])} onModel={() => void loadModel()} />
         </div>
-        {firstSync || tab === 'pyn' ? null : tab === 'notlar' ? (
+        {home ? (
+          <div className={tab === 'ana' ? 'h-full' : 'hidden'}>
+            <Launcher
+              active={tab === 'ana'}
+              onAsk={(text) => {
+                setPynAsk({ id: Date.now(), text });
+                setTab('pyn');
+              }}
+            />
+          </div>
+        ) : null}
+        {firstSync || tab === 'pyn' || tab === 'ana' ? null : tab === 'notlar' ? (
           <Notes notes={notes} folder={folder} onFolder={setFolder} onOpen={(path) => setOpened([path])} />
         ) : tab === 'gorevler' ? (
           <Tasks tasks={tasks} onOpen={(path) => setOpened([path])} />
@@ -303,13 +347,15 @@ export function App() {
             onChangeRepo={() => setPhase('setup')}
             onSignOut={() => void leave()}
             onModel={() => void loadModel()}
+            home={home}
+            onHome={setHome}
           />
         )}
       </main>
 
       <nav className="safe-bottom border-t border-line bg-paper">
-        <div className="grid grid-cols-4">
-          {TABS.map(({ id, label, Icon }) => (
+        <div className={`grid ${home ? 'grid-cols-5' : 'grid-cols-4'}`}>
+          {tabs.map(({ id, label, Icon }) => (
             <button
               key={id}
               type="button"
