@@ -1743,6 +1743,20 @@ check(
   'nothing was written into what is hidden',
   fs.readFileSync(vaultNote('.hidden/Secret.md'), 'utf8') === hiddenBefore && fs.readFileSync(vaultNote('.obsidian/workspace.json'), 'utf8') === obsidianBefore,
 );
+/*
+  The karakter (src/avatar/): Pyn with a face, the glowing head drawn in code until a model is
+  loaded. It says what is typed; on a runner with no voice for the language its lips move
+  without sound, and it says so. A WebGL or content-policy failure shows as a logged error below.
+*/
+console.log('\nKarakter');
+await page.locator('[data-app-view="karakter"]').click();
+check('the karakter opens in its own tab, its stage drawn', await shownSoon(page.locator('[data-karakter-stage] canvas')));
+await page.locator('[data-karakter-text]').fill('Merhaba Tolga, ben Pyn.');
+await page.locator('[data-karakter-say]').click();
+check('it speaks what is typed, with a Stop button while it does', await shownSoon(page.locator('[data-karakter-stop]'), 3_000));
+await page.waitForTimeout(500);
+await shoot('19-karakter.png');
+check('and it has finished a few seconds later', await shownSoon(page.locator('[data-karakter-say]'), 20_000));
 // The graph left in front: the app opens on it again, with neither the notes nor the chat drawn to read the vault for it.
 await page.locator('[data-app-view="graph"]').click();
 
