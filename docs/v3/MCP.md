@@ -103,15 +103,18 @@ Bu sunucu, ortak kasanın GitHub deposu üzerinde buradaki dört aracı verir: `
   `CORTEX_BULUT_CACHE`) GitHub'dan alır. Dizini motorun kendi eşitlemesiyle kurar. Kopya bir dakikadan eskiyse ya da
   bu oturum bir not yazdıysa, sonraki okumadan önce yenilenir. Arama ve bağlam motorun kendisidir: `visibility:
   private` notlar hiç dönmez, bilinen sır biçimleri maskelenir, dışarıdan gelen içerik güvenilmez diye işaretlenir.
-  Kopya deponun tamamını, gizli notlar dahil, bu makinenin diskinde tutar. Yalnız önbellektir: içine yazılmaz,
-  gönderilmez, oturum bitince makineyle birlikte gider.
-- **Yazma.** Her not kasanın deposuna yeni bir dosya olarak gider, telefonun yazdığı gibi. Masaüstü ve sunucu notu
-  bir sonraki eşitlemede alır. Var olan bir dosyanın üzerine sha'sı olmadan yazılamaz ve sunucu hiç sha göndermez, yani
-  var olan not ezilmez.
+  Kopya deponun tamamını, gizli notlar dahil, bu makinenin diskinde tutar; bulutta oturum bitince makineyle birlikte
+  gider.
+- **Yazma.** Yeni not aynı kopyada, GitHub'daki en son hâlin üstüne yeni bir dosya olarak eklenir. Commit'lenir ve
+  hemen gönderilir (`git push`), telefonun not eklemesi gibi. Masaüstü ve sunucu notu bir sonraki eşitlemede alır.
+  Bulut oturumunun ağı GitHub'ın dosya API'sine yazmaya izin vermez, `git push`'a verir; bu yüzden yazma git ile
+  olur. O arada başka biri gönderdiyse yazma yeni hâlin üstünde yeniden denenir. Gönderim reddedilirse not kopyadan da
+  atılır: kopyada GitHub'da olmayan hiçbir şey kalmaz. Var olan bir notun üzerine yazılmaz.
 - **Hangi depo.** `CORTEX_VAULT_REPO` ortam değişkeni (`sahip/ad`). O yoksa bu deponun sahibinin `Cortex-Vault`
   deposu.
-- **Ne gerekir.** Oturuma kasa deposu yazma izniyle eklenmiş olmalı. `git` ve `gh` de hazır olmalı; bulut oturumu
-  bunları kendisi verir. Depo görülemiyorsa ya da yazma izni yoksa araç bunu tek cümleyle söyler, başka bir şey denemez.
+- **Ne gerekir.** Oturuma kasa deposu yazma izniyle eklenmiş olmalı ve `git` hazır olmalı; bulut oturumu ikisini de
+  kendisi verir. Bilgisayarda git'in kendi GitHub girişi kullanılır. Depo görülemiyorsa ya da yazma izni yoksa araç
+  bunu tek cümleyle söyler, başka bir şey denemez.
 - **Ne zaman geçerli olur.** `.mcp.json` oturum açılırken, oturumun başladığı daldan okunur. Bu yüzden ana dala
   girmeden yeni oturumlarda görünmez.
 - **Onay.** Claude Code `mcp__cortex-bulut__capture` ve `mcp__cortex-bulut__note_create` için her seferinde sorar.
