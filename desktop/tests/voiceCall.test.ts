@@ -143,7 +143,8 @@ function helperRun(env: Record<string, string> = {}) {
   const events: VoiceCallEvent[] = [];
   const launch = { command: process.execPath, args: [HELPER], cwd: dir, env: { ...process.env, FAKE_VOICE_LOG: log, ...env } };
   const logged = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : []);
-  return { dir, events, launch, logged, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  // On Windows the folder cannot go while the helper, started in it, is still on its way out (EBUSY): tried again.
+  return { dir, events, launch, logged, cleanup: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }) };
 }
 
 async function until(what: () => boolean, label: string, wait = 5_000): Promise<void> {
@@ -227,6 +228,7 @@ test('the microphone that cannot record is said; a call with no helper to start 
     fail('NotAllowedError: Permission denied');
     assert.deepEqual(run.events.at(-1), { type: 'microphone', message: 'NotAllowedError: Permission denied' });
     call.end();
+    await until(() => run.logged().includes('bitti'), 'the helper ended');
   } finally {
     run.cleanup();
   }
