@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Download, Info, PencilLine, Plus, ShieldQuestion, Trash2, X } from 'lucide-react';
+import { BookOpen, Download, Globe, Info, PencilLine, Plus, ShieldQuestion, Trash2, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 // Pyn greeting in a new chat: the logo itself; the seal (it, on its paper disc) stays the app's icon.
 import face from '../../../tema/ananas/marka/pyn-logo-512.png';
-import type { ChatSummary, CliId } from '@shared/chat';
+import { PAGE_HELD_CLIS, type ChatSummary, type CliId } from '@shared/chat';
 import { messageOf } from '@shared/ipcError';
 import type { Key } from '../i18n';
 import { useLanguage, useT } from '../i18n/useT';
@@ -13,6 +13,8 @@ import { useApp } from '../store/app';
 import { useSetup } from '../store/setup';
 import { useView } from '../store/view';
 import { Button, Spinner } from '../ui/ui';
+import { BrowserPane } from './BrowserPane';
+import { useBrowserPanel } from './browserPanelStore';
 import { installFailedKey, toolName } from './AuthDialog';
 import { useChat, waitingChats } from './chatStore';
 import { closeMemoryNote, memoryNoteClosed, memoryOff } from './memoryNote';
@@ -191,6 +193,7 @@ function MemoryOffNote({ cli, big }: { cli: CliId | null; big: boolean }) {
 
 export function ChatView({ visible }: { visible: boolean }) {
   const t = useT();
+  const askFirst = useConfirm();
   const toast = useApp((s) => s.toast);
   const state = useChat();
   const { clis, active, open, cli, drafts, error, auth } = state;
@@ -210,6 +213,9 @@ export function ChatView({ visible }: { visible: boolean }) {
   );
   const side = state.side;
   const draftKey = active ?? 'new';
+  // The browser beside the chat (src/chat/BrowserPane.tsx): shown, the page takes the room and the chat narrows beside it.
+  const browserShown = useBrowserPanel((s) => s.shown);
+  const addedPage = useBrowserPanel((s) => s.page);
 
   useEffect(() => {
     void useChat.getState().boot();
@@ -308,7 +314,22 @@ export function ChatView({ visible }: { visible: boolean }) {
       chatKey={draftKey}
       draft={drafts[draftKey] ?? ''}
       onDraft={(text) => state.setDraft(draftKey, text)}
-      onSend={(text, attachments) => state.send(text, false, attachments)}
+      onSend={async (text, attachments) => {
+        // A page to a tool not held to asking after it goes only when the person, warned, says so (electron/services/chat.ts).
+        const tool = summary?.cli ?? cli;
+        let unguarded = false;
+        if (addedPage && tool && !PAGE_HELD_CLIS.includes(tool)) {
+          const name = clis.find((one) => one.id === tool)?.name ?? toolName(tool, t) ?? tool;
+          const yes = await askFirst({ title: t('browser.unguarded.title'), detail: t('browser.unguarded.body', { tool: name }), action: t('browser.unguarded.send') });
+          if (!yes) return false;
+          unguarded = true;
+        }
+        const sent = await state.send(text, false, attachments, addedPage?.id, unguarded);
+        if (sent && addedPage) useBrowserPanel.getState().pageSent();
+        return sent;
+      }}
+      page={addedPage}
+      onDropPage={() => useBrowserPanel.getState().dropPage()}
       onStop={() => state.cancel()}
       running={Boolean(chat?.running)}
       clis={clis}
@@ -326,25 +347,30 @@ export function ChatView({ visible }: { visible: boolean }) {
     />
   );
 
+  const corner =
+    'flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-paper-2 px-2.5 py-1 text-[11.5px] text-zinc-500 shadow-[0_1px_2px_rgba(27,23,18,0.06)] hover:border-zinc-400 hover:text-darkDelegation';
   return (
     <div className="flex h-full min-h-0" data-chat-view>
-      <ChatList />
-      <main className="relative flex min-w-0 flex-1 flex-col">
-        {chat ? (
-          <>
-            {!side.open ? (
-              <button
-                type="button"
-                onClick={() => state.showSide()}
-                title={t('chat.side.title')}
-                className="absolute right-4 top-3 z-10 flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-paper-2 px-2.5 py-1 text-[11.5px] text-zinc-500 shadow-[0_1px_2px_rgba(27,23,18,0.06)] hover:border-zinc-400 hover:text-darkDelegation"
-                data-chat-side-toggle
-              >
+      {/* With the browser shown, the page takes the list's room, as in the person's picture: the page wide, the chat beside it. */}
+      {browserShown ? <BrowserPane visible={visible} /> : <ChatList />}
+      <main className={browserShown ? 'relative flex w-[min(30rem,42%)] min-w-[22rem] shrink-0 flex-col' : 'relative flex min-w-0 flex-1 flex-col'} data-chat-main>
+        {!browserShown ? (
+          <div className="absolute right-4 top-3 z-10 flex gap-1.5">
+            <button type="button" onClick={() => void useBrowserPanel.getState().show()} title={t('browser.toggle.title')} className={corner} data-browser-toggle>
+              <Globe size={13} />
+              {t('browser.toggle')}
+            </button>
+            {chat && !side.open ? (
+              <button type="button" onClick={() => state.showSide()} title={t('chat.side.title')} className={corner} data-chat-side-toggle>
                 <BookOpen size={13} />
                 {t('chat.side.toggle')}
                 {touched.length ? <span className="rounded-full bg-zinc-100 px-1.5 text-[10px] font-semibold tabular-nums text-zinc-600">{touched.length}</span> : null}
               </button>
             ) : null}
+          </div>
+        ) : null}
+        {chat ? (
+          <>
             {/* Keyed by its chat: another chat opens at its last message and follows its answer, not at the scroll of the one before. */}
             <Transcript key={active} turns={turns} running={chat.running} onSignIn={() => summary && state.openAuth(summary.cli)} onRetry={(text) => {
                 void state.send(text, true);
@@ -424,7 +450,7 @@ export function ChatView({ visible }: { visible: boolean }) {
           </div>
         )}
       </main>
-      {chat && side.open ? <SidePane notes={touched} /> : null}
+      {chat && side.open && !browserShown ? <SidePane notes={touched} /> : null}
     </div>
   );
 }

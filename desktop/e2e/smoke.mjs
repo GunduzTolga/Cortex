@@ -396,7 +396,7 @@ const windowAlone = await page.evaluate(async () => {
   });
   return { node: typeof require + typeof process, bridge: Object.keys(window.cortex).sort(), fetched, image, opened: window.open('https://example.com/') === null };
 });
-check('the page has no node in it, and only the bridge', windowAlone.node === 'undefinedundefined' && windowAlone.bridge.join(',') === 'bootstrap,browserLink,chat,github,hermes,mcp,notes,office,on,settings,setup,tailnet,telegram,update,vault,vaultSync');
+check('the page has no node in it, and only the bridge', windowAlone.node === 'undefinedundefined' && windowAlone.bridge.join(',') === 'bootstrap,browserLink,browserPanel,chat,github,hermes,mcp,notes,office,on,settings,setup,tailnet,telegram,update,vault,vaultSync');
 check('it reaches nothing on the network: no request, no image', windowAlone.fetched === 'blocked' && windowAlone.image === 'blocked');
 check('and opens no window of its own', windowAlone.opened && app.windows().length === 1);
 
@@ -1305,6 +1305,165 @@ await page.locator('[data-chat-input]').fill('');
 await shoot('13b-lmstudio.png');
 
 /*
+  The browser beside the chat (electron/services/browserPanel.ts, src/chat/BrowserPane.tsx): a page of this run's,
+  opened in the pane on the chat's left, in a session of its own; only web addresses are followed, a new window opens
+  in the pane, and the page is added to the next message by the person's button - its text goes to the tool, the chat
+  shows its name. A dialog over the pane hides the page, which is drawn above the window's own.
+*/
+console.log('\nThe browser beside the chat');
+const siteAgents = [];
+const site = http.createServer((request, response) => {
+  siteAgents.push(String(request.headers['user-agent'] ?? ''));
+  response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': 'oturum=e2e; Path=/' });
+  if (request.url === '/ikinci') response.end('<!doctype html><title>İkinci sayfa</title><p>Burası ikinci.</p>');
+  else
+    response.end(
+      '<!doctype html><title>Sipariş 4711</title><h1>Sipariş 4711</h1><p>Teslim: E2E-PANEL-24-ARALIK</p>' +
+        '<a id="dosya" href="file:///etc/hosts">dosya</a> <a id="yeni" href="/ikinci" target="_blank">yeni pencere</a>',
+    );
+});
+await new Promise((done) => site.listen(0, '127.0.0.1', done));
+const sitePort = site.address().port;
+const siteBase = `http://127.0.0.1:${sitePort}`;
+// The pane's page as the main process has it: the view on the window, its session, where it is drawn.
+const panelSeen = () =>
+  setInMain(({ BrowserWindow, session }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    const own = session.fromPartition('persist:pyn-tarayici');
+    const view = win.contentView.children.find((one) => one.webContents && one.webContents.session === own);
+    if (!view) return { windows: BrowserWindow.getAllWindows().length, view: false };
+    const contents = view.webContents;
+    return {
+      windows: BrowserWindow.getAllWindows().length,
+      view: true,
+      url: contents.getURL(),
+      title: contents.getTitle(),
+      visible: view.getVisible(),
+      bounds: view.getBounds(),
+      notDefault: contents.session !== session.defaultSession,
+    };
+  });
+const panelSoon = async (test, timeout = 15_000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await new Promise((done) => setTimeout(done, 150))) {
+    const seen = await panelSeen();
+    if (test(seen)) return seen;
+  }
+  return null;
+};
+await page.locator('[data-browser-toggle]').click();
+check(
+  'the browser opens beside the chat, on its left, and asks for an address: no page is loaded unasked',
+  (await shownSoon(page.locator('[data-browser-pane] [data-browser-start]'))) &&
+    (await page.locator('[data-chat-composer]').isVisible()) &&
+    (await page.locator('[data-chat-list]').count()) === 0 &&
+    siteAgents.length === 0,
+);
+await page.locator('[data-browser-address]').fill(`127.0.0.1:${sitePort}`);
+await page.keyboard.press('Enter');
+const opened = await panelSoon((seen) => seen.view && seen.title === 'Sipariş 4711' && seen.visible);
+const paneBox = await page.locator('[data-browser-slot]').boundingBox();
+const composerBox = await page.locator('[data-chat-composer]').boundingBox();
+check(
+  'a local address written bare is opened over http, in a session of its own, drawn in the pane left of the chat',
+  opened !== null &&
+    opened.url === `${siteBase}/` &&
+    opened.notDefault &&
+    paneBox !== null &&
+    composerBox !== null &&
+    Math.abs(opened.bounds.x - Math.round(paneBox.x)) <= 2 &&
+    opened.bounds.width > 200 &&
+    opened.bounds.x + opened.bounds.width <= composerBox.x + 2,
+);
+check('the page is told a browser, never Cortex or Electron', siteAgents.length > 0 && siteAgents.every((agent) => !/Electron|cortex/i.test(agent)));
+await shoot('13c-tarayici.png');
+// A link to a file is not followed; a link asking for a new window opens here, in the pane.
+await setInMain(({ BrowserWindow, session }) => {
+  const own = session.fromPartition('persist:pyn-tarayici');
+  const view = BrowserWindow.getAllWindows()[0].contentView.children.find((one) => one.webContents && one.webContents.session === own);
+  return view.webContents.executeJavaScript('document.getElementById("dosya").click()', true);
+});
+await new Promise((done) => setTimeout(done, 600));
+const afterFile = await panelSeen();
+check('a link to a file on this computer is not followed', afterFile.url === `${siteBase}/` && afterFile.windows === 1);
+await setInMain(({ BrowserWindow, session }) => {
+  const own = session.fromPartition('persist:pyn-tarayici');
+  const view = BrowserWindow.getAllWindows()[0].contentView.children.find((one) => one.webContents && one.webContents.session === own);
+  return view.webContents.executeJavaScript('document.getElementById("yeni").click()', true);
+});
+const second = await panelSoon((seen) => seen.title === 'İkinci sayfa');
+check('a link asking for a new window opens in the pane, and no window is made', second !== null && second.url === `${siteBase}/ikinci` && second.windows === 1);
+await page.locator('[data-browser-back]').click();
+check('Back goes to the page before', (await panelSoon((seen) => seen.title === 'Sipariş 4711')) !== null);
+// Added by the person's button, sent with the next message: the tool reads it in its block, the chat shows its name.
+await page.locator('[data-browser-add]').click();
+check(
+  'Add the page puts it on the next message by its name; its text stays out of the window',
+  (await shownSoon(page.locator('[data-chat-page]', { hasText: 'Sipariş 4711' }))) &&
+    (await page.locator('[data-chat-page]').getAttribute('title')) === `${siteBase}/` &&
+    !((await page.locator('body').textContent()) ?? '').includes('E2E-PANEL-24-ARALIK'),
+);
+const askedBeforePage = lmBodies.length;
+await page.locator('[data-chat-input]').fill('bu siparişi özetle');
+await page.keyboard.press('Enter');
+await soon(() => lmBodies.length > askedBeforePage, 15_000);
+const pageAsked = String(lmBodies.at(-1)?.messages?.at(-1)?.content ?? '');
+check(
+  'sent, the tool is told the person’s words and then the page, fenced as a page’s',
+  lmBodies.length === askedBeforePage + 1 && pageAsked.startsWith('bu siparişi özetle') && pageAsked.includes('E2E-PANEL-24-ARALIK') && pageAsked.includes(`${siteBase}/`),
+);
+check(
+  'the chat shows the message with the page’s name, never its text, and the next message has no page',
+  (await shownSoon(page.locator('[data-chat-user-page]', { hasText: 'Sipariş 4711' }))) &&
+    !((await page.locator('[data-chat-transcript]').textContent()) ?? '').includes('E2E-PANEL-24-ARALIK') &&
+    (await page.locator('[data-chat-page]').count()) === 0,
+);
+// To a tool Cortex cannot hold to asking once a page is added (an ACP tool: the run's stand-in), the page goes only when
+// the person, warned, says so. The chat list is where a new chat begins: the pane is closed for it, and kept its page.
+await page.locator('[data-browser-close]').click();
+await page.locator('[data-chat-new]').click();
+await page.locator('[data-chat-chip="cli"]').click();
+await page.locator('[data-chat-choice="test"]').click();
+await page.locator('[data-browser-toggle]').click();
+check('opened again, the pane has the page it had', (await panelSoon((seen) => seen.title === 'Sipariş 4711' && seen.visible)) !== null);
+await page.locator('[data-browser-add]').click();
+await shownSoon(page.locator('[data-chat-page]'));
+await page.locator('[data-chat-input]').fill('bunu özetle');
+await page.keyboard.press('Enter');
+check(
+  'to a tool not held to asking after a page, nothing is sent before the person is warned',
+  (await shownSoon(page.locator('[data-note-confirm]', { hasText: 'Send it all the same' }))) && (await page.locator('[data-chat-user]', { hasText: 'bunu özetle' }).count()) === 0,
+);
+await page.keyboard.press('Escape');
+check(
+  'said no, nothing is sent: the words and the page stay on the message',
+  (await page.locator('[data-note-confirm]').waitFor({ state: 'detached' }).then(() => true, () => false)) &&
+    (await page.locator('[data-chat-page]').count()) === 1 &&
+    (await page.locator('[data-chat-input]').inputValue()) === 'bunu özetle' &&
+    (await page.locator('[data-chat-user]', { hasText: 'bunu özetle' }).count()) === 0,
+);
+await page.keyboard.press('Enter');
+await page.locator('[data-note-confirm]').click();
+check(
+  'said yes, it is sent, the page shown by its name',
+  (await shownSoon(page.locator('[data-chat-user]', { hasText: 'bunu özetle' }))) && (await shownSoon(page.locator('[data-chat-user-page]', { hasText: 'Sipariş 4711' }))) && (await page.locator('[data-chat-page]').count()) === 0,
+);
+await shownSoon(page.locator('[data-chat-text]', { hasText: 'Merhaba dünya' }));
+// A dialog over the pane: the page, drawn above the window's own, is taken away while it is up.
+await page.locator('[data-browser-forget]').click();
+await shownSoon(page.locator('[data-note-confirm]'));
+check('a dialog over the pane hides the page while it is up', (await panelSoon((seen) => seen.visible === false)) !== null);
+await page.locator('[data-note-confirm]').click();
+const cookiesLeft = async () =>
+  setInMain(async ({ session }) => (await session.fromPartition('persist:pyn-tarayici').cookies.get({})).length);
+check(
+  'Delete browser data forgets the pages, their history and their cookies, and the pane asks for an address again',
+  (await shownSoon(page.locator('[data-browser-start]'))) && (await cookiesLeft()) === 0 && !(await page.locator('[data-browser-back]').isEnabled()),
+);
+await page.locator('[data-browser-close]').click();
+check('closed, the chat is as it was, with its list and the browser button', (await shownSoon(page.locator('[data-chat-list]'))) && (await page.locator('[data-browser-toggle]').count()) === 1);
+site.close();
+
+/*
   Cortex Browser's link (electron/services/browserLink.ts, shared/browser-link-contract.json): a browser on this
   computer, stood in for by a socket of this run's, finds Cortex by the meeting file in the app's data, is let in once
   by the person on a card, and has its question answered by the tool last written to in Cortex - here Claude Code's
@@ -1338,6 +1497,7 @@ await setInMain(({ app: electronApp }) => {
     globalThis.cortexSecond = argv;
   });
 });
+// Counted as windows, not as Playwright's pages: the browser pane's page, made earlier in the run, is one of those.
 const secondExit = await new Promise((done) => {
   const second = spawn(electronBinary, [...launchArgs, '--gizli', '--tarayici'], { env: launchEnv, stdio: 'ignore' });
   second.on('exit', (code) => done(code));
@@ -1347,7 +1507,7 @@ let secondArgv = null;
 for (const end = Date.now() + 20_000; Date.now() < end && !secondArgv; await new Promise((done) => setTimeout(done, 100))) secondArgv = await app.evaluate(() => globalThis.cortexSecond);
 check(
   'started a second time with --gizli, Cortex stays as it was: the launch is heard, and no window comes to the front',
-  secondExit !== -1 && Array.isArray(secondArgv) && secondArgv.includes('--gizli') && (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())) === shownBefore && app.windows().length === 1,
+  secondExit !== -1 && Array.isArray(secondArgv) && secondArgv.includes('--gizli') && (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())) === shownBefore && (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)) === 1,
 );
 check(
   'and with --tarayici it opens the link: the meeting file names a pipe now, and the link is kept on',

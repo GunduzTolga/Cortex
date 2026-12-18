@@ -82,6 +82,12 @@ export interface ChatAttachment {
 /** The tools that take attachments now (Claude Code, Codex, and the tests' stand-ins for them); the others say they do not. */
 export const ATTACHING_CLIS: readonly CliId[] = ['claude', 'codex', 'test-claude', 'test-codex'];
 
+/**
+ * The tools a chat is held to asking with once a web page is added (electron/services/chat.ts, toolPermission's
+ * `can_ask`). To any other the browser's page goes only when the person, warned, says to send it all the same.
+ */
+export const PAGE_HELD_CLIS: readonly CliId[] = ['claude', 'codex', 'lmstudio', 'ollama', 'test-claude', 'test-codex'];
+
 export interface ChatSpend {
   /** Null where the tool counts no money (Codex). */
   usd: number | null;
@@ -178,7 +184,11 @@ export interface ChatApi {
   list(): Promise<ChatSummary[]>;
   open(id: string): Promise<ChatOpened>;
   /** A message, to the chat of that id or to a new one with that CLI; the chat's id. The answer comes as pushes. */
-  send(id: string | null, cli: CliId, text: string, attachments?: string[]): Promise<{ id: string }>;
+  /**
+   * `page`: the id of a page added from the browser beside the chat (shared/browserPanel.ts, takePage). `unguarded`:
+   * the person, warned, said to send it to a tool not held to asking after a page (PAGE_HELD_CLIS).
+   */
+  send(id: string | null, cli: CliId, text: string, attachments?: string[], page?: string, unguarded?: boolean): Promise<{ id: string }>;
   /** A file's bytes (base64) kept for a message to come; at most 20 MB. */
   attach(name: string, data: string): Promise<ChatAttachment>;
   cancel(id: string): Promise<void>;

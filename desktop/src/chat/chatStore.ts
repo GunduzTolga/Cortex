@@ -69,7 +69,8 @@ interface ChatState {
   setCli(cli: CliId): void;
   setDraft(key: string, text: string): void;
   /** `again`: a failed message sent once more, which leaves what is being typed in the field as it is. */
-  send(text: string, again?: boolean, attachments?: string[]): Promise<boolean>;
+  /** `page`: the id of a page added from the browser beside the chat (src/chat/browserPanelStore.ts). */
+  send(text: string, again?: boolean, attachments?: string[], page?: string, unguarded?: boolean): Promise<boolean>;
   cancel(): void;
   answer(permission: string, option: string | null): void;
   /** A setting chosen: the chat in front's; or, for a new chat, one it is offered before its first message, which begins it (a Hermes session continued). */
@@ -311,12 +312,13 @@ export const useChat = create<ChatState>((set, get) => {
       keep(DRAFTS_KEY, drafts);
     },
 
-    async send(text, again = false, attachments) {
+    async send(text, again = false, attachments, page, unguarded = false) {
       const { active, cli, open } = get();
       const chatCli = active ? get().chats.find((one) => one.id === active)?.cli : cli;
       if (!chatCli || (!text.trim() && !attachments?.length)) return false;
       try {
-        const { id } = await window.cortex.chat.send(active, chatCli, text, attachments);
+        // Asked with the page's id only where there is one: the call without it stays as it was.
+        const { id } = page ? await window.cortex.chat.send(active, chatCli, text, attachments, page, unguarded) : await window.cortex.chat.send(active, chatCli, text, attachments);
         if (!open[id]) {
           // A new chat: read whole once, its pushes after that taken by their numbers.
           const opened = await window.cortex.chat.open(id);

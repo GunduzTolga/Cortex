@@ -7,6 +7,7 @@ import { currentListener, expectVoiceTurn, onHelperChange, startWithWindows, tra
 import { defaultVaultDir, setVault, vaultStatus } from './services/vault';
 import * as auth from './services/auth';
 import * as browserLink from './services/browserLink';
+import * as browserPanel from './services/browserPanel';
 import { onPathReadLate } from './services/clis';
 import * as chat from './services/chat';
 import { keepAttachment } from './services/attachments';
@@ -270,6 +271,21 @@ export function registerIpc(): void {
 
   // The chat with the person's own AI CLIs (services/chat.ts): the window names a CLI from the list it is given, never a program.
   chat.onChatPush((payload) => broadcast('chat:event', payload));
+  // The browser beside Pyn's chat (services/browserPanel.ts, shared/browserPanel.ts).
+  browserPanel.onPanelState((state) => broadcast('browserPanel:state', state));
+  handle('browserPanel:open', (address) => browserPanel.openPanel(address));
+  handle('browserPanel:place', (bounds) => browserPanel.placePanel(bounds));
+  handle('browserPanel:go', (input) => browserPanel.goPanel(input));
+  handle('browserPanel:back', () => browserPanel.panelBack());
+  handle('browserPanel:forward', () => browserPanel.panelForward());
+  handle('browserPanel:reload', () => browserPanel.panelReload());
+  handle('browserPanel:stop', () => browserPanel.panelStop());
+  handle('browserPanel:outside', () => browserPanel.panelOutside());
+  handle('browserPanel:downloadOutside', () => browserPanel.panelDownloadOutside());
+  handle('browserPanel:takePage', () => browserPanel.takePanelPage());
+  handle('browserPanel:dropPage', (id) => browserPanel.dropPanelPage(id));
+  handle('browserPanel:forget', () => browserPanel.forgetPanel());
+  handle('browserPanel:state', () => browserPanel.panelState());
   handle('chat:clis', () => chat.listChatClis());
   handle('chat:list', () => {
     const chats = chat.listChats();
@@ -296,7 +312,15 @@ export function registerIpc(): void {
     return chats;
   });
   handle('chat:open', (id) => chat.openChat(id));
-  handle('chat:send', (id, cli, text, attachments) => chat.sendChat(id, cli, text, attachments));
+  // A page added from the browser beside the chat comes by its id: its text was read and kept in the main process
+  // (services/browserPanel.ts), and the window never held it to hand on.
+  // Let go once sent: a message refused (an answer still coming) keeps it, to be sent again.
+  handle('chat:send', (id, cli, text, attachments, page, unguarded) => {
+    if (page === undefined || page === null) return chat.sendChat(id, cli, text, attachments);
+    const sent = chat.sendChat(id, cli, text, attachments, undefined, browserPanel.heldPanelPage(page), unguarded === true);
+    browserPanel.dropPanelPage(page);
+    return sent;
+  });
   handle('chat:attach', (name, data) => keepAttachment(name, data));
   handle('chat:cancel', (id) => chat.cancelChat(id));
   handle('chat:answer', (id, permission, option) => chat.answerChat(id, permission, option));

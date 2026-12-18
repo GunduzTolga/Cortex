@@ -88,7 +88,100 @@ export class Tray {
   popUpContextMenu() {}
   displayBalloon() {}
 }
-export const session = {};
+/** Sessions by partition, as Electron keeps one per name; each records what was set on it. */
+const partitions = new Map();
+function fakeSession(name) {
+  const listeners = new Map();
+  return {
+    partition: name,
+    permissionRequest: null,
+    permissionCheck: null,
+    devicePermission: null,
+    dictionaryUrl: null,
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) cortex-desktop/0.0.0-test Chrome/140.0.0.0 Electron/43.0.0 Safari/537.36',
+    cleared: [],
+    setPermissionRequestHandler(handler) { this.permissionRequest = handler; },
+    setPermissionCheckHandler(handler) { this.permissionCheck = handler; },
+    setDevicePermissionHandler(handler) { this.devicePermission = handler; },
+    setSpellCheckerDictionaryDownloadURL(url) { this.dictionaryUrl = url; },
+    getUserAgent() { return this.userAgent; },
+    setUserAgent(agent) { this.userAgent = agent; },
+    on(event, listener) { listeners.set(event, [...(listeners.get(event) ?? []), listener]); },
+    emit(event, ...args) { for (const listener of listeners.get(event) ?? []) listener(...args); },
+    async clearStorageData() { this.cleared.push('storage'); },
+    async clearCache() { this.cleared.push('cache'); },
+    async clearAuthCache() { this.cleared.push('auth'); },
+  };
+}
+export const session = {
+  fromPartition(name) {
+    if (!partitions.has(name)) partitions.set(name, fakeSession(name));
+    return partitions.get(name);
+  },
+};
+
+/** What the panel's pages hold, by address, for a test to set: `{ title, text }`, or `{ fail: true }` to have reading throw. */
+export const panelPages = new Map();
+/** The browser views made, newest last. */
+export const madeViews = [];
+/** A page in a view of its own (electron/services/browserPanel.ts): loads at once from `panelPages`, and records what was done. */
+export class WebContentsView {
+  constructor({ webPreferences = {} } = {}) {
+    const listeners = new Map();
+    const history = [];
+    let at = -1;
+    const view = this;
+    this.webPreferences = webPreferences;
+    this.bounds = null;
+    this.visible = true;
+    this.background = null;
+    this.webContents = {
+      session: session.fromPartition(webPreferences.partition ?? ''),
+      openHandler: null,
+      destroyed: false,
+      reloads: 0,
+      on(event, listener) { listeners.set(event, [...(listeners.get(event) ?? []), listener]); },
+      emit(event, ...args) {
+        const fired = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+        for (const listener of listeners.get(event) ?? []) listener(fired, ...args);
+        return fired;
+      },
+      setWindowOpenHandler(handler) { this.openHandler = handler; },
+      getURL() { return at >= 0 ? history[at] : ''; },
+      getTitle() { return panelPages.get(this.getURL())?.title ?? this.getURL(); },
+      isLoading: () => false,
+      async loadURL(url) {
+        history.splice(at + 1);
+        history.push(url);
+        at = history.length - 1;
+        this.emit('did-start-loading');
+        this.emit('did-navigate', url);
+        this.emit('did-stop-loading');
+      },
+      navigationHistory: {
+        canGoBack: () => at > 0,
+        canGoForward: () => at < history.length - 1,
+        goBack() { at -= 1; view.webContents.emit('did-navigate', history[at]); },
+        goForward() { at += 1; view.webContents.emit('did-navigate', history[at]); },
+        clear() { history.splice(0, history.length - 1); at = history.length - 1; },
+      },
+      reload() { this.reloads += 1; },
+      stop() {},
+      close() { this.destroyed = true; },
+      isDestroyed() { return this.destroyed; },
+      async executeJavaScriptInIsolatedWorld(world, scripts) {
+        this.lastRead = { world, scripts };
+        const page = panelPages.get(this.getURL());
+        if (!page || page.fail) throw new Error('script failed');
+        return page.text;
+      },
+    };
+    madeViews.push(this);
+  }
+  setBounds(bounds) { this.bounds = bounds; }
+  setVisible(visible) { this.visible = visible; }
+  setBackgroundColor(colour) { this.background = colour; }
+}
 /** Chromium's fetch, as Node's here: the tests' fake servers are on this machine. */
 export const netCalls = [];
 export const net = {
@@ -102,4 +195,4 @@ export const ipcRenderer = { invoke: async () => undefined, on: noop, removeList
 // One 1920x1080 screen, its taskbar at the foot.
 export const nativeTheme = { themeSource: 'system' };
 export const screen = { getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }] };
-export default { app, ipcMain, dialog, shell, safeStorage, BrowserWindow, Menu, nativeImage, Tray, session, net, contextBridge, ipcRenderer, screen, nativeTheme };
+export default { app, ipcMain, dialog, shell, safeStorage, BrowserWindow, Menu, nativeImage, Tray, session, net, contextBridge, ipcRenderer, screen, nativeTheme, WebContentsView };

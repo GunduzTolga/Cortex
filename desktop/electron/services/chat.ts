@@ -637,13 +637,22 @@ export function browserChat(conversation: unknown): string | null {
  * A message to a chat, or to a new chat with that CLI. Answered at once with the chat's id; the answer itself comes as pushes.
  * `browser`, given only by Cortex Browser's link and never by the window (electron/ipc.ts hands on four arguments): a
  * new chat is marked as the browser's, and a page added to the question goes to the tool in its block while the chat
- * shows its title and address.
+ * shows its title and address. `panelPage`: a page added from the browser beside the chat (services/browserPanel.ts),
+ * read and kept in the main process and named by the window only by its id; it goes the same way, and the chat is not
+ * marked as Cortex Browser's. `unguarded`: the person, warned, said to send such a page to a tool not held to asking.
  */
-export function sendChat(id: unknown, cli: unknown, message: unknown, attachments?: unknown, browser?: FromBrowser): { id: string } {
+export function sendChat(id: unknown, cli: unknown, message: unknown, attachments?: unknown, browser?: FromBrowser, panelPage?: LinkPage, unguarded = false): { id: string } {
   const files = heldAttachments(attachments);
   if (typeof message !== 'string' || (!message.trim() && !files.length)) throw new ChatRefusal('An empty message is not sent.');
+  const added = browser?.page ?? panelPage ?? null;
   // Counted in characters as Unicode has them, as Cortex Browser's contract counts (shared/browserLink.ts).
-  if (longerThan(message, MESSAGE_MAX) || (browser?.page && longerThan(browser.page.text, PAGE_TEXT_MAX))) throw new ChatRefusal('That message is too long to send.');
+  if (longerThan(message, MESSAGE_MAX) || (added && longerThan(added.text, PAGE_TEXT_MAX))) throw new ChatRefusal('That message is too long to send.');
+  // The browser beside the chat's page, to a tool Cortex cannot hold to asking after it: only when the person, warned,
+  // said to send it all the same - as Cortex Browser's page_ack (browserLink.ts). Asked before a new chat is made.
+  if (panelPage && !browser && !unguarded) {
+    const tool = id === null ? cli : liveOf(id).stored.cli;
+    if (!CLI_IDS.includes(tool as CliId) || !toolPermission(tool as CliId).can_ask) throw new ChatRefusal('This tool may go on unasked once a page is added.');
+  }
   const vault = currentVault();
   let chat: Live;
   if (id === null) {
@@ -669,7 +678,7 @@ export function sendChat(id: unknown, cli: unknown, message: unknown, attachment
   if (chat.running) throw new ChatRefusal('Wait for the answer, or stop it, before writing again.');
   if (files.length && !ATTACHING_CLIS.includes(chat.stored.cli)) throw new ChatRefusal('This tool does not take attachments.');
   chat.turn += 1;
-  const page = browser?.page ?? null;
+  const page = added;
   // Kept with the chat before its turn begins: every card from here on is one asked after a page.
   if (page) chat.stored.page = true;
   emit(chat, { type: 'user', text: message, at: Date.now(), ...(files.length ? { attachments: files.map((one) => ({ name: one.name, kind: one.kind })) } : {}), ...(page ? { page: pageShown(page) } : {}) });
