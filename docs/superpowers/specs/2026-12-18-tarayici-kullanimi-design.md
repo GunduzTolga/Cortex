@@ -116,7 +116,47 @@ Onay kuralları da bu yüzden modelden bağımsızdır: model kandırılsa bile 
 2. **Tıklayan ve yazan Pyn:** tıkla, yaz, tuş; onay kartları, Dur şeridi, etkinlik günlüğü.
 3. **Cone Browser'ın kendi paneli:** aynı oturum Cone'un kenar çubuğunda görünür (bugünkü yerel boru bağlantısıyla). Bu
    adım C++ ister ve yalnız Tolga'nın bilgisayarında derlenir.
-4. **Bütün masaüstü:** ancak 1-3 oturduktan ve gerçekten gerekirse; ayrı tasarım.
+4. **Bütün masaüstü:** kendimiz yazmak yerine DeskDive (aşağıda), Cortex'in onay kartının arkasında.
+
+## Bütün masaüstü için aday: DeskDive
+
+[lymvista/DeskDive](https://github.com/lymvista/DeskDive) (geliştiricinin önerisi, 18 Aralık; `75aff0b` okundu,
+çalıştırılmadı). Skydive'ın açık kaynak karşılığı olarak yazılmış: Rust, tek dosya (~17 MB), MIT ya da Apache-2.0.
+Ekranın resmini alır, fareyi ve klavyeyi sürer; Windows, macOS ve Linux'ta çalışır.
+
+**İyi yanları:**
+
+- `deskdive mcp` altı araçlı bir MCP sunucusu: `desktop_observe`, `desktop_act`, `overlay_annotate`, `session_status`,
+  `session_resume`, `session_stop`. Claude Code, Codex ve OpenCode'a doğrudan takılır; masaüstünün sohbetleri de bu
+  araçlarla çalışıyor.
+- Kişi fareyi oynatır ya da bir tuşa basarsa ajan durur. Windows'ta bunu düşük düzey kancalarla ve sahte girdiyi
+  `LLMHF_INJECTED` bayrağıyla ayırarak yapıyor. İki kez Escape ya da ekrandaki Dur oturumu bitirir.
+- Ekrandaki Onayla düğmesine MCP'den basılamaz. Kendi verisi için telemetri yok; model olarak yerel Ollama da olur.
+
+**Kodda görülen sorunlar:**
+
+1. **Onay kapısı modelin sözüne bağlı.** `src/control/gate.rs` yalnız iki şeye bakar: düğmeye ad verilerek yapılan
+   tıklama (`target.query`) ve bu adda geçen İngilizce sözcükler (`send`, `submit`, `delete`, `pay`…). Koordinatla
+   tıklama (`target.point`) hiç sorulmaz. Türkçe "Gönder", "Sil", "Satın al" listede yok. Tek başına Enter da sorulmaz.
+   Yani bir sayfadaki gizli talimatla kandırılan model "Gönder"e koordinatla basarsa onay çıkmaz.
+2. **Yeni ve tek kişilik.** Sürüm 0.3.0; projeyi bir kişi, bir Linux X11 bilgisayarında yürütüyor. Windows en az
+   denenmiş taraf (GOVERNANCE.md bunu kendisi söylüyor). README'ye göre Windows ikilileri henüz imzasız.
+3. **Bütün tuşları gören bir kanca.** Devralmayı anlamak için klavyeyi dinliyor. Kod yalnız Escape'e bakıyor, ama bu
+   yüzden kurulum `irm | iex` betiğiyle değil, okunmuş bir commit'ten kaynaktan derlenerek yapılmalı.
+4. **Ekranın tamamı modele gider.** Claude Code ile Anthropic'e, DeepSeek ile DeepSeek'e. Açık pencereler de içinde.
+   Sesli kipi bulut (Gemini Live) kullanıyor. Cortex'te ses yerel kalır, bu yüzden yalnız MCP kipi kullanılır.
+
+**Cortex'te nasıl kullanılır (öneri):**
+
+- Ayarlar'da kapalı başlayan bir "Masaüstü denetimi (DeskDive)" anahtarı. Açıkken sohbetteki araca `deskdive mcp`
+  verilir.
+- 1. maddeyi kapatmak için `desktop_act`'in her çağrısı, `observe` hariç, Claude Code'un `can_use_tool` isteğiyle
+  Cortex'in kartına düşer. Kartta, alınacak adımın ekran resmi üzerinde nereye tıklanacağı işaretli gösterilir. "Bu
+  oturumda sorma" seçeneği yalnız okuma ve kaydırma için verilir.
+- Kurulum: kişinin bilgisayarında, sabit bir commit'ten `cargo install --locked --git … --rev <commit>`, ardından
+  `deskdive doctor --json`. Commit yükseltmesi, okunduktan sonra elle yapılır.
+- İsteğe bağlı: kapının koordinatla tıklamayı ve Türkçe sözcükleri de sorması için DeskDive'a bir PR önerilebilir.
+  Dışarıya yazmak olduğu için geliştiricinin onayıyla.
 
 ## Geliştiricinin vereceği kararlar
 
@@ -126,3 +166,6 @@ Onay kuralları da bu yüzden modelden bağımsızdır: model kandırılsa bile 
 2. **Profil:** ayrı "Pyn" profili (önerilen) ya da kişinin asıl profili (oturumlar hazır, ama Pyn her şeye erişir).
 3. **İlk tarayıcı:** Cone Browser mı, Edge/Chrome mu? Öneri: kod ikisinde aynı; ilk deneme Edge ile (her Windows'ta
    var), Cone ilk `--remote-debugging-pipe` denemesinden sonra.
+4. **Bütün masaüstü için DeskDive:** öneri evet, ama tarayıcıdan sonra, Cortex'in kartının arkasında ve kaynaktan
+   derlenmiş sabit bir commit'le. Tarayıcıda DeskDive'ın yerine CDP kalır: sayfadaki düğmenin ne olduğunu ekran
+   resminden tahmin etmek yerine sayfanın kendisinden bilir.
