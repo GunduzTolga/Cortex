@@ -92,6 +92,28 @@ Projedeki `opencode.json` dosyasına ya da `~/.config/opencode/opencode.json` do
 
 Stdio MCP sunucusu başlatabilen her araç bağlanabilir: komut `<python>`, argümanlar `<kasa>/beyin.py` ve `mcp`.
 
+### Bulutta: Claude Code oturumundan kasaya yazmak (`cortex-bulut`)
+
+Bulutta çalışan bir Claude Code oturumu (claude.ai/code ya da Claude uygulamasındaki Code) kasada değil, bu depoda
+çalışır: yanında ne indeks vardır ne de yazacağı bir klasör. Bu depodaki `.mcp.json`, oturum açılırken
+`scripts/cortex_bulut_mcp.py`'ı `cortex-bulut` adıyla başlatır. Böylece oturumda öğrendiklerini kasaya kaydedebilirsin.
+
+- **Yalnız yazar.** İki araç vardır: `capture` ve `note_create`. Adları, şemaları ve kuralları buradakilerle
+  aynıdır (aşağıda). Arama ve bağlam yoktur. Okumak, gizli notlar dahil kasayı buluttaki bir makineye getirmek
+  demektir; bu ayrı bir karardır.
+- **Nereye yazar.** Her not kasanın GitHub deposuna yeni bir dosya olarak gider, telefonun yazdığı gibi. Depo
+  `CORTEX_VAULT_REPO` ortam değişkenidir (`sahip/ad`); o yoksa bu deponun sahibinin `Cortex-Vault` deposudur.
+  Masaüstü notu bir sonraki eşitlemede alır. GitHub'a var olan dosyanın sha'sı olmadan yazılamaz ve sunucu hiç sha
+  göndermez, yani var olan not ezilmez.
+- **Ne gerekir.** Oturuma kasa deposu yazma izniyle eklenmiş olmalı. Ayrıca `gh` hazır olmalı; bulut oturumu bunu
+  kendisi verir. Depo yoksa ya da yazma izni yoksa araç bunu tek cümleyle söyler, başka bir şey denemez.
+- **Ne zaman geçerli olur.** `.mcp.json` oturum açılırken, oturumun başladığı daldan okunur. Bu yüzden ana dala
+  girmeden yeni oturumlarda görünmez.
+- **Onay.** Claude Code yazan bu iki aracı her seferinde sorar. `mcp__cortex-bulut__capture` ve
+  `mcp__cortex-bulut__note_create` için kalıcı izin verme.
+- **Claude uygulamasındaki sohbetler** bu dosyayı okumaz. Oradan kasaya yazmak için her zaman açık bir HTTPS
+  sunucusu ve oturum açma (claude.ai bağlayıcısı) gerekir; bu yapılmadı.
+
 ## Yazma ve onay
 
 Kasaya yazan iki araç (`capture`, `note_create`) her çağrıda sana sorulmalıdır: "bu sayfayı gelen kutuna kaydedeyim

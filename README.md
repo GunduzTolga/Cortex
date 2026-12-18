@@ -158,7 +158,7 @@ Hafızayı model değil istemci taşır; ücretsiz, uygun fiyatlı ya da yerel m
 
 **Tam hafıza:** hook'lar hafızayı her oturum açılışında ve her mesajda bağlama ekler. Kurulum bu dosyalardaki diğer ayarlarına dokunmaz.
 
-**MCP:** Hook'ların yanında asistan kasada kendisi de arayabilir: `claude mcp add cortex -- <python> <kasa>/beyin.py mcp` (Codex, OpenCode ve diğerleri aynı komutu kendi ayarlarına yazar). Masaüstü uygulamasında Ayarlar › Yapay zeka araçlarına bağla bu satırları kasanın kendi yoluyla hazır verir ve Claude Code'a tek düğmeyle ekler. Okur; sen onaylarsan gelen kutusuna ya da `notes/`, `knowledge/` altına yeni not da yazar, var olan notu değiştirmez. Gizli notlar hiç dönmez. [Ayrıntılar](docs/v3/MCP.md)
+**MCP:** Hook'ların yanında asistan kasada kendisi de arayabilir: `claude mcp add cortex -- <python> <kasa>/beyin.py mcp` (Codex, OpenCode ve diğerleri aynı komutu kendi ayarlarına yazar). Masaüstü uygulamasında Ayarlar › Yapay zeka araçlarına bağla bu satırları kasanın kendi yoluyla hazır verir ve Claude Code'a tek düğmeyle ekler. Okur; sen onaylarsan gelen kutusuna ya da `notes/`, `knowledge/` altına yeni not da yazar, var olan notu değiştirmez. Gizli notlar hiç dönmez. Buluttaki Claude Code oturumları bu depodaki `.mcp.json` ile `cortex-bulut`'u alır: kasayı okumadan yalnız yeni not yazar, kasanın GitHub deposuna. [Ayrıntılar](docs/v3/MCP.md)
 
 ## Gizlilik
 
