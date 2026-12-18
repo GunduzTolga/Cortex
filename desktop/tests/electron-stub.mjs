@@ -19,7 +19,7 @@ if (bundle) fs.rmSync(userData, { recursive: true, force: true });
 
 export const app = {
   // Documents beside the data folder, not in it: the default vault is made there and the data folder is refused as one.
-  getPath: (name) => (name === 'documents' ? path.join(userData + '-belgeler') : userData),
+  getPath: (name) => (name === 'documents' ? path.join(userData + '-belgeler') : name === 'downloads' ? path.join(userData + '-indirilenler') : userData),
   getVersion: () => '0.0.0-test',
   // Where the app's own files are: an empty folder here, so nothing beside it is taken for the app's.
   getAppPath: () => path.join(userData, 'app'),
@@ -122,6 +122,27 @@ export const session = {
 
 /** What the panel's pages hold, by address, for a test to set: `{ title, text }`, or `{ fail: true }` to have reading throw. */
 export const panelPages = new Map();
+/**
+ * A download as the session hands it to `will-download`: its address (and redirects), the name the server gave, where
+ * it was told to be saved, and `finish(result)` for a test to end it as Chromium would ('completed', 'interrupted').
+ */
+export function fakeDownload(url, filename, chain = [url]) {
+  const done = [];
+  return {
+    savePath: null,
+    getURL: () => chain[chain.length - 1],
+    getURLChain: () => chain,
+    getFilename: () => filename,
+    setSavePath(file) { this.savePath = file; },
+    once(event, listener) { if (event === 'done') done.push(listener); },
+    finish(result) {
+      if (result === 'completed' && this.savePath) fs.writeFileSync(this.savePath, 'indirildi');
+      for (const listener of done.splice(0)) listener({}, result);
+    },
+  };
+}
+/** Downloads the panel asked for (`webContents.downloadURL`), newest last. */
+export const panelDownloads = [];
 /** The browser views made, newest last. */
 export const madeViews = [];
 /** A page in a view of its own (electron/services/browserPanel.ts): loads at once from `panelPages`, and records what was done. */
@@ -169,11 +190,30 @@ export class WebContentsView {
       stop() {},
       close() { this.destroyed = true; },
       isDestroyed() { return this.destroyed; },
+      downloadURL(url) {
+        const item = fakeDownload(url, decodeURIComponent(new URL(url).pathname.split('/').pop() || 'dosya'));
+        panelDownloads.push(item);
+        this.session.emit('will-download', { preventDefault() { item.prevented = true; } }, item);
+      },
       async executeJavaScriptInIsolatedWorld(world, scripts) {
         this.lastRead = { world, scripts };
         const page = panelPages.get(this.getURL());
         if (!page || page.fail) throw new Error('script failed');
+        // Pyn's script (electron/services/pageScript.ts) is one function called with its operation: a page with an
+        // `agent` answers the operation as the script would on it.
+        const code = scripts[0]?.code ?? '';
+        const at = code.lastIndexOf('\n})(');
+        if (page.agent && at >= 0) return page.agent(JSON.parse(code.slice(at + 4, -1)), world);
         return page.text;
+      },
+      getZoomFactor: () => 1,
+      /** The input given through the DevTools protocol (services/browserAgent.ts), in order. */
+      inputs: [],
+      debugger: {
+        attached: false,
+        isAttached() { return this.attached; },
+        attach() { this.attached = true; },
+        async sendCommand(method, params) { view.webContents.inputs.push([method, params]); return {}; },
       },
     };
     madeViews.push(this);

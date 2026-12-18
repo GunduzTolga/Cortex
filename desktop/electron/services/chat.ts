@@ -7,6 +7,7 @@ import { ATTACHING_CLIS } from '../../shared/chat';
 import { type LinkPage, type ToolPermission, longerThan } from '../../shared/browserLink';
 import { heldAttachments, type HeldAttachment } from './attachments';
 import { acpBackend } from './acpChat';
+import { agentTurnEnded, setAgentHooks } from './browserAgent';
 import { PAGE_TEXT_MAX, pageBlock, pageShown } from './browserPage';
 import { type Backend, type Between, type Card, ChatRefusal, type Turn, failureEvent, scrubberFor } from './chatKit';
 import { claudeBackend } from './claudeChat';
@@ -366,6 +367,33 @@ async function askPerson(chat: Live, card: Card): Promise<string | null> {
 /** Whether the chat is still one of the chats: a chat deleted while it answered is not written back. */
 const kept = (chat: Live) => live.get(chat.stored.id) === chat;
 
+/*
+  What Pyn's browser tools (services/browserAgent.ts) borrow of a chat: its cards, asked only while its turn runs; the
+  mark that it holds a web page's content, set the moment a page is read into it - kept with the chat, as "add this
+  page" keeps it, so each step after is asked (Turn.holdsPage, askPerson) and its next start is held (heldToAsking);
+  and its Stop.
+*/
+setAgentHooks({
+  ask: (chatId, card) => {
+    const chat = live.get(chatId);
+    return chat?.running && chat.stop && !chat.stop.signal.aborted ? askPerson(chat, card) : Promise.resolve(null);
+  },
+  pageRead: (chatId) => {
+    const chat = live.get(chatId);
+    if (!chat || chat.stored.page) return;
+    chat.stored.page = true;
+    if (kept(chat)) saveIndexQuietly();
+  },
+  // A chat not known here is taken to hold one: the stricter answer.
+  holdsPage: (chatId) => {
+    const chat = live.get(chatId);
+    return chat ? chat.stored.page === true : true;
+  },
+  stop: (chatId) => {
+    if (live.get(chatId)?.running) cancelChat(chatId);
+  },
+});
+
 /**
  * The modes of the engines whose modes Cortex knows (claudeChat.ts PERMISSION_MODES, codexChat.ts MODES; both name the
  * setting `mode`). `asks`: those in which the engine asks before a step, as the person is told of the tool
@@ -455,6 +483,7 @@ function turnOf(chat: Live, signal: AbortSignal, attachments: readonly HeldAttac
     // After Stop nothing more is asked: a step that a CLI which does not stop asks leave for is refused, unshown.
     ask: (card) => (chat.running && !signal.aborted ? askPerson(chat, card) : Promise.resolve(null)),
     ...(stored.page ? { afterPage: true } : {}),
+    holdsPage: () => stored.page === true,
     sent: () => {
       if (chat.running && !signal.aborted) tapped({ chatId: stored.id, sent: true });
     },
@@ -482,6 +511,8 @@ async function run(chat: Live, message: string, files: readonly HeldAttachment[]
     emit(chat, stop.signal.aborted ? { type: 'done', reason: 'cancelled' } : failureEvent(err, scrubberFor(chat.stored.vault), !isServer(chat.stored.cli)));
   } finally {
     if (chat.stop === stop) chat.stop = null;
+    // Pyn's steps in the browser beside the chat end with the turn: the pane stops saying it works.
+    agentTurnEnded(chat.stored.id);
     for (const answer of chat.permissions.values()) answer(null);
     chat.permissions.clear();
     setState(chat, { running: false });

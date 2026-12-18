@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Download, ExternalLink, FilePlus2, Globe, RotateCw, Square, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Download, ExternalLink, FilePlus2, FolderOpen, Globe, Hand, Play, RotateCw, Square, Trash2, X } from 'lucide-react';
 import { messageOf } from '@shared/ipcError';
-import { panelAddress } from '@shared/browserPanel';
+import { panelAddress, type AgentStepShown, type PanelState } from '@shared/browserPanel';
+import type { Key } from '../i18n';
 import { useT } from '../i18n/useT';
 import { useConfirm } from '../notes/NotesMenus';
 import { useApp } from '../store/app';
@@ -19,6 +20,67 @@ import { useBrowserPanel } from './browserPanelStore';
  * would cover something of this window's: another view in front, a dialog open, no page yet (the start below shows
  * instead), a page that did not load.
  */
+
+const DOWNLOAD_SAID: Record<NonNullable<PanelState['download']>['state'], Key> = {
+  saving: 'browser.download.saving',
+  saved: 'browser.download.saved',
+  refused: 'browser.download.refused',
+  failed: 'browser.download.failed',
+};
+
+const STEP_SAID: Record<AgentStepShown['kind'], Key> = {
+  open: 'browser.step.open',
+  read: 'browser.step.read',
+  click: 'browser.step.click',
+  type: 'browser.step.type',
+  select: 'browser.step.select',
+  press: 'browser.step.press',
+  scroll: 'browser.step.scroll',
+  back: 'browser.step.back',
+  wait: 'browser.step.wait',
+  look: 'browser.step.look',
+  download: 'browser.step.download',
+  save: 'browser.step.save',
+  ask: 'browser.step.ask',
+};
+
+/**
+ * Pyn at work in the browser (electron/services/browserAgent.ts): what it is doing, and Stop; or, when the person
+ * clicked or typed in the page while it worked, that the browser is theirs until they say go on.
+ */
+function AgentStrip({ agent }: { agent: PanelState['agent'] }) {
+  const t = useT();
+  if (!agent.driving) return null;
+  if (agent.paused) {
+    return (
+      <div className="flex shrink-0 items-center gap-2 border-b border-darkDelegation/15 bg-gold/25 px-3 py-1.5 text-[12px] text-darkDelegation" data-browser-agent="paused">
+        <Hand size={13} className="shrink-0" />
+        <span className="min-w-0 flex-1 truncate font-semibold">{t('browser.agent.paused')}</span>
+        <button type="button" className="flex shrink-0 items-center gap-1 rounded-md border border-darkDelegation/30 px-2 py-0.5 font-semibold hover:border-darkDelegation" onClick={() => void window.cortex.browserPanel.agentResume()} data-browser-agent-resume>
+          <Play size={12} />
+          {t('browser.agent.resume')}
+        </button>
+        <button type="button" className="shrink-0 rounded-md px-2 py-0.5 font-semibold text-zinc-600 hover:text-bad" onClick={() => void window.cortex.browserPanel.agentStop()} title={t('browser.agent.stop.title')} data-browser-agent-stop>
+          {t('browser.agent.stop')}
+        </button>
+      </div>
+    );
+  }
+  const step = agent.step ? t(STEP_SAID[agent.step.kind], { target: agent.step.target }) : '';
+  return (
+    <div className="flex shrink-0 items-center gap-2 border-b border-darkDelegation/15 bg-gold/25 px-3 py-1.5 text-[12px] text-darkDelegation" data-browser-agent="driving">
+      <Spinner size={11} />
+      <span className="shrink-0 font-semibold">{t('browser.agent.driving')}</span>
+      <span className="min-w-0 flex-1 truncate text-zinc-600" data-browser-agent-step>
+        {step ? `· ${step}` : ''}
+      </span>
+      <button type="button" className="flex shrink-0 items-center gap-1 rounded-md border-[1.5px] border-darkDelegation bg-paper px-2 py-0.5 font-semibold hover:bg-signal" onClick={() => void window.cortex.browserPanel.agentStop()} title={t('browser.agent.stop.title')} data-browser-agent-stop>
+        <Square size={10} />
+        {t('browser.agent.stop')}
+      </button>
+    </div>
+  );
+}
 
 const ICON_BUTTON = 'rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-darkDelegation disabled:pointer-events-none disabled:opacity-35';
 
@@ -173,13 +235,23 @@ export function BrowserPane({ visible }: { visible: boolean }) {
           <X size={15} />
         </button>
       </div>
+      <AgentStrip agent={state.agent} />
       {state.download ? (
-        <div className="flex shrink-0 items-center gap-2 border-b border-zinc-100 bg-paper-2 px-3 py-1.5 text-[12px] text-zinc-600" data-browser-download>
+        <div className="flex shrink-0 items-center gap-2 border-b border-zinc-100 bg-paper-2 px-3 py-1.5 text-[12px] text-zinc-600" data-browser-download={state.download.state}>
           <Download size={13} className="shrink-0" />
-          <span className="min-w-0 flex-1 truncate">{t('browser.download')}</span>
-          <button type="button" className="shrink-0 font-semibold text-darkDelegation hover:underline" onClick={() => void window.cortex.browserPanel.downloadOutside()}>
-            {t('browser.download.outside')}
-          </button>
+          <span className="min-w-0 flex-1 truncate" title={state.download.name}>
+            {t(DOWNLOAD_SAID[state.download.state], { name: state.download.name })}
+          </span>
+          {state.download.state === 'refused' ? (
+            <button type="button" className="shrink-0 font-semibold text-darkDelegation hover:underline" onClick={() => void window.cortex.browserPanel.downloadOutside()}>
+              {t('browser.download.outside')}
+            </button>
+          ) : state.download.state === 'saved' ? (
+            <button type="button" className="flex shrink-0 items-center gap-1 font-semibold text-darkDelegation hover:underline" onClick={() => void window.cortex.browserPanel.showDownloads()} data-browser-download-folder>
+              <FolderOpen size={13} />
+              {t('browser.download.folder')}
+            </button>
+          ) : null}
         </div>
       ) : null}
       <div ref={slot} className="relative min-h-0 flex-1 bg-white" data-browser-slot>

@@ -27,9 +27,37 @@ export interface PanelState {
   canGoForward: boolean;
   /** The last page that would not load, with Chromium's description; null once another loads. */
   failed: { url: string; description: string } | null;
-  /** A download the panel refused, for the window to offer the system's browser; null once another page loads. */
-  download: string | null;
+  /** The last download: saved in Downloads/Pyn, or refused (a program, or a script); null once another page loads. */
+  download: PanelDownload | null;
+  /** Pyn driving the browser (electron/services/browserAgent.ts, shared/browserAgent.ts). */
+  agent: PanelAgent;
 }
+
+export interface PanelDownload {
+  name: string;
+  /** `saving` while it comes; `refused` for a program or a script, which is never saved; `failed` when it broke off. */
+  state: 'saving' | 'saved' | 'refused' | 'failed';
+  url: string;
+}
+
+export interface PanelAgent {
+  /** Pyn is working in the browser now: the pane says so, with a Stop. */
+  driving: boolean;
+  /** The person took the browser over (clicked or typed in it): Pyn waits until they say go on. */
+  paused: boolean;
+  /** What Pyn is doing now, said by the pane in the person's language ("Tıklıyor: Satın al"); null between steps. */
+  step: AgentStepShown | null;
+  /** The chat it works for. */
+  chatId: string | null;
+}
+
+/** A step as the pane says it: its kind, and what it is about (an element's words, an address, a file's name). */
+export interface AgentStepShown {
+  kind: 'open' | 'read' | 'click' | 'type' | 'select' | 'press' | 'scroll' | 'back' | 'wait' | 'look' | 'download' | 'save' | 'ask';
+  target: string;
+}
+
+export const IDLE_AGENT: PanelAgent = { driving: false, paused: false, step: null, chatId: null };
 
 export const EMPTY_PANEL: PanelState = {
   made: false,
@@ -40,6 +68,7 @@ export const EMPTY_PANEL: PanelState = {
   canGoForward: false,
   failed: null,
   download: null,
+  agent: IDLE_AGENT,
 };
 
 /** Where the page is drawn, in the window's CSS pixels; null hides it (another view in front, a dialog over it). */
@@ -76,6 +105,12 @@ export interface BrowserPanelApi {
   outside(): Promise<void>;
   /** A download the panel refused, in the system's browser. */
   downloadOutside(): Promise<void>;
+  /** The folder downloads and Pyn's files are saved in (Downloads/Pyn), shown in the system's file manager. */
+  showDownloads(): Promise<void>;
+  /** Stop Pyn in the browser: what it does now is not finished, and its chat's answer is stopped. */
+  agentStop(): Promise<void>;
+  /** The person, having taken the browser over, lets Pyn go on. */
+  agentResume(): Promise<void>;
   /** The page's text read for the next message; its name comes back for the chip. */
   takePage(): Promise<PanelPage>;
   /** A page taken and not sent: let go. */

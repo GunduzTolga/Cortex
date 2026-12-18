@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { AGENT_SERVER, AGENT_TOOL_PREFIX } from '../../shared/browserAgent';
 import type { ChatEvent, ConfigOption, ToolStatus } from '../../shared/chat';
+import { answerMcp } from './agentMcp';
 import { fileLines, IMAGE_INLINE_MAX, type HeldAttachment } from './attachments';
 import { childEnv, systemProxyKnown } from './acp';
 import { type Backend, ChatRefusal, OUTPUT_MAX, STOP_GRACE, Stopped, TITLE_MAX, type Turn, TurnFailure, cardPath, cardTextFor, cutSaid, networkTrouble, scrubberFor, shownPath, textOf, unlessStopped, vaultWord } from './chatKit';
@@ -449,16 +451,56 @@ function receive(proc: Proc, line: string): void {
   }
 }
 
-/** A control request from the program: leave for a step, asked of the person; anything else is refused. */
+/**
+ * The hook Cortex gives Claude Code at its start (`initialize`): asked before each tool it runs. It allows nothing and
+ * refuses nothing; in a chat that came to hold a web page's content during this program's life - Pyn read a page in the
+ * browser beside the chat (services/browserAgent.ts) - it says to ask the person first, so a step the program was
+ * started allowed to take unasked (`--allowedTools`, the mode chosen) is asked now, and not only from the next start
+ * (askingArgs). What only reads, and the browser's own tools, which ask for themselves, are let be.
+ */
+export const PAGE_HOOK = 'cortex_page';
+const HOOKS = { PreToolUse: [{ hookCallbackIds: [PAGE_HOOK] }] };
+const FREE_AFTER_PAGE = new Set(['Read', 'Glob', 'Grep', 'LS', 'NotebookRead', 'TodoWrite', 'TodoRead', 'Task', 'Agent', 'AskUserQuestion', 'BashOutput', 'TaskOutput', 'KillShell', 'ExitPlanMode', 'ListMcpResourcesTool', 'ReadMcpResourceTool', 'ToolSearch']);
+
+export function askedAfterPage(tool: string): boolean {
+  return !FREE_AFTER_PAGE.has(tool) && !tool.startsWith(AGENT_TOOL_PREFIX);
+}
+
+/** A control request from the program: leave for a step, asked of the person; a message for Pyn's browser tools; the hook. Anything else is refused. */
 async function answerControl(proc: Proc, message: Record<string, unknown>): Promise<void> {
   const id = message.request_id;
-  const request = message.request as { subtype?: unknown; tool_name?: unknown; input?: unknown; permission_suggestions?: unknown } | undefined;
+  const request = message.request as { subtype?: unknown; tool_name?: unknown; input?: unknown; permission_suggestions?: unknown; server_name?: unknown; message?: unknown; callback_id?: unknown } | undefined;
   const reply = (response: unknown) => write(proc, { type: 'control_response', response: { subtype: 'success', request_id: id, response } });
+  // Pyn's browser tools, as an MCP server of the program's host (services/agentMcp.ts).
+  if (request?.subtype === 'mcp_message' && request.server_name === AGENT_SERVER) {
+    const asked = request.message as { id?: unknown } | undefined;
+    let response: Record<string, unknown> | null;
+    try {
+      response = await answerMcp(proc.chatId, asked);
+    } catch (err) {
+      response = { jsonrpc: '2.0', id: asked?.id ?? null, error: { code: -32603, message: err instanceof Error ? err.message : String(err) } };
+    }
+    reply({ mcp_response: response ?? { jsonrpc: '2.0', result: {}, id: 0 } });
+    return;
+  }
+  if (request?.subtype === 'hook_callback' && request.callback_id === PAGE_HOOK) {
+    const asked = (typeof request.input === 'object' && request.input !== null ? request.input : {}) as { hook_event_name?: unknown; tool_name?: unknown };
+    const tool = typeof asked.tool_name === 'string' ? asked.tool_name : '';
+    if (asked.hook_event_name === 'PreToolUse' && proc.turn?.holdsPage?.() && askedAfterPage(tool)) {
+      reply({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'This chat holds a web page’s content: each step is asked first.' } });
+    } else reply({});
+    return;
+  }
   if (request?.subtype !== 'can_use_tool' || typeof request.tool_name !== 'string') {
     write(proc, { type: 'control_response', response: { subtype: 'error', request_id: id, error: 'Cortex does not answer this request.' } });
     return;
   }
   const input = (typeof request.input === 'object' && request.input !== null ? request.input : {}) as Record<string, unknown>;
+  // Pyn's browser tools ask for what they do themselves, step by step, from what is on the page (services/browserAgent.ts).
+  if (request.tool_name.startsWith(AGENT_TOOL_PREFIX)) {
+    reply({ behavior: 'allow', updatedInput: input });
+    return;
+  }
   const turn = proc.turn;
   if (!turn) {
     reply({ behavior: 'deny', message: 'The chat is not waiting for this.' });
@@ -553,7 +595,8 @@ async function start(turn: Turn, options: ConfigOption[]): Promise<Proc> {
   child.on('close', () => end(proc, stopped()));
   let ready: { models?: unknown } | null;
   try {
-    ready = (await unlessStopped(turn.signal, control(proc, { subtype: 'initialize', hooks: null }))) as { models?: unknown } | null;
+    // Pyn's browser tools offered as the host's own MCP server, and the hook that asks after a page (answerControl).
+    ready = (await unlessStopped(turn.signal, control(proc, { subtype: 'initialize', hooks: HOOKS, sdkMcpServers: [AGENT_SERVER] }))) as { models?: unknown } | null;
   } catch (err) {
     // Stopped while it started: ended, and the message never sent.
     if (err instanceof Stopped) close(proc);

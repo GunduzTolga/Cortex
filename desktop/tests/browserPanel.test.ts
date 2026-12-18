@@ -1,9 +1,13 @@
 import { strict as assert } from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
-import { madeViews, panelPages, session, shellCalls } from 'electron';
+import { fakeDownload, madeViews, panelDownloads, panelPages, session, shellCalls } from 'electron';
 import { EMPTY_PANEL, isWebAddress, PANEL_PARTITION, PANEL_SEARCH, panelAddress, panelUserAgent, type PanelState } from '../shared/browserPanel';
 import { PAGE_TEXT_MAX } from '../electron/services/browserPage';
 import {
+  downloadInPanel,
+  downloadsFolder,
   dropPanelPage,
   forgetPanel,
   goPanel,
@@ -17,6 +21,7 @@ import {
   panelOutside,
   panelState,
   placePanel,
+  showDownloads,
   takePanelPage,
 } from '../electron/services/browserPanel';
 
@@ -192,21 +197,66 @@ test('a page’s text is read in a world of its own, kept here, and named to the
   await assert.rejects(takePanelPage(), /The page could not be read\./);
 });
 
-test('nothing is downloaded: a download is refused and offered to the system’s browser; the page opens there too', () => {
+test('a download is saved in Downloads/Pyn and never opened; a program or a script is refused and offered to the system’s browser', async () => {
   const own = session.fromPartition(PANEL_PARTITION) as unknown as { emit: (event: string, ...args: unknown[]) => void };
+  const folder = downloadsFolder();
+  fs.rmSync(folder, { recursive: true, force: true });
+
+  // A file: saved under its own name in the folder, and said saved once it is.
+  const invoice = fakeDownload('https://example.com/fatura.pdf', 'fatura.pdf');
   let prevented = false;
-  own.emit('will-download', { preventDefault: () => (prevented = true) }, { getURL: () => 'https://example.com/fatura.pdf' });
-  assert.equal(prevented, true);
-  assert.equal(panelState().download, 'https://example.com/fatura.pdf');
+  own.emit('will-download', { preventDefault: () => (prevented = true) }, invoice);
+  assert.equal(prevented, false);
+  assert.equal(invoice.savePath, path.join(folder, 'fatura.pdf'));
+  assert.deepEqual(panelState().download, { name: 'fatura.pdf', state: 'saving', url: 'https://example.com/fatura.pdf' });
+  invoice.finish('completed');
+  assert.deepEqual(panelState().download, { name: 'fatura.pdf', state: 'saved', url: 'https://example.com/fatura.pdf' });
+
+  // The same name again is not written over: the next free one.
+  const again = fakeDownload('https://example.com/fatura.pdf?2', 'fatura.pdf');
+  own.emit('will-download', { preventDefault: () => undefined }, again);
+  assert.equal(again.savePath, path.join(folder, 'fatura (2).pdf'));
+  again.finish('interrupted');
+  assert.equal(panelState().download?.state, 'failed');
+
+  // A name a server gave is made safe: no folder of its own, nothing Windows refuses.
+  const sly = fakeDownload('https://example.com/x', '..\\..\\Startup\\a:b?.txt');
+  own.emit('will-download', { preventDefault: () => undefined }, sly);
+  assert.equal(path.dirname(sly.savePath as unknown as string), folder);
+
+  // A program or a script: not saved at all, whatever its address says; the system's browser is offered.
+  for (const [url, name] of [['https://example.com/kurulum.exe', 'kurulum.exe'], ['https://example.com/indir?id=4', 'betik.ps1'], ['https://example.com/a.pdf', 'a.pdf.bat']]) {
+    let stopped = false;
+    own.emit('will-download', { preventDefault: () => (stopped = true) }, fakeDownload(url, name));
+    assert.equal(stopped, true, name);
+    assert.equal(panelState().download?.state, 'refused', name);
+  }
   shellCalls.length = 0;
   panelDownloadOutside();
-  assert.deepEqual(shellCalls, [['openExternal', 'https://example.com/fatura.pdf']]);
+  assert.deepEqual(shellCalls, [['openExternal', 'https://example.com/a.pdf']]);
   assert.equal(panelState().download, null);
-  own.emit('will-download', { preventDefault: () => undefined }, { getURL: () => 'file:///C:/x.exe' });
-  assert.equal(panelState().download, null, 'only a web address is offered');
+  // Only a refused download is offered there.
+  own.emit('will-download', { preventDefault: () => undefined }, fakeDownload('https://example.com/b.pdf', 'b.pdf'));
+  shellCalls.length = 0;
+  panelDownloadOutside();
+  assert.deepEqual(shellCalls, []);
+
+  // The folder is shown at the last file saved, never opened with a program.
+  const last = fakeDownload('https://example.com/son.csv', 'son.csv');
+  own.emit('will-download', { preventDefault: () => undefined }, last);
+  last.finish('completed');
+  shellCalls.length = 0;
+  showDownloads();
+  assert.deepEqual(shellCalls, [['showItemInFolder', path.join(folder, 'son.csv')]]);
+
+  // Pyn's own download: with the panel's sign-ins, under the name it gave, its end its answer.
+  goPanel('https://example.com/rapor');
+  const asked = downloadInPanel('https://example.com/resim.jpg?w=800', 'kapak.jpg');
+  panelDownloads[panelDownloads.length - 1].finish('completed');
+  assert.deepEqual(await asked, { state: 'saved', name: 'kapak.jpg', path: path.join(folder, 'kapak.jpg') });
+  assert.throws(() => downloadInPanel('file:///C:/Windows/win.ini', null), /That is not a web address\./);
 
   shellCalls.length = 0;
-  goPanel('https://example.com/rapor');
   panelOutside();
   assert.deepEqual(shellCalls, [['openExternal', 'https://example.com/rapor']]);
 });

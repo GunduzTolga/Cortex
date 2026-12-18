@@ -28,10 +28,10 @@ const shots = path.resolve('e2e/screenshots');
 fs.mkdirSync(shots, { recursive: true });
 
 const failures = [];
-const check = (label, condition) => {
+const check = (label, condition, detail) => {
   if (condition) console.log(`  ok   ${label}`);
   else {
-    console.log(`  FAIL ${label}`);
+    console.log(`  FAIL ${label}${detail ? `\n       ${detail}` : ''}`);
     failures.push(label);
   }
 };
@@ -1464,6 +1464,122 @@ check('closed, the chat is as it was, with its list and the browser button', (aw
 site.close();
 
 /*
+  Pyn driving the browser (electron/services/browserAgent.ts): Claude Code's stand-in calls Pyn's browser tools on its
+  own control channel, against a shop of this run's. The pane comes forward by itself and says what Pyn does; Pyn's
+  script reads the page in a world of its own and the input is a person's (the DevTools protocol); a password field
+  and the button that sends the order are asked on the chat's card, and the order refused is never sent; files land in
+  Downloads/Pyn, a program never does.
+*/
+console.log('\nPyn drives the browser');
+const shopHits = [];
+const picture = Buffer.from(
+  await setInMain(({ nativeImage }) => nativeImage.createFromBitmap(Buffer.alloc(120 * 120 * 4, 0x90), { width: 120, height: 120 }).toPNG().toString('base64')),
+  'base64',
+);
+const shop = http.createServer((request, response) => {
+  shopHits.push(`${request.method} ${request.url}`);
+  const html = (body) => {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end(`<!doctype html><meta charset="utf-8">${body}`);
+  };
+  const url = new URL(request.url ?? '/', 'http://x');
+  if (url.pathname === '/resim1.png' || url.pathname === '/resim2.png') {
+    response.writeHead(200, { 'content-type': 'image/png' });
+    response.end(picture);
+  } else if (url.pathname === '/kurulum.exe') {
+    response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="kurulum.exe"' });
+    response.end('MZ');
+  } else if (url.pathname === '/ara') html(`<title>Arama</title><h1>Sonuçlar: ${url.searchParams.get('q') ?? ''}</h1>`);
+  else if (url.pathname === '/sepet')
+    html('<title>Sepet</title><h1>Sepet</h1><form method="post" action="/odeme"><label>Şifre <input type="password" name="sifre"></label> <button>Siparişi tamamla</button></form>');
+  else if (url.pathname === '/odeme') html('<title>Ödendi</title><p>Ödendi</p>');
+  else
+    html(
+      '<title>Kitapçı</title><h1>Kitapçı</h1><form action="/ara"><input type="search" name="q" aria-label="Ara"></form>' +
+        '<label>Ülke <select name="ulke"><option>Almanya</option><option>Türkiye</option></select></label>' +
+        '<p><img src="/resim1.png" alt="Kapak bir" width="120" height="120"> <img src="/resim2.png" alt="Kapak iki" width="120" height="120"></p>' +
+        '<p><a href="/sepet">Sepet</a></p>',
+    );
+});
+await new Promise((done) => shop.listen(0, '127.0.0.1', done));
+const shopBase = `http://127.0.0.1:${shop.address().port}`;
+const pynDownloads = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-e2e-indirilenler-'));
+await setInMain(({ app }, folder) => app.setPath('downloads', folder), pynDownloads);
+const pynFolder = path.join(pynDownloads, 'Pyn');
+await page.locator('[data-chat-new]').click();
+await page.locator('[data-chat-chip="cli"]').click();
+await page.locator('[data-chat-choice="test-claude"]').click();
+check('before Pyn works in it, the browser is not beside the chat', (await page.locator('[data-browser-pane]').count()) === 0);
+await page.locator('[data-chat-input]').fill(`gezgin ${shopBase}/`);
+await page.keyboard.press('Enter');
+const secretCard = page.locator('[data-chat-permission]', { hasText: 'secret field' });
+check(
+  'Pyn working in the browser brings it beside the chat, and the pane says what it does, with a Stop',
+  (await shownSoon(page.locator('[data-browser-pane] [data-browser-agent="driving"]'), 20_000)) && (await page.locator('[data-browser-agent-stop]').isVisible()),
+);
+const lastSaid = async () => ((await page.locator('[data-chat-text]').last().textContent({ timeout: 2_000 }).catch(() => '')) ?? '').slice(0, 600);
+check(
+  'typing into a password field is asked on the chat’s card, which says the length and never the password',
+  (await shownSoon(secretCard, 30_000)) &&
+    ((await secretCard.locator('[data-chat-permission-title]').textContent()) ?? '').includes('“Şifre”') &&
+    ((await secretCard.locator('[data-chat-permission-title]').textContent()) ?? '').includes('(8 characters)') &&
+    !((await secretCard.textContent()) ?? '').includes('Gizli123') &&
+    (await secretCard.locator('[data-chat-answer-option="allow_always"]').count()) === 0,
+  await lastSaid(),
+);
+check(
+  'while it asks, the pane says Pyn is asking in the chat',
+  ((await page.locator('[data-browser-agent-step]').textContent({ timeout: 5_000 }).catch(() => '')) ?? '').includes('Asking you in the chat'),
+);
+await shoot('13c-tarayici-pyn.png');
+await secretCard.locator('[data-chat-answer-option="allow_once"]').click();
+const orderCard = page.locator('[data-chat-permission]', { hasText: 'Siparişi tamamla' });
+check(
+  'the button that sends the order is asked too, and says it sends the page’s form',
+  (await shownSoon(orderCard, 20_000)) && ((await orderCard.textContent()) ?? '').includes('This sends the page') && ((await orderCard.textContent()) ?? '').includes(`${shopBase}/sepet`),
+);
+await orderCard.locator('[data-chat-answer-option="reject_once"]').click();
+const driven = page.locator('[data-chat-text]', { hasText: 'gezgin:' });
+await shownSoon(driven, 60_000);
+const drivenText = (await driven.textContent()) ?? '';
+check(
+  'each step was done on the real page: opened, searched, back, chosen, pictures listed and one downloaded, a program refused, looked at, the basket opened, the password typed, the order refused',
+  drivenText.includes('aç:tamam ara:tamam sonuç geri:tamam seç:tamam resimler:tamam indir:tamam program:hata resim:1 sepet:tamam şifre:tamam sipariş:hata'),
+  drivenText,
+);
+check(
+  'the search went through the page’s own form, and the refused order was never sent',
+  shopHits.includes('GET /ara?q=kitap') && !shopHits.some((hit) => hit.startsWith('POST')),
+);
+const typedPassword = await setInMain(({ BrowserWindow, session }) => {
+  const own = session.fromPartition('persist:pyn-tarayici');
+  const view = BrowserWindow.getAllWindows()[0].contentView.children.find((one) => one.webContents && one.webContents.session === own);
+  return view.webContents.executeJavaScript('document.querySelector("input[type=password]").value', true);
+});
+check('the password allowed is in its field, typed as a person types', typedPassword === 'Gizli123');
+check(
+  'files land in Downloads/Pyn: the picture, the page as a PDF, the table as Excel, the report; the program does not',
+  drivenText.includes('pdf:tamam tablo:tamam rapor:tamam') &&
+    fs.existsSync(path.join(pynFolder, 'kapak.png')) &&
+    fs.readFileSync(path.join(pynFolder, 'kapak.png')).subarray(1, 4).toString() === 'PNG' &&
+    fs.readFileSync(path.join(pynFolder, 'sepet.pdf')).subarray(0, 5).toString() === '%PDF-' &&
+    fs.readFileSync(path.join(pynFolder, 'ziyaretler.xlsx')).subarray(0, 2).toString() === 'PK' &&
+    fs.readFileSync(path.join(pynFolder, 'rapor.pdf')).subarray(0, 5).toString() === '%PDF-' &&
+    !fs.readdirSync(pynFolder).some((name) => name.endsWith('.exe')),
+  fs.existsSync(pynFolder) ? fs.readdirSync(pynFolder).join(', ') : 'no folder',
+);
+check(
+  'the last file saved is said over the page, with its folder a click away',
+  ((await page.locator('[data-browser-download="saved"]').textContent({ timeout: 5_000 }).catch(() => '')) ?? '').includes('rapor.pdf') &&
+    (await page.locator('[data-browser-download-folder]').count()) === 1,
+);
+check('its turn over, the pane no longer says Pyn works', await page.locator('[data-browser-agent]').waitFor({ state: 'detached', timeout: 10_000 }).then(() => true, () => false));
+check('the report window is gone: the app has its one window', (await setInMain(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)) === 1);
+await page.locator('[data-browser-close]').click();
+shop.close();
+fs.rmSync(pynDownloads, { recursive: true, force: true });
+
+/*
   Cortex Browser's link (electron/services/browserLink.ts, shared/browser-link-contract.json): a browser on this
   computer, stood in for by a socket of this run's, finds Cortex by the meeting file in the app's data, is let in once
   by the person on a card, and has its question answered by the tool last written to in Cortex - here Claude Code's
@@ -1584,6 +1700,7 @@ check(
     firstAnswer.at(-1)?.kind === 'done' &&
     firstAnswer.at(-1)?.cancelled === false &&
     !JSON.stringify(browserHeard).includes('Düşünüyorum'),
+  JSON.stringify(firstAnswer).slice(0, 800),
 );
 const browserChatItem = page.locator('[data-chat-item]', { has: page.locator('[data-chat-origin="browser"]', { hasText: /^(Tarayıcı|Browser)$/ }) });
 check('the conversation is in Cortex’s chat list, marked as the browser’s', (await shownSoon(browserChatItem)) && (await browserChatItem.count()) === 1);

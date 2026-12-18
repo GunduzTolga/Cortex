@@ -7,6 +7,7 @@ import { currentListener, expectVoiceTurn, onHelperChange, startWithWindows, tra
 import { defaultVaultDir, setVault, vaultStatus } from './services/vault';
 import * as auth from './services/auth';
 import * as browserLink from './services/browserLink';
+import * as browserAgent from './services/browserAgent';
 import * as browserPanel from './services/browserPanel';
 import { onPathReadLate } from './services/clis';
 import * as chat from './services/chat';
@@ -282,6 +283,10 @@ export function registerIpc(): void {
   handle('browserPanel:stop', () => browserPanel.panelStop());
   handle('browserPanel:outside', () => browserPanel.panelOutside());
   handle('browserPanel:downloadOutside', () => browserPanel.panelDownloadOutside());
+  handle('browserPanel:showDownloads', () => browserPanel.showDownloads());
+  // Pyn driving the browser (services/browserAgent.ts): the pane's Stop, and "go on" after the person took it over.
+  handle('browserPanel:agentStop', () => browserAgent.agentStop());
+  handle('browserPanel:agentResume', () => browserAgent.agentResume());
   handle('browserPanel:takePage', () => browserPanel.takePanelPage());
   handle('browserPanel:dropPage', (id) => browserPanel.dropPanelPage(id));
   handle('browserPanel:forget', () => browserPanel.forgetPanel());

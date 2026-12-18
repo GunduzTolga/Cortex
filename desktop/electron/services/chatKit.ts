@@ -63,6 +63,11 @@ export interface Turn {
    * writes without a card (a local model's inbox tool), leaves that out for this turn and every one after it.
    */
   afterPage?: boolean;
+  /**
+   * Whether the chat holds a web page's content now: true from `afterPage`, and from the moment Pyn reads a page in the
+   * browser beside the chat during this turn (services/browserAgent.ts), which `afterPage` was set too early to know.
+   */
+  holdsPage?(): boolean;
   /** The message has been handed to the tool: from here the wait is for its answer, not for its start. Said once a turn. */
   sent?(): void;
 }

@@ -14,9 +14,9 @@ veriyi okuyup özetliyor.
 
 - **Tarayıcı Cortex masaüstünün içinde.** Pyn görünümünde bir "Tarayıcı" düğmesi var. Açılınca sayfa solda geniş,
   sohbet sağda dar sütunda durur (resimdeki gibi). Kapatılınca sohbet eski düzenine döner.
-- **Ayrı bir tarayıcı başlatılmaz, dışarıdan kod alınmaz.** Electron'un kendi `WebContentsView`'ı ve kendi CDP
-  bağlantısı (`webContents.debugger`) yeter. Cone Browser ve Chrome sürülmez. DeskDive kurulmaz; yalnız birkaç fikri
-  alınır (aşağıda), kodu alınmaz.
+- **Ayrı bir tarayıcı başlatılmaz.** Electron'un kendi `WebContentsView`'ı ve kendi CDP bağlantısı
+  (`webContents.debugger`) yeter. Cone Browser ve Chrome sürülmez. DeskDive kurulmaz; fikirleri ve onay kapısının
+  sözcük listesi uyarlanarak alınır (aşağıda; MIT bildirimi `desktop/licenses/deskdive-MIT.txt`).
 - **Önce sayfayı okumak, sonra sürmek.** Aşama 1'de kişi "Sayfayı ekle" der, Pyn sayfayı okur ve anlatır. Aşama 2'de
   Pyn kendisi gezinir, tıklar, yazar; riskli adımlarda sorar.
 
@@ -32,7 +32,8 @@ e2e testi bunu denetler. Tarayıcı paneli bundan ayrı tutulur:
 - **Yalnız web:** `http:` ve `https:` açılır. `file:`, `javascript:`, `chrome:` ve benzerleri reddedilir. Yeni pencere
   isteyen bağlantı aynı panelde açılır.
 - **İzin istemez:** kamera, mikrofon, konum, bildirim, pano okuma gibi izinler sorulmadan reddedilir.
-- **İndirme:** aşama 1'de yapılmaz; panel "Bu dosyayı sistem tarayıcısında indir" der.
+- **İndirme:** `İndirilenler/Pyn` klasörüne kaydedilir, hiçbir zaman açılmaz. Program ve betik (`.exe`, `.msi`,
+  `.bat`, `.ps1`, `.sh`, `.js`, `.jar`, `.apk`…) indirilmez; panel onu sistem tarayıcısında açmayı önerir.
 - **Kimlik:** sayfaya Chrome gibi görünür (kullanıcı aracısından `Electron/…` ve `cortex/…` atılır). Google gibi
   bazı siteler gömülü tarayıcıda girişe izin vermeyebilir. O zaman o site sistem tarayıcısında açılır.
 - **Sayfa her şeyin üstünde çizilir:** `WebContentsView`, Cortex'in sayfasının üstünde duran ayrı bir yüzeydir. Bu
@@ -59,51 +60,78 @@ Durum: yapıldı (`electron/services/browserPanel.ts`, `src/chat/BrowserPane.tsx
 
 ## Aşama 2: Pyn sürer
 
-Pyn'in araçları bir MCP sunucusu olarak sohbetteki araca verilir:
-- Claude Code'a `--mcp-config` ile.
-- Codex'e kendi yapılandırmasıyla; ACP araçlarına (OpenCode, Gemini CLI, Qwen Code) `session/new`'in `mcpServers` alanıyla.
+Durum: aşama 2a yapıldı, Claude Code için (`shared/browserAgent.ts`, `electron/services/browserAgent.ts`,
+`pageScript.ts`, `agentMcp.ts`, `agentFiles.ts`; birim testleri `tests/browserAgent.test.ts`,
+`tests/claudeChat.test.ts`; uçtan uca `e2e/smoke.mjs` "Pyn drives the browser"). Codex, ACP araçları ve yerel modeller
+aşama 2b'dir.
 
-Sunucu küçük bir köprüdür: Cortex'in kendi ikilisi `ELECTRON_RUN_AS_NODE` ile çalıştırır, ana sürece yerel boruyla
-bağlanır. Borunun adı rastgeledir, bir oturum anahtarı taşır, TCP portu açılmaz (Cone bağlantısındaki gibi).
+**Yol: Claude Code'un kendi denetim kanalı.** Claude Code'a ayrı bir süreç, boru ya da port verilmez. Cortex onu zaten
+`stream-json` denetim protokolüyle sürüyor; aynı kanalda:
+- `initialize` isteği `sdkMcpServers: ["pyn-browser"]` ile Pyn'in araçlarını tanıtır. Claude Code araç çağrısını
+  `control_request` / `mcp_message` olarak gönderir, Cortex `{mcp_response}` ile cevaplar (`agentMcp.ts`).
+- Aynı istek bir `PreToolUse` kancası kaydeder. Sohbete sayfa girdikten sonra (konuşmanın ortasında bile) izinli
+  araç listesindeki her araç, okumaya yarayanlar dışında, kancadan `ask` alır: sayfanın içeriği bir komutu
+  sormadan çalıştıramaz.
+
+Bu yol, Agent SDK'nın kaynağından (`@anthropic-ai/claude-agent-sdk`, `sdk.d.ts`) okunarak kuruldu. Codex ve ACP
+araçlarında böyle bir kanal yok; onlar için aşama 2b'de küçük bir stdio köprüsü gerekecek.
 
 | Araç | Ne yapar | Sorulur mu |
 | --- | --- | --- |
-| `sayfa_oku()` | sayfanın erişilebilirlik ağacı: başlıklar, metin, bağlantılar, düğmeler, alanlar; her öğeye bir ref (`e12`) | hayır |
-| `ekran_goruntusu()` | panelin görünen kısmı | hayır |
-| `git(url)` / `geri()` / `kaydir(yon)` | gezinme | hayır (yalnız `http:`/`https:`) |
-| `tikla(ref)` | öğeye tıklar | kurala göre |
-| `yaz(ref, metin)` | alana yazar, göndermez | kurala göre |
-| `tus(ad)` | Enter, Tab, Escape… | Enter formu gönderecekse evet |
+| `browser_open(url)` | panelde adresi açar, sayfayı okur | sayfa okunduktan sonra, gidilmemiş bir siteye adresinde veriyle gidiyorsa evet |
+| `browser_read(from?)` | sayfanın metni ve denetimleri; her denetime bir ref (`3.12`: okuma 3, öğe 12) | hayır |
+| `browser_click(ref)` | öğeye tıklar (görünen kısmının ortasına) | kurala göre |
+| `browser_click_point(x, y)` | ekran görüntüsündeki bir noktaya tıklar; kural o noktadaki öğeye bakar | kurala göre |
+| `browser_type(ref, text, submit?)` | alana yazar; `submit` ile Enter'a basar | gizli alan ya da formu gönderen Enter ise evet |
+| `browser_select(ref, values)` | açılır listeden seçer | hayır |
+| `browser_press(key, ref?)` | Enter, Tab, Escape, Ctrl+A… | formu gönderen Enter ve Enter'lı kısayol evet |
+| `browser_scroll`, `browser_back`, `browser_wait` | gezinme | hayır |
+| `browser_screenshot()` | panelin görünen kısmı, resim olarak | hayır |
+| `browser_images()` | sayfadaki resimler, sayfadaki sırayla | hayır |
+| `browser_download(url, name?)` | `İndirilenler/Pyn`'e indirir; program indirmez | `browser_open` ile aynı kural |
+| `browser_save_pdf(name)` | sayfayı PDF olarak kaydeder | hayır |
+| `save_table(name, columns, rows)` | Excel (`.xlsx`) ya da CSV | hayır |
+| `save_report_pdf(name, title, markdown)` | analiz ve tavsiyeyi A4 PDF rapor yapar (betiksiz, ağsız) | hayır |
 
-Sayfada JavaScript çalıştıran bir araç yoktur.
+Sayfada keyfi JavaScript çalıştıran bir araç yoktur. Pyn'in kendi küçük betiği sayfanın göremediği ayrı bir dünyada
+çalışır (`pageScript.ts`); girdiler bir insanınki gibi CDP'den gönderilir (`Input.dispatchMouseEvent`,
+`Input.insertText`, `Input.dispatchKeyEvent`), çünkü `sendInputEvent` pencerenin önde olmasını ister.
 
 **Kurallar modelin sözüne değil, sayfanın kendisine bakar.** Ana süreç ref'in ne olduğunu DOM'dan bilir: düğmenin
 türünü, bulunduğu formu, alanın türünü (`password`, `cc-number`, `one-time-code`).
 
-- **Her zaman sorulur:** formu gönderen tıklama ya da Enter; satın al, öde, gönder, sil, yayımla, onayla, paylaş
-  anlamındaki düğmeler (Türkçe ve İngilizce); dosya seçme; başka siteye form gönderme.
-- **Hiç yapılmaz:** şifre, kart numarası, güvenlik kodu ve tek kullanımlık kod alanlarına yazmak. Pyn alanı gösterir,
-  kişi kendisi yazar.
-- **Sorulmaz:** okumak, gezinmek, gönderilmeyen bir alana yazmak, arama kutusuna yazmak.
+- **Her zaman sorulur:**
+  - formu gönderen tıklama ya da Enter;
+  - satın al, öde, gönder, sil, yayımla, onayla, paylaş anlamındaki düğmeler (Türkçe ve İngilizce);
+  - başka bir sitenin çerçevesine tıklama (içi okunamaz);
+  - şifre, kart ve doğrulama kodu alanlarına yazma. Kart şifreyi göstermez, yalnız uzunluğunu söyler.
+- **Sorulmaz:** okumak, gezinmek, seçmek, gönderilmeyen bir alana yazmak, arama kutusuna yazıp aramak.
+- **Kart yalnız "Bir kez izin ver" ve "Reddet" sunar.** "Her zaman" yoktur. Reddedilen adım için model "başka yoldan
+  deneme, kişiye sor" cevabını alır.
+- **Sayfadan veri sızdırma:** sohbete sayfa girdikten sonra, bu sohbette gidilmemiş bir siteye adresinde veri taşıyan
+  (sorgu, `#`, uzun yol, kullanıcı adı) her gidiş ve indirme sorulur. DuckDuckGo araması ve `browser_images`'ın
+  listelediği resimler bunun dışındadır.
 
-Kart Cortex'in mevcut onay kartıdır. Kartta, sayfanın resmi üzerinde tıklanacak yer işaretli görünür.
+Kart Cortex'in mevcut onay kartıdır. Kart açıkken tıklanacak ya da yazılacak yer sayfada çerçeveli kalır.
 
-## DeskDive'dan alınan fikirler (kod değil)
+## DeskDive'dan alınanlar
 
-[lymvista/DeskDive](https://github.com/lymvista/DeskDive) (`75aff0b`) okundu, çalıştırılmadı. Alınanlar:
+[lymvista/DeskDive](https://github.com/lymvista/DeskDive) (`75aff0b`, MIT ya da Apache-2.0) okundu, çalıştırılmadı.
+Onay kapısının riskli sözcük listesi (`src/control/gate.rs`) ve tekrar koruması uyarlanarak alındı, Türkçe sözcükler
+eklendi. Lisans bildirimi `desktop/licenses/deskdive-MIT.txt`. Alınan fikirler:
 
 - **Kişi önce gelir:**
-  - Pyn çalışırken kişi panele tıklar ya da yazarsa Pyn durur ve bekler. Bunu Electron ayırt edebilir: kişinin
-    girdisi işletim sisteminden gelir, Pyn'inki CDP'den. Bu ayrım ilk denemede doğrulanacak.
-  - Panelin üstünde "Pyn çalışıyor · Dur" şeridi var. Dur bir sonraki adımı keser.
-- **Eski görüntüye göre iş yapılmaz:** her `sayfa_oku` bir sıra numarası verir. Bir `tikla`, sayfa o numaradan sonra
-  değiştiyse reddedilir ("sayfa değişti, yeniden oku").
-- **Tıklamadan önce göstermek:** hedef, sayfanın üstünde kısa bir an çerçevelenir; kart açıksa çerçeve kartın resminde
-  de görünür.
+  - Pyn çalışırken kişi panele tıklar ya da yazarsa Pyn durur ve bekler; şerit "Tarayıcı sende. Pyn seni bekliyor."
+    der, "Devam et" ile sürer. Pyn kendi girdisini kısa bir zaman penceresiyle işaretler, gerisi kişinindir.
+  - Panelin üstünde "Pyn tarayıcıyı kullanıyor · şu an ne yaptığı · Durdur" şeridi var. Durdur hem adımı hem
+    sohbetin cevabını keser. Pyn çalışmaya başlayınca panel kendiliğinden açılır.
+- **Eski görüntüye göre iş yapılmaz:** her okuma bir sıra numarası verir; ref'ler o numarayı taşır. Eski bir okumanın
+  ref'iyle yapılan adım reddedilir ("sayfa değişti, yeniden oku"). Gizlenmiş ya da üstü kapanmış öğeye tıklanmaz.
+- **Tıklamadan önce göstermek:** hedef, sayfanın üstünde kısa bir an çerçevelenir; kart açıkken çerçeve sayfada kalır.
 - **Tekrar koruması:** aynı adım art arda dört kez denenirse durdurulur.
 - **Karşılaştırma için DeskDive'ın açığı:** onay kapısı yalnız adla tıklamada İngilizce sözcüklere bakıyor;
   koordinatla tıklama, Türkçe düğme ve tek Enter sorulmuyor (`src/control/gate.rs`). Bizim kuralımız bu yüzden DOM'a
-  bakar.
+  bakar: koordinatla tıklamada da o noktadaki öğeye.
 
 ## Dürüst sınırlar
 
@@ -113,6 +141,11 @@ Kart Cortex'in mevcut onay kartıdır. Kartta, sayfanın resmi üzerinde tıklan
   sağlayıcısına (Anthropic, OpenAI, DeepSeek…) gitmesi demek. Şirketin kuralı buna izin vermiyorsa o ekranlar eklenmez.
   Cortex bunu bilemez; karar kişinindir. Yerel model (Ollama) seçiliyse veri bilgisayardan çıkmaz.
 - **Bütün masaüstü (Skydive gibi) bu tasarımın dışında.** Gerekirse ayrı bir konu.
+- **GET formu:** sayfa okunduktan sonra, saldırgan bir sayfanın kendi GET formuna yazıp aramak sorulmaz; veri o
+  sayfanın sitesine gider. Sorulan, başka bir siteye adresinde veriyle gitmektir.
+- **Kural yanlış pozitif verebilir:** adında "ödeme" geçen bir bağlantı ("Ödeme yöntemleri hakkında") da sorulur.
+  Bu bilerek kabul edildi: sormak, sormamaktan ucuzdur.
+- **Telegram'dan gönderme** aşama 2c'dir. Telegram botu yalnız onu başlatmış kişiye yazabilir.
 
 ## Test
 
@@ -120,13 +153,19 @@ Kart Cortex'in mevcut onay kartıdır. Kartta, sayfanın resmi üzerinde tıklan
   - adres kuralı (`file:` ve `javascript:` reddi);
   - kullanıcı aracısının temizlenmesi;
   - sayfa metninin bloğa girmesi;
-  - (aşama 2) onay kuralı:
-    - gönderen düğme sorulur, şifre alanına yazılmaz;
-    - Türkçe "Gönder" sorulur;
-    - koordinat yok, yalnız ref kullanılır;
-    - eski sıra numarasıyla yapılan tıklama reddedilir.
+  - (aşama 2) onay kuralı ve araçlar (`tests/browserAgent.test.ts`):
+    - gönderen düğme sorulur; şifre alanı sorulur, kart şifreyi göstermez;
+    - Türkçe "Gönder" ve "Siparişi tamamla" sorulur; arama kutusunda Enter sorulmaz;
+    - eski okumanın ref'iyle yapılan tıklama reddedilir; aynı adım dört kez denenince durdurulur;
+    - başka bir sohbet tarayıcıyı kullanırken reddedilir; kişi panele dokununca Pyn bekler; Durdur keser;
+    - Excel dosyası açılıp CRC'siyle denetlenir; CSV'de formül başı etkisizleştirilir;
+  - (aşama 2) Claude Code kanalı (`tests/claudeChat.test.ts`): araçlar `mcp_message` ile gider, sayfa okunduktan
+    sonra izinli araçlar `ask` alır, okuma araçları serbest kalır.
 - **e2e:**
   - panel yerel bir deneme sayfasını açar;
   - Cortex'in penceresi yine hiçbir yere bağlanmaz;
   - panel `window.cortex`'i görmez;
-  - "Sayfayı ekle" sohbete başlık ve adresle düşer.
+  - "Sayfayı ekle" sohbete başlık ve adresle düşer;
+  - (aşama 2) "Pyn drives the browser": gerçek Chromium'da bir deneme dükkânında arar, geri gider, seçer, resim
+    indirir, programı reddeder, sepete gider, şifreyi kartla sorup yazar, siparişi kartla sorar ve reddedilince
+    göndermez; sayfayı PDF, tabloyu Excel, raporu PDF kaydeder.
