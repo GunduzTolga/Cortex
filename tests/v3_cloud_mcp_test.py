@@ -1,13 +1,15 @@
-"""scripts/cortex_bulut_mcp.py: the engine MCP's two writes, sent to the vault's GitHub repository.
+"""scripts/cortex_bulut_mcp.py: the engine MCP over a copy of the vault's GitHub repository, its writes sent there.
 
-GitHub is a fake `gh api` here (a function standing in for subprocess.run): it keeps the files a PUT creates and
-answers 422 for one that exists, as GitHub does without a sha. Nothing is sent anywhere.
+GitHub is two stand-ins here. The writes go to a fake `gh api` (a function standing in for subprocess.run): it keeps
+the files a PUT creates and answers 422 for one that exists, as GitHub does without a sha. The copy is cloned from a
+git repository in a temporary folder. Nothing is sent anywhere.
 """
 import base64
 import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from urllib.parse import unquote
 
@@ -48,11 +50,55 @@ class FakeGh:
         return answer(0, '{}')
 
 
-def session(gh, repo='me/Cortex-Vault'):
-    server = bulut.CloudServer(repo, bulut.Github(repo, run=gh))
-    started = server.handle({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
-                             'params': {'protocolVersion': '2025-06-18'}})
-    return server, started
+PRIVATE_CANARY = 'GIZLI-KANARYA-7f3a'
+TOKEN = 'ghp_' + 'b' * 36
+NOTES = {
+    'notes/kuvars.md': '---\ntitle: Kuvars planı\n---\nQuartz rollout plan for the amber team, on Tuesday.\n',
+    'notes/gizli.md': '---\nvisibility: private\n---\nQuartz rollout amber ' + PRIVATE_CANARY + '\n',
+    'notes/sir.md': 'Quartz rollout amber deploy key: ' + TOKEN + '\n',
+}
+
+
+def git(*args):
+    subprocess.run(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'init.defaultBranch=main',
+                    *args], check=True, capture_output=True)
+
+
+def commit(origin, files):
+    for name, text in files.items():
+        path = origin / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+    git('-C', str(origin), 'add', '-A')
+    git('-C', str(origin), 'commit', '-q', '-m', 'notlar')
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+class Case(unittest.TestCase):
+    """Each test: a vault repository of its own (the GitHub stand-in) and an empty cache."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix='v3-bulut-')
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.origin = self.root / 'Cortex-Vault'
+        git('init', '-q', str(self.origin))
+        commit(self.origin, NOTES)
+        self.cache, self.clock = self.root / 'cache', Clock()
+
+    def session(self, gh, repo='me/Cortex-Vault'):
+        copy = bulut.Copy(repo, home=self.cache, url=self.origin.as_uri(), clock=self.clock)
+        server = bulut.CloudServer(repo, bulut.Github(repo, run=gh), copy)
+        started = server.handle({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize',
+                                 'params': {'protocolVersion': '2025-06-18'}})
+        return server, started
 
 
 def call(server, name, arguments):
@@ -61,22 +107,65 @@ def call(server, name, arguments):
     return answer.get('result'), answer.get('error')
 
 
-class CloudMcpTest(unittest.TestCase):
-    def test_offers_the_engine_writes_only_with_their_own_schemas(self):
-        server, started = session(FakeGh())
+class CloudMcpTest(Case):
+    def test_offers_the_engines_four_tools_with_their_own_schemas(self):
+        server, started = self.session(FakeGh())
         self.assertEqual(started['result']['serverInfo']['name'], 'cortex-bulut')
+        self.assertIn('private are never returned', started['result']['instructions'])
         listed = server.handle({'jsonrpc': '2.0', 'id': 3, 'method': 'tools/list'})['result']['tools']
-        engine = {tool['name']: tool for tool in bulut.mcp.TOOLS}
-        self.assertEqual([tool['name'] for tool in listed], ['capture', 'note_create'])
-        for tool in listed:
-            self.assertEqual(tool, engine[tool['name']])
-        result, error = call(server, 'search', {'query': 'x'})
-        self.assertIsNone(result)
-        self.assertIn('kasa buradan okunmaz', error['message'])
+        self.assertEqual(listed, [dict(tool) for tool in bulut.mcp.TOOLS])
+
+    def test_search_and_context_read_the_copy_but_never_a_private_note_or_a_secret(self):
+        server, _ = self.session(FakeGh())
+        result, error = call(server, 'search', {'query': 'Quartz rollout amber', 'limit': 10})
+        self.assertIsNone(error)
+        found = [item['source'] for item in result['structuredContent']['results']]
+        self.assertIn('notes/kuvars.md', found)
+        self.assertNotIn('notes/gizli.md', found)
+        result, _ = call(server, 'context', {'query': 'Quartz rollout amber'})
+        for answer in (json.dumps(result, ensure_ascii=False),
+                       json.dumps(call(server, 'search', {'query': 'Quartz', 'limit': 10})[0], ensure_ascii=False)):
+            self.assertNotIn(PRIVATE_CANARY, answer)
+            self.assertNotIn(TOKEN, answer)
+        # The copy is the vault's: nothing in it changed, and it sits in the cache, outside the vault repository.
+        copy = self.cache / 'me__Cortex-Vault' / 'kasa'
+        self.assertEqual(subprocess.run(['git', '-C', str(copy), 'status', '--porcelain'], capture_output=True,
+                                        text=True).stdout, '')
+
+    def test_the_copy_follows_github_a_minute_or_a_write_later(self):
+        server, _ = self.session(FakeGh())
+
+        def found(query):
+            result, _ = call(server, 'search', {'query': query, 'limit': 10})
+            return [item['source'] for item in result['structuredContent']['results']]
+
+        commit(self.origin, {'knowledge/yeni.md': 'Zirkon kararı: masaüstü sürümü cuma çıkar.\n'})
+        self.assertNotIn('knowledge/yeni.md', found('Zirkon'))   # read under a minute ago: the same copy
+        self.clock.now += bulut.FRESH_SECONDS
+        self.assertIn('knowledge/yeni.md', found('Zirkon'))
+        commit(self.origin, {'knowledge/oniks.md': 'Oniks notu: telefon sürümü pazartesi.\n'})
+        self.assertNotIn('knowledge/oniks.md', found('Oniks'))
+        written, _ = call(server, 'note_create', {'source': 'notes/baska.md', 'text': 'başka'})
+        self.assertFalse(written['isError'])
+        self.assertIn('knowledge/oniks.md', found('Oniks'))      # a write here: the next read fetches
+
+    def test_a_folder_that_is_not_its_own_copy_is_never_touched(self):
+        other = self.cache / 'me__Cortex-Vault' / 'kasa'
+        git('init', '-q', str(other))
+        git('-C', str(other), 'remote', 'add', 'origin', 'https://example.com/baska.git')
+        (other / 'benim.md').write_text('benim notum\n', encoding='utf-8')
+        _, started = self.session(FakeGh())
+        self.assertIn('kasanın kopyası değil', started['error']['message'])
+        self.assertEqual((other / 'benim.md').read_text(encoding='utf-8'), 'benim notum\n')
+
+    def test_a_copy_that_cannot_be_cloned_is_said_plainly(self):
+        self.origin = self.root / 'yok'
+        _, started = self.session(FakeGh())
+        self.assertIn("Kasanın kopyası GitHub'dan alınamadı", started['error']['message'])
 
     def test_note_create_writes_a_new_note_with_the_engines_frontmatter_and_masks_secrets(self):
         gh = FakeGh()
-        server, _ = session(gh)
+        server, _ = self.session(gh)
         token = 'ghp_' + 'a' * 36
         result, error = call(server, 'note_create', {
             'source': 'knowledge/kararlar/openbot.md', 'text': 'OpenBot incelendi. Jeton: ' + token,
@@ -94,7 +183,7 @@ class CloudMcpTest(unittest.TestCase):
 
     def test_note_create_never_overwrites(self):
         gh = FakeGh({'knowledge/var.md': 'eski'})
-        server, _ = session(gh)
+        server, _ = self.session(gh)
         result, _ = call(server, 'note_create', {'source': 'knowledge/var.md', 'text': 'yeni'})
         self.assertTrue(result['isError'])
         self.assertIn('üzerine yazmaz', result['content'][0]['text'])
@@ -102,7 +191,7 @@ class CloudMcpTest(unittest.TestCase):
 
     def test_note_create_keeps_to_notes_and_knowledge_and_the_engine_rules(self):
         gh = FakeGh()
-        server, _ = session(gh)
+        server, _ = self.session(gh)
         for source in ('🧠 500-Knowledge/x.md', 'knowledge/../x.md', 'knowledge/.gizli/x.md', 'knowledge/v3/x.md',
                        'daily/v3/x.md', 'notes/x.txt', 'notes/CON.md', 'notes\\x.md'):
             result, error = call(server, 'note_create', {'source': source, 'text': 'metin'})
@@ -116,7 +205,7 @@ class CloudMcpTest(unittest.TestCase):
 
     def test_capture_writes_a_yakala_card_and_takes_the_next_name_when_one_is_taken(self):
         gh = FakeGh()
-        server, _ = session(gh)
+        server, _ = self.session(gh)
         first, _ = call(server, 'capture', {'title': 'Bir sayfa', 'text': 'içerik', 'origin': 'claude-code',
                                             'url': 'https://example.com/a'})
         second, _ = call(server, 'capture', {'title': 'Bir sayfa', 'text': 'içerik', 'origin': 'claude-code',
@@ -133,14 +222,14 @@ class CloudMcpTest(unittest.TestCase):
         self.assertIn('/contents/%F0%9F%93%A5%20000-Inbox/Yakala/', put)
 
     def test_capture_refuses_a_private_address(self):
-        server, _ = session(FakeGh())
+        server, _ = self.session(FakeGh())
         _, error = call(server, 'capture', {'title': 'x', 'text': 'y', 'origin': 'o', 'url': 'http://127.0.0.1/a'})
         self.assertEqual(error['data'], {'field': 'url'})
 
     def test_a_repository_it_cannot_see_or_write_is_said_plainly(self):
-        server, started = session(FakeGh(repo_status=404))
+        server, started = self.session(FakeGh(repo_status=404))
         self.assertIn('Cortex-Vault deposunu ekle', started['error']['message'])
-        server, _ = session(FakeGh(refuse=403))
+        server, _ = self.session(FakeGh(refuse=403))
         result, _ = call(server, 'note_create', {'source': 'notes/a.md', 'text': 'x'})
         self.assertTrue(result['isError'])
         self.assertIn('yazma izniyle ekle', result['content'][0]['text'])
@@ -148,7 +237,7 @@ class CloudMcpTest(unittest.TestCase):
     def test_no_gh_is_said_plainly(self):
         def missing(*_args, **_kwargs):
             raise FileNotFoundError('gh')
-        _, started = session(missing)
+        _, started = self.session(missing)
         self.assertIn('GitHub CLI (gh) bulunamadı', started['error']['message'])
 
     def test_the_vault_repository_is_named_or_found_beside_this_checkout(self):
