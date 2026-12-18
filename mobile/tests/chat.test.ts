@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
+import { BUDGET, EMPTY_MEMORY, memoryFrom } from '../src/lib/companion';
 import { type Message, type ToolCall, type VaultTools, fenced, runTool, sessionHeaders, systemPrompt, turn } from '../src/lib/chat';
 import type { Project, ProjectStatus } from '../src/lib/projects';
 
@@ -153,11 +154,11 @@ test('bad arguments and unknown tools are answered, not thrown', async () => {
 });
 
 test('the system prompt carries the date and the core note, cut short', () => {
-  const prompt = systemPrompt(null, 'Ç'.repeat(5000), new Date(2026, 11, 10, 9));
+  const prompt = systemPrompt(null, memoryFrom({ core: 'Ç'.repeat(5000), rules: null, lastSession: null, threads: null }), new Date(2026, 11, 10, 9));
   assert.match(prompt, /Pyn/);
   assert.match(prompt, /2026/);
-  assert.equal((prompt.match(/Ç/g) ?? []).length, 3000);
-  assert.ok(!systemPrompt(null, null, new Date()).includes('Core.md'));
+  assert.equal((prompt.match(/Ç/g) ?? []).length, BUDGET.core);
+  assert.ok(!systemPrompt(null, EMPTY_MEMORY, new Date()).includes('Core.md'));
 });
 
 const realFetch = globalThis.fetch;

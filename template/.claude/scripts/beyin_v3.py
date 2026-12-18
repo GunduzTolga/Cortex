@@ -1003,6 +1003,72 @@ def _name_match_score(record, terms):
     return best_score
 
 
+# From AvenoxBeyin 3.26.0 (search ranking), MIT License, Copyright (c) 2026 Avenox.
+# These words do not tell a general title from a more specific result. Unlike
+# STOPWORDS they change no admission and no BM25 weight, only the title bonus.
+_LOOKUP_WORDS = NAME_GENERIC_TERMS | _tokens(" ".join(STRICT_WRAPPERS)) | _tokens(
+    "open read describe explain file files document documents note notes summary information "
+    "aç oku göster belge belgesi belgesini dosya dosyası dosyasını notu notunu "
+    "hakkında ilgili konusunda bilgi ver anlat açıkla")
+
+
+def _detail_terms(terms):
+    return _strict_terms(set(terms) - _LOOKUP_WORDS)
+
+
+def _specific_names(names, matches, wanted):
+    """A general title cannot settle a more specific question.
+
+    Keep the normal title bonus unless an admitted result covers every detail term
+    and the title's own result misses at least two. A lone extra word may simply be
+    conversational. This affects ranking, never admission.
+    """
+    if not names or wanted < 3 or wanted not in matches.values():
+        return names
+    return {key: score for key, score in names.items() if matches.get(key, wanted) >= wanted - 1}
+
+
+def _fold(text):
+    """Lower case without accents, Turkish dotless i as i: "Ağustos" and "agustos" are one month."""
+    text = unicodedata.normalize("NFKD", str(text).casefold())
+    return "".join(c for c in text if not unicodedata.combining(c)).replace("ı", "i")
+
+
+# A written day and month are a phrase ("14 Mart"). Only literal adjacent words count,
+# never a date inferred from a file timestamp, and the search admits nothing new for it.
+_NAMED_DAY = re.compile(
+    r"(?<!\w)(0?[1-9]|[12][0-9]|3[01])[ \t]+"
+    r"(ocak|[şs]ubat|mart|nisan|mayıs|haziran|temmuz|a[ğg]ustos|eyl[üu]l|ekim|kasım|aralık)"
+    r"\b(?:[ \t]+([0-9]{4})\b)?", re.I)
+
+
+def _named_day_hits(topic, ranked):
+    """Ids of admitted notes that name the one day and month the question names.
+
+    A single day/month mention can tell apart near-duplicate dated entries. Two dates
+    in the question, or a date inside a path or number ("2/14 mart"), give no bonus.
+    """
+    def standalone(m):
+        return m.start() == 0 or m.string[m.start() - 1] not in "/.,-"
+
+    topic = unicodedata.normalize("NFC", str(topic))
+    match = _NAMED_DAY.search(topic)
+    if not match or not standalone(match) or _NAMED_DAY.search(topic, match.end()):
+        return frozenset()
+    day, month, year = int(match[1]), _fold(match[2]), match[3]
+
+    def mentions(text, limit):
+        # A cut through a longer word must not create a word boundary.
+        sample = unicodedata.normalize("NFC", text[:limit])
+        probe = sample + text[limit:limit + 1]
+        return any(m.end() <= len(sample) and standalone(m) and int(m[1]) == day
+                   and _fold(m[2]) == month and (not year or m[3] == year)
+                   for m in _NAMED_DAY.finditer(probe))
+
+    return frozenset(r["id"] for _, r in ranked if mentions(str(r.get("title", "")), 160)
+                     or mentions(str(r.get("text", "")), 2048))
+
+
 def _path_redirected(path):
     """Symlinks and Windows reparse points require a fresh realpath check."""
     try:
@@ -1135,6 +1201,15 @@ class MemoryStore:
     NOTE_FALLBACK_MAX = 500
 
     def context_for(self, harness, query, **kwargs):
+        context = self._context_for(harness, query, **kwargs)
+        # Local wrong/stale marks (beyin.py feedback) travel with the exact note version they judged.
+        try:
+            from beyin_v3_feedback import annotate
+        except ImportError:
+            return context  # a standalone engine copy keeps plain results
+        return annotate(self.state_dir, context)
+
+    def _context_for(self, harness, query, **kwargs):
         today = kwargs.pop("today", None)  # the day "dün" counts from; the passage path reads it
         if kwargs.get("strict") is True and self.STRICT_PASSAGES:
             try:
@@ -1606,11 +1681,20 @@ class MemoryStore:
         min_shared = min(self.STRICT_MIN_SHARED, len(terms))
         min_weight = self.STRICT_SINGLE_TERM_MIN_WEIGHT if len(terms) == 1 else self.STRICT_MIN_WEIGHT
         weighted = []
+        # A general title ("Kumsal") must not win a detailed question ("Kumsal fiyat teklifi
+        # revizyonu") over a note that holds every detail. From AvenoxBeyin 3.26.0,
+        # MIT License, Copyright (c) 2026 Avenox.
+        details = _detail_terms(terms) if name_scores else set()
+        matches = {}
         for weight, shared_count, record in self._lexical_weights(ranked, terms, vocabularies):
             if shared_count >= min_shared and weight >= min_weight:
-                if name_scores and record["id"] in name_scores:
-                    weight += self.NAME_MATCH_STRICT_WEIGHT * name_scores[record["id"]]
                 weighted.append((weight, record))
+                if len(details) >= 3:
+                    matches[record["id"]] = len(details & vocabularies[record["id"]])
+        if name_scores:
+            names = _specific_names(name_scores, matches, len(details))
+            weighted = [(weight + self.NAME_MATCH_STRICT_WEIGHT * names.get(record["id"], 0), record)
+                        for weight, record in weighted]
         return self._by_weight(weighted)
 
     BM25_K1 = 1.5
@@ -1618,18 +1702,20 @@ class MemoryStore:
     NAME_MATCH_WEIGHT = 20.0
     NAME_MATCH_STRICT_WEIGHT = 10.0
 
-    def _weighted_rank(self, ranked, terms, term_counts, name_scores=None):
+    def _weighted_rank(self, ranked, terms, term_counts, name_scores=None, day_hits=()):
         """Order without dropping anything: Okapi BM25 over stem counts, no thresholds.
 
         A raw shared-term count favours whichever note has the largest vocabulary, so one long
         hub note can win every query; a presence-only idf weight still cannot tell a note that
         is about a term from one that mentions it once. Records with no shared term (scoped
-        listings, snapshots) weigh 0 and keep their previous updated_at order.
+        listings, snapshots) weigh 0 and keep their previous updated_at order. day_hits are the
+        admitted notes that name the one day the question names; each gets that day's idf.
         """
         total = len(term_counts)
         lengths = {rid: sum(counts.values()) for rid, counts in term_counts.items()}
         average = sum(lengths.values()) / total if total else 0
         frequency = {term: sum(1 for counts in term_counts.values() if term in counts) for term in terms}
+        day_idf = math.log((total + 1) / (len(day_hits) + 0.5)) if day_hits else 0.0
         weighted = []
         for _, record in ranked:
             counts = term_counts[record["id"]]
@@ -1637,6 +1723,8 @@ class MemoryStore:
             weight = sum(math.log((total - frequency[term] + 0.5) / (frequency[term] + 0.5) + 1) *
                          counts[term] * (self.BM25_K1 + 1) / (counts[term] + norm)
                          for term in terms if counts.get(term))
+            if record["id"] in day_hits:
+                weight += day_idf
             if name_scores and record["id"] in name_scores:
                 weight += self.NAME_MATCH_WEIGHT * name_scores[record["id"]]
             weighted.append((weight, record))
@@ -1833,7 +1921,19 @@ class MemoryStore:
         if strict and not snapshot:
             ranked = self._strict_rank(ranked, terms, vocabularies, name_scores=name_scores)
         else:
-            ranked = self._weighted_rank(ranked, terms, term_counts, name_scores=name_scores)
+            # Explicit topic searches (the context command) only: a detailed question keeps a
+            # general title from winning, and a named day ("14 Mart") tells dated entries apart.
+            # Both reorder admitted notes and admit nothing. From AvenoxBeyin 3.26.0,
+            # MIT License, Copyright (c) 2026 Avenox.
+            topic_search = explicit and not snapshot and bool(terms)
+            rank_names = name_scores
+            if topic_search and name_scores:
+                details = _detail_terms(terms)
+                if len(details) >= 3:
+                    matches = {r["id"]: len(details & vocabularies[r["id"]]) for _, r in ranked}
+                    rank_names = _specific_names(name_scores, matches, len(details))
+            days = _named_day_hits(query, ranked) if topic_search else frozenset()
+            ranked = self._weighted_rank(ranked, terms, term_counts, name_scores=rank_names, day_hits=days)
         if candidate_only:
             return [record for _, record in ranked[:limit]]
         return pack_context([record for _, record in ranked], limit, budget_chars, stale_count)

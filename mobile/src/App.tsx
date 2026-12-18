@@ -4,6 +4,7 @@ import { FolderGit2, ListChecks, MessageCircle, NotebookText, Plus, Settings as 
 import { DEFAULT_BASE, DEFAULT_MODEL, KEY_NAME, type Model, type VaultTools } from './lib/chat';
 import { GithubError, type Repo, signOut, signedIn } from './lib/github';
 import { scheduleReminders } from './lib/notify';
+import { CORE, EMPTY_MEMORY, LAST_SESSION, type Memory, RULES, THREADS, memoryFrom } from './lib/companion';
 import { findProject, forgetProjects, listProjects, projectStatus } from './lib/projects';
 import { type Searchable, search } from './lib/search';
 import { getSecret, getSetting, setSetting } from './lib/storage';
@@ -30,7 +31,6 @@ import { parentOf } from './lib/folders';
 
 type Tab = 'pyn' | 'notlar' | 'gorevler' | 'projeler' | 'ayarlar';
 
-const CORE = '🔮 850-Companion/Core.md';
 /** Back from the background after this long, the vault is synced again. */
 const STALE_MS = 3 * 60 * 1000;
 
@@ -66,7 +66,7 @@ export function App() {
   const [tab, setTab] = useState<Tab>('pyn');
   const [notes, setNotes] = useState<Searchable[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
-  const [core, setCore] = useState<string | null>(null);
+  const [memory, setMemory] = useState<Memory>(EMPTY_MEMORY);
   const [syncing, setSyncing] = useState(false);
   const [progress, setProgress] = useState<SyncProgress | null>(null);
   const [error, setError] = useState<Problem | null>(null);
@@ -92,7 +92,8 @@ export function App() {
     setNotes(await searchable());
     const open = sortTasks(await openTasks());
     setTasks(open);
-    setCore(await noteText(CORE));
+    const [core, rules, lastSession, threads] = await Promise.all([CORE, RULES, LAST_SESSION, THREADS].map((path) => noteText(path)));
+    setMemory(memoryFrom({ core, rules, lastSession, threads }));
     try {
       setReminders(await scheduleReminders(open));
     } catch {
@@ -196,7 +197,7 @@ export function App() {
       setProject(null);
       setNotes([]);
       setTasks([]);
-      setCore(null);
+      setMemory(EMPTY_MEMORY);
     }
     setSetting('repo', chosen.fullName);
     setSetting('branch', chosen.defaultBranch);
@@ -226,7 +227,7 @@ export function App() {
     }
     setNotes([]);
     setTasks([]);
-    setCore(null);
+    setMemory(EMPTY_MEMORY);
     setRepo(null);
     setReminders(0);
     setTab('pyn');
@@ -300,7 +301,7 @@ export function App() {
         ) : null}
         {/* Pyn stays mounted on the other tabs: a turn in progress, or a write waiting for approval, is not lost. */}
         <div className={firstSync || tab !== 'pyn' ? 'hidden' : 'h-full'}>
-          <Chat model={model} tools={tools} core={core} onSettings={() => setTab('ayarlar')} onOpen={(path) => setOpened([path])} onModel={() => void loadModel()} />
+          <Chat model={model} tools={tools} memory={memory} onSettings={() => setTab('ayarlar')} onOpen={(path) => setOpened([path])} onModel={() => void loadModel()} />
         </div>
         {firstSync || tab === 'pyn' ? null : tab === 'notlar' ? (
           <Notes notes={notes} folder={folder} onFolder={setFolder} onOpen={(path) => setOpened([path])} />

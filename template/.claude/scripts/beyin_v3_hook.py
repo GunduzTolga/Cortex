@@ -656,6 +656,17 @@ def main():
         settings, unreadable = preferences()
         if event in ('SessionStart', 'UserPromptSubmit') and not args.metadata_only:
             notice += unreadable
+            # Correction cues (beyin_v3_duzeltme): a time and a rule-file stat digest, never the prompt.
+            try:
+                from beyin_v3_duzeltme import record_prompt, session_hash, session_notice as correction_notice
+                if event == 'UserPromptSubmit':
+                    record_prompt(vault, state, args.harness, payload)
+                else:
+                    raw = payload.get('session_id')
+                    notice += correction_notice(vault, state, (args.harness, session_hash(raw))
+                                                if isinstance(raw, str) else None)
+            except Exception:
+                pass  # An optional reminder can never cost the turn.
         if event == 'SessionStart' and not args.metadata_only and (state / 'yakala.json').is_file():
             # Opt-in capture queue (beyin.py yakala kur): one directory listing, never a model call.
             try:
