@@ -147,6 +147,11 @@ async function turn(text) {
     page = await step('sepet', 'browser_click', { ref: refOf(page, 'link "Sepet"') });
     page = await step('şifre', 'browser_type', { ref: refOf(page, 'textbox "Şifre"'), text: 'Gizli123' });
     await step('sipariş', 'browser_click', { ref: refOf(page, 'button "Siparişi tamamla"') });
+    // A chat of the shop's: a message sent by Enter (asked, allowed), another by its send button (asked, refused).
+    page = await step('sohbet', 'browser_open', { url: new URL('/mesaj', address).toString() });
+    page = await step('mesaj', 'browser_type', { ref: refOf(page, 'textbox "Mesaj"'), text: 'Geçici şifren: Kx7-29', submit: true });
+    page = await step('yaz', 'browser_type', { ref: refOf(page, 'textbox "Mesaj"'), text: 'İkinci mesaj' });
+    await step('gönder', 'browser_click', { ref: refOf(page, 'button "Gönder"') });
     await step('pdf', 'browser_save_pdf', { name: 'sepet' });
     await step('tablo', 'save_table', { name: 'ziyaretler', columns: ['Gün', 'Ziyaret'], rows: [['1 Aralık', 1520], ['2 Aralık', 1688]] });
     await step('rapor', 'save_report_pdf', { name: 'rapor', title: 'Ziyaret raporu', markdown: '# Özet\n\n| Gün | Ziyaret |\n| --- | --- |\n| 1 Aralık | 1520 |' });

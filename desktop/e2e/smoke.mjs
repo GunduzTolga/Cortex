@@ -1472,6 +1472,7 @@ site.close();
 */
 console.log('\nPyn drives the browser');
 const shopHits = [];
+const shopMessages = [];
 const picture = Buffer.from(
   await setInMain(({ nativeImage }) => nativeImage.createFromBitmap(Buffer.alloc(120 * 120 * 4, 0x90), { width: 120, height: 120 }).toPNG().toString('base64')),
   'base64',
@@ -1483,6 +1484,16 @@ const shop = http.createServer((request, response) => {
     response.end(`<!doctype html><meta charset="utf-8">${body}`);
   };
   const url = new URL(request.url ?? '/', 'http://x');
+  if (request.method === 'POST' && url.pathname === '/gonder') {
+    let body = '';
+    request.setEncoding('utf8');
+    request.on('data', (chunk) => (body += chunk));
+    request.on('end', () => {
+      shopMessages.push(body);
+      response.end('ok');
+    });
+    return;
+  }
   if (url.pathname === '/resim1.png' || url.pathname === '/resim2.png') {
     response.writeHead(200, { 'content-type': 'image/png' });
     response.end(picture);
@@ -1493,6 +1504,18 @@ const shop = http.createServer((request, response) => {
   else if (url.pathname === '/sepet')
     html('<title>Sepet</title><h1>Sepet</h1><form method="post" action="/odeme"><label>Şifre <input type="password" name="sifre"></label> <button>Siparişi tamamla</button></form>');
   else if (url.pathname === '/odeme') html('<title>Ödendi</title><p>Ödendi</p>');
+  else if (url.pathname === '/mesaj')
+    // A chat as Telegram Web has one: no form; an editable box where Enter sends, and a send button named by its label.
+    html(
+      '<title>Mesajlar</title><h1>Ayşe ile sohbet</h1><ul id="m"></ul>' +
+        '<div id="k" contenteditable="true" role="textbox" aria-label="Mesaj" style="border:1px solid #888;min-height:2em"></div>' +
+        '<button id="g" aria-label="Gönder">➤</button><script>' +
+        'const k = document.getElementById("k");' +
+        'const send = () => { const t = k.innerText.trim(); if (!t) return; fetch("/gonder", { method: "POST", body: t });' +
+        ' const li = document.createElement("li"); li.textContent = t; document.getElementById("m").append(li); k.textContent = ""; };' +
+        'k.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });' +
+        'document.getElementById("g").addEventListener("click", send);</script>',
+    );
   else
     html(
       '<title>Kitapçı</title><h1>Kitapçı</h1><form action="/ara"><input type="search" name="q" aria-label="Ara"></form>' +
@@ -1538,25 +1561,40 @@ check(
   'the button that sends the order is asked too, and says it sends the page’s form',
   (await shownSoon(orderCard, 20_000)) && ((await orderCard.textContent()) ?? '').includes('This sends the page') && ((await orderCard.textContent()) ?? '').includes(`${shopBase}/sepet`),
 );
+// While the order is asked, the basket is still in the pane, with the password typed in its field.
+const typedPassword = await setInMain(({ BrowserWindow, session }) => {
+  const own = session.fromPartition('persist:pyn-tarayici');
+  const view = BrowserWindow.getAllWindows()[0].contentView.children.find((one) => one.webContents && one.webContents.session === own);
+  return view.webContents.executeJavaScript('document.querySelector("input[type=password]")?.value ?? null', true);
+});
+check('the password allowed is in its field, typed as a person types', typedPassword === 'Gizli123', String(typedPassword));
 await orderCard.locator('[data-chat-answer-option="reject_once"]').click();
+const messageCard = page.locator('[data-chat-permission]', { hasText: 'To be sent: «Geçici şifren: Kx7-29»' });
+check(
+  'a message sent by Enter in a chat’s box, with no form, is asked, and the card says the whole message and the page',
+  (await shownSoon(messageCard, 20_000)) && ((await messageCard.textContent()) ?? '').includes('(Mesajlar)'),
+  await lastSaid(),
+);
+await shoot('13c-tarayici-mesaj.png');
+await messageCard.locator('[data-chat-answer-option="allow_once"]').click();
+const sendCard = page.locator('[data-chat-permission]', { hasText: 'In the message box (Mesajlar): «İkinci mesaj»' });
+check('the chat’s send button is asked too, with what is in the box', await shownSoon(sendCard, 20_000), await lastSaid());
+await sendCard.locator('[data-chat-answer-option="reject_once"]').click();
 const driven = page.locator('[data-chat-text]', { hasText: 'gezgin:' });
 await shownSoon(driven, 60_000);
 const drivenText = (await driven.textContent()) ?? '';
 check(
-  'each step was done on the real page: opened, searched, back, chosen, pictures listed and one downloaded, a program refused, looked at, the basket opened, the password typed, the order refused',
-  drivenText.includes('aç:tamam ara:tamam sonuç geri:tamam seç:tamam resimler:tamam indir:tamam program:hata resim:1 sepet:tamam şifre:tamam sipariş:hata'),
+  'each step was done on the real page: opened, searched, back, chosen, pictures listed and one downloaded, a program refused, looked at, the basket opened, the password typed, the order refused, a message sent, another refused',
+  drivenText.includes(
+    'aç:tamam ara:tamam sonuç geri:tamam seç:tamam resimler:tamam indir:tamam program:hata resim:1 sepet:tamam şifre:tamam sipariş:hata sohbet:tamam mesaj:tamam yaz:tamam gönder:hata',
+  ),
   drivenText,
 );
 check(
-  'the search went through the page’s own form, and the refused order was never sent',
-  shopHits.includes('GET /ara?q=kitap') && !shopHits.some((hit) => hit.startsWith('POST')),
+  'the search went through the page’s own form; the refused order was never sent; of the two messages, the one allowed went',
+  shopHits.includes('GET /ara?q=kitap') && !shopHits.includes('POST /odeme') && shopMessages.join('|') === 'Geçici şifren: Kx7-29',
+  `${shopHits.filter((hit) => hit.startsWith('POST')).join(', ')} · ${shopMessages.join('|')}`,
 );
-const typedPassword = await setInMain(({ BrowserWindow, session }) => {
-  const own = session.fromPartition('persist:pyn-tarayici');
-  const view = BrowserWindow.getAllWindows()[0].contentView.children.find((one) => one.webContents && one.webContents.session === own);
-  return view.webContents.executeJavaScript('document.querySelector("input[type=password]").value', true);
-});
-check('the password allowed is in its field, typed as a person types', typedPassword === 'Gizli123');
 check(
   'files land in Downloads/Pyn: the picture, the page as a PDF, the table as Excel, the report; the program does not',
   drivenText.includes('pdf:tamam tablo:tamam rapor:tamam') &&

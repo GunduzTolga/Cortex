@@ -84,7 +84,7 @@ araçlarında böyle bir kanal yok; onlar için aşama 2b'de küçük bir stdio 
 | `browser_click_point(x, y)` | ekran görüntüsündeki bir noktaya tıklar; kural o noktadaki öğeye bakar | kurala göre |
 | `browser_type(ref, text, submit?)` | alana yazar; `submit` ile Enter'a basar | gizli alan ya da formu gönderen Enter ise evet |
 | `browser_select(ref, values)` | açılır listeden seçer | hayır |
-| `browser_press(key, ref?)` | Enter, Tab, Escape, Ctrl+A… | formu gönderen Enter ve Enter'lı kısayol evet |
+| `browser_press(key, ref?)` | Enter, Tab, Escape, Ctrl+A… | formu gönderen Enter, mesaj kutusunda Enter ve Enter'lı kısayol evet |
 | `browser_scroll`, `browser_back`, `browser_wait` | gezinme | hayır |
 | `browser_screenshot()` | panelin görünen kısmı, resim olarak | hayır |
 | `browser_images()` | sayfadaki resimler, sayfadaki sırayla | hayır |
@@ -104,7 +104,11 @@ türünü, bulunduğu formu, alanın türünü (`password`, `cc-number`, `one-ti
   - formu gönderen tıklama ya da Enter;
   - satın al, öde, gönder, sil, yayımla, onayla, paylaş anlamındaki düğmeler (Türkçe ve İngilizce);
   - başka bir sitenin çerçevesine tıklama (içi okunamaz);
-  - şifre, kart ve doğrulama kodu alanlarına yazma. Kart şifreyi göstermez, yalnız uzunluğunu söyler.
+  - şifre, kart ve doğrulama kodu alanlarına yazma. Kart şifreyi göstermez, yalnız uzunluğunu söyler;
+  - mesaj kutusunda Enter (aşama 2c). Mesaj kutusu, formun dışında birden çok satırlık bir alandır (textarea ya da
+    düzenlenebilir alan): Telegram Web, WhatsApp Web, Slack gibi sohbetlerde Enter form olmadan gönderir. Kart
+    gidecek mesajın tamamını ve sayfanın adını yazar; alıcının adı o sırada yanda açık duran sayfanın üstündedir.
+    Mesaj kutusundan sonra "Gönder" gibi riskli bir düğmeye tıklanırsa kart kutuda yazılı olanı da gösterir.
 - **Sorulmaz:** okumak, gezinmek, seçmek, gönderilmeyen bir alana yazmak, arama kutusuna yazıp aramak.
 - **Kart yalnız "Bir kez izin ver" ve "Reddet" sunar.** "Her zaman" yoktur. Reddedilen adım için model "başka yoldan
   deneme, kişiye sor" cevabını alır.
@@ -145,7 +149,13 @@ eklendi. Lisans bildirimi `desktop/licenses/deskdive-MIT.txt`. Alınan fikirler:
   sayfanın sitesine gider. Sorulan, başka bir siteye adresinde veriyle gitmektir.
 - **Kural yanlış pozitif verebilir:** adında "ödeme" geçen bir bağlantı ("Ödeme yöntemleri hakkında") da sorulur.
   Bu bilerek kabul edildi: sormak, sormamaktan ucuzdur.
-- **Telegram'dan gönderme** aşama 2c'dir. Telegram botu yalnız onu başlatmış kişiye yazabilir.
+- **Telegram'dan birine yazmak kişinin kendi hesabıyla olur.** Cortex'in Telegram botu yalnız onunla eşleşmiş kişiye
+  (sahibine) ve onu başlatmış sohbetlere yazabilir; "geçici şifreyi Ayşe'ye gönder" bununla olmaz. Kişi Pyn'in
+  tarayıcısında web.telegram.org'a bir kez girer; Pyn sohbeti açar, mesajı yazar, gönderme kartla sorulur. Bot ile
+  "raporu bana gönder" ayrı bir iştir: motorda gönderme komutu yok, eklenmedi.
+- **Mesaj kutusu sezgiseldir:** form dışındaki her çok satırlı alanda Enter sorulur. Bir yazı düzenleyicide Enter yeni
+  satır açar; orada da sorulur (yanlış pozitif, bilerek). Tek satırlık bir giriş kutusunda form olmadan Enter'la
+  gönderen bir sohbet uygulaması yakalanmaz; gönder düğmesi adı ("Send", "Gönder") ile yine sorulur.
 
 ## Test
 
@@ -156,6 +166,7 @@ eklendi. Lisans bildirimi `desktop/licenses/deskdive-MIT.txt`. Alınan fikirler:
   - (aşama 2) onay kuralı ve araçlar (`tests/browserAgent.test.ts`):
     - gönderen düğme sorulur; şifre alanı sorulur, kart şifreyi göstermez;
     - Türkçe "Gönder" ve "Siparişi tamamla" sorulur; arama kutusunda Enter sorulmaz;
+    - mesaj kutusunda Enter, Ctrl+Enter ve "Gönder" sorulur; yazmak sorulmaz;
     - eski okumanın ref'iyle yapılan tıklama reddedilir; aynı adım dört kez denenince durdurulur;
     - başka bir sohbet tarayıcıyı kullanırken reddedilir; kişi panele dokununca Pyn bekler; Durdur keser;
     - Excel dosyası açılıp CRC'siyle denetlenir; CSV'de formül başı etkisizleştirilir;
@@ -168,4 +179,5 @@ eklendi. Lisans bildirimi `desktop/licenses/deskdive-MIT.txt`. Alınan fikirler:
   - "Sayfayı ekle" sohbete başlık ve adresle düşer;
   - (aşama 2) "Pyn drives the browser": gerçek Chromium'da bir deneme dükkânında arar, geri gider, seçer, resim
     indirir, programı reddeder, sepete gider, şifreyi kartla sorup yazar, siparişi kartla sorar ve reddedilince
-    göndermez; sayfayı PDF, tabloyu Excel, raporu PDF kaydeder.
+    göndermez; Telegram Web gibi bir sohbet sayfasında Enter'la gönderilen mesajı kartla sorar (izin verilen gider),
+    "Gönder" düğmesiyle gönderilecek ikinciyi sorar (reddedilen gitmez); sayfayı PDF, tabloyu Excel, raporu PDF kaydeder.

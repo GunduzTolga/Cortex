@@ -125,6 +125,8 @@ const PAGE_SOURCE = String.raw`function (op) {
       code: field && (auto === 'one-time-code' || /\b(otp|totp|2fa|mfa)\b|one.?time|verification.?code|doğrulama.?kod|sms.?kod|güvenlik.?kod/i.test(words)),
       otherFrame: false,
       editable: field && !el.disabled && !el.readOnly,
+      // A box of many lines outside any form: a chat's message box, where Enter sends.
+      composer: field && !form && type !== 'search' && roleOf(el) !== 'searchbox' && (tag === 'TEXTAREA' || el.isContentEditable || el.getAttribute('aria-multiline') === 'true'),
     };
   }
   // Where an element is in the panel's view: its box, and the boxes of the frames it is in.
@@ -290,7 +292,10 @@ const PAGE_SOURCE = String.raw`function (op) {
       return { chosen: chosen, element: describe(list) };
     }
     case 'active': {
-      return { element: describe(deepActive(document)) };
+      // With what is written in it, unless it is a secret: the card of a message about to go says what goes.
+      var focus = deepActive(document), said = describe(focus);
+      var written = said && said.editable && !said.password && !said.card && !said.code ? (focus.isContentEditable ? focus.innerText : focus.value) : '';
+      return { element: said, text: cut(written || '', 500) };
     }
     case 'point': {
       var doc = document, x = op.x, y = op.y, at = null;

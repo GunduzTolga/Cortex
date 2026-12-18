@@ -65,6 +65,17 @@ test('a step that cannot be taken back is asked: a form sent, a word that pays o
   assert.equal(riskOf({ kind: 'press', key: 'Control+Enter', element: field }), 'enter');
   assert.equal(riskOf({ kind: 'press', key: 'Enter', element: field }), null);
   assert.equal(riskOf({ kind: 'press', key: 'Tab', element: { ...field, formPost: true } }), null);
+  // A chat's message box (Telegram Web, WhatsApp Web): no form, and Enter sends what is in it. Typing is not asked.
+  const box = element({ tag: 'div', role: 'textbox', name: 'Message', editable: true, composer: true });
+  assert.equal(riskOf({ kind: 'type', element: box, text: 'Geçici şifren: Kx7-29', submit: false }), null);
+  assert.equal(riskOf({ kind: 'type', element: box, text: 'Geçici şifren: Kx7-29', submit: true }), 'message');
+  assert.equal(riskOf({ kind: 'press', key: 'Enter', element: box }), 'message');
+  assert.equal(riskOf({ kind: 'press', key: 'Control+Enter', element: box }), 'message');
+  assert.equal(riskOf({ kind: 'press', key: 'Shift+Enter', element: box }), 'message');
+  assert.equal(riskOf({ kind: 'press', key: 'Backspace', element: box }), null);
+  // Its send button says what it does.
+  assert.equal(riskOf({ kind: 'click', element: element({ name: 'Send Message' }) }), 'words');
+  assert.equal(riskOf({ kind: 'click', element: element({ name: 'Gönder' }) }), 'words');
   // Another site's frame: what is clicked there cannot be read, so it is asked.
   assert.equal(riskOf({ kind: 'click', element: element({ otherFrame: true, name: 'a frame of pay.example' }) }), 'frame');
   assert.equal(riskOf({ kind: 'select', element: element({ name: 'Ülke' }) }), null);

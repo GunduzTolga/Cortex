@@ -361,12 +361,30 @@ function repeat(current: Run, step: string): void {
 /* Asked first                                                         */
 /* ------------------------------------------------------------------ */
 
-function cardOf(risk: Risk, element: PageElement, url: string, extra: { text?: string; address?: string }): Card {
+/** What a step asked shows on its card besides the element: the text typed, the address gone to, the message sent. */
+interface AskedExtra {
+  text?: string;
+  address?: string;
+  /** What is in the message box the step sends (a chat's), shown whole: the person sees what goes, and on which page. */
+  message?: string;
+}
+
+function cardOf(risk: Risk, element: PageElement, url: string, title: string, extra: AskedExtra): Card {
   const tr = turkish();
   const name = quoted(element);
+  const page = oneLine(title, 120) || hostOf(url) || '';
+  const message = oneLine(extra.message ?? '', 500);
+  const inBox: [string, string] = message ? [`\nMesaj kutusunda yazılı olan (${page}): «${message}»`, `\nIn the message box (${page}): «${message}»`] : ['', ''];
   const lines: Record<Risk, [string, string]> = {
     submit: [`Tarayıcıda tıklayacak: ${name}\nBu, sayfadaki formu gönderir.`, `Will click in the browser: ${name}\nThis sends the page's form.`],
-    words: [`Tarayıcıda tıklayacak: ${name}\nGeri alınamayabilir: satın alma, gönderme, silme ya da onaylama gibi.`, `Will click in the browser: ${name}\nThis may not be undone: a purchase, a sending, a deletion or an approval.`],
+    words: [
+      `Tarayıcıda tıklayacak: ${name}\nGeri alınamayabilir: satın alma, gönderme, silme ya da onaylama gibi.${inBox[0]}`,
+      `Will click in the browser: ${name}\nThis may not be undone: a purchase, a sending, a deletion or an approval.${inBox[1]}`,
+    ],
+    message: [
+      `Tarayıcıda mesaj gönderecek (${page}): ${name}\nGönderilecek: «${message}»\nKime gittiğini tarayıcıda gör: sohbetin adı sayfanın üstünde.`,
+      `Will send a message in the browser (${page}): ${name}\nTo be sent: «${message}»\nSee who it goes to in the browser: the chat's name is at the top of the page.`,
+    ],
     secret: [
       `Tarayıcıda gizli bir alana yazacak: ${name}\nŞifre, kart ya da doğrulama kodu alanı. Yazılacak: ${'•'.repeat(Math.min([...(extra.text ?? '')].length, 24))} (${[...(extra.text ?? '')].length} karakter)`,
       `Will type into a secret field in the browser: ${name}\nA password, card or verification code field. To be typed: ${'•'.repeat(Math.min([...(extra.text ?? '')].length, 24))} (${[...(extra.text ?? '')].length} characters)`,
@@ -386,14 +404,23 @@ function cardOf(risk: Risk, element: PageElement, url: string, extra: { text?: s
   };
 }
 
+/**
+ * What is in the message box the person was writing in, when a risky button is clicked from it: a chat's "Send" sends
+ * that, and its card says so. Nothing when the field in use is not a message box, or holds nothing.
+ */
+async function messageBox(contents: Electron.WebContents): Promise<AskedExtra> {
+  const active = await onPage<{ element: PageElement | null; text?: string }>(contents, { op: 'active' }).catch(() => null);
+  return active?.element?.composer && active.text ? { message: active.text } : {};
+}
+
 /** A step the rule says is asked: the place marked on the page while the card waits, and taken only on "allow". */
-async function ask(current: Run, contents: Electron.WebContents | null, risk: Risk | null, element: PageElement, box: Box | null, extra: { text?: string; address?: string } = {}): Promise<void> {
+async function ask(current: Run, contents: Electron.WebContents | null, risk: Risk | null, element: PageElement, box: Box | null, extra: AskedExtra = {}): Promise<void> {
   if (!risk) return;
   if (contents && box) await onPage(contents, { op: 'mark', ...box, hold: true }).catch(() => undefined);
   shown('ask', nameOf(element));
   let chosen: string | null;
   try {
-    chosen = await hooks.ask(current.chatId, cardOf(risk, element, contents?.getURL() ?? '', extra));
+    chosen = await hooks.ask(current.chatId, cardOf(risk, element, contents?.getURL() ?? '', contents?.getTitle() ?? '', extra));
   } finally {
     if (contents) await onPage(contents, { op: 'unmark' }).catch(() => undefined);
   }
@@ -482,7 +509,8 @@ const TOOLS: Record<string, Tool> = {
     const target = await targetOf(contents, input.ref);
     const step: AgentStep = { kind: 'click', element: target.element };
     repeat(current, `click ${contents.getURL()} ${target.element.role} ${target.element.name} ${target.element.href}`);
-    await ask(current, contents, riskOf(step), target.element, target.box);
+    const risk = riskOf(step);
+    await ask(current, contents, risk, target.element, target.box, risk === 'words' ? await messageBox(contents) : {});
     shown('click', nameOf(target.element));
     await clickAt(contents, target.point.x, target.point.y, input.double === true ? 2 : 1, signal);
     await settle(contents, signal);
@@ -498,7 +526,8 @@ const TOOLS: Record<string, Tool> = {
     const got = await onPage<{ element: PageElement | null }>(contents, { op: 'point', x: px, y: py });
     const element = got?.element ?? NO_ELEMENT;
     repeat(current, `point ${contents.getURL()} ${Math.round(px / 8)} ${Math.round(py / 8)}`);
-    await ask(current, contents, riskOf({ kind: 'click', element }), element, { x: px - 16, y: py - 16, width: 32, height: 32 });
+    const risk = riskOf({ kind: 'click', element });
+    await ask(current, contents, risk, element, { x: px - 16, y: py - 16, width: 32, height: 32 }, risk === 'words' ? await messageBox(contents) : {});
     shown('click', nameOf(element));
     await clickAt(contents, px, py, 1, signal);
     await settle(contents, signal);
@@ -516,7 +545,15 @@ const TOOLS: Record<string, Tool> = {
     if (!target.element.editable) throw new Declined(`${target.ref} ${quoted(target.element)} is not a field that takes text. Click it, or choose a field.`);
     const step: AgentStep = { kind: 'type', element: target.element, text: typed, submit };
     repeat(current, `type ${contents.getURL()} ${target.element.name} ${typed}`);
-    await ask(current, contents, riskOf(step), target.element, target.box, { text: typed });
+    const risk = riskOf(step);
+    // A message sent: what goes is what is typed, after what was there when it is not cleared first.
+    let message = typed;
+    if (risk === 'message' && !clear) {
+      const ref = parseRef(input.ref);
+      const had = ref ? await onPage<{ value?: string }>(contents, { op: 'value', read: ref.read, index: ref.index }).catch(() => null) : null;
+      message = `${had?.value ?? ''}${typed}`;
+    }
+    await ask(current, contents, risk, target.element, target.box, { text: typed, message });
     shown('type', nameOf(target.element));
     const ref = parseRef(input.ref);
     const focused = ref ? await onPage<{ focused?: boolean; stale?: boolean }>(contents, { op: 'focus', read: ref.read, index: ref.index, clear }) : null;
@@ -554,10 +591,10 @@ const TOOLS: Record<string, Tool> = {
     const contents = needContents();
     const press = parseKey(input.key);
     if (!press) throw new Declined('Not a key known here. Use names like Enter, Tab, Escape, ArrowDown, PageDown, Backspace, F5, or a combination like Control+A.');
-    const active = await onPage<{ element: PageElement | null }>(contents, { op: 'active' });
+    const active = await onPage<{ element: PageElement | null; text?: string }>(contents, { op: 'active' });
     const element = active?.element ?? NO_ELEMENT;
     repeat(current, `press ${contents.getURL()} ${press.said} ${element.name}`);
-    await ask(current, contents, riskOf({ kind: 'press', key: press.said, element }), element, null);
+    await ask(current, contents, riskOf({ kind: 'press', key: press.said, element }), element, null, { message: active?.text ?? '' });
     shown('press', press.said);
     await pressKey(contents, press);
     await settle(contents, signal, 250);
