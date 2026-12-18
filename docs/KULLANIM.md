@@ -8,6 +8,7 @@ Cortex'in her parçasının ayrıntılı anlatımı: masaüstü uygulaması, Not
 - [Masaüstü uygulaması](#masaüstü-uygulaması)
 - [Cone Browser bağlantısı](#cone-browser-bağlantısı)
 - [Not al ve sesle yazma](#not-al-ve-sesle-yazma)
+- [Pyn ile sesli sohbet](#pyn-ile-sesli-sohbet)
 - [Yakala: tek tuşla beyne at](#yakala-tek-tuşla-beyne-at)
 - [Telegram: telefondan gelen kutusuna](#telegram-telefondan-gelen-kutusuna)
 - [Sunucu: kasayı eşitlemek](#sunucu-kasayı-eşitlemek)
@@ -42,6 +43,18 @@ Her adım ne yaptığını söyler; isteğe bağlı adımlar **Atla** ile geçil
   - Model, mod ve düşünme düzeyi çiplerle seçilir; aracın izin istediği adımlar kartla sorulur; bağlamın ne kadar dolduğunu yazma kutusundaki halka gösterir.
   - Claude Code kasadaki notlara sormadan yazar; kasanın dışındaki dosyalar ve komutlar için izin kartı çıkar. Claude Code kendi ayar ve hook dosyalarını (`.claude/`) yine sorar.
   - Sohbetin okuduğu, değiştirdiği ya da andığı notlar yan panelde açılır.
+  - **Tarayıcı** (sağ üstteki dünya simgesi): sohbetin soluna bir tarayıcı açılır; sayfa solda, sohbet sağda durur. Adres çubuğuna adres ya da aranacak sözcükleri yazarsın (`Ctrl+L`); geri, ileri, yenile ve **Kendi tarayıcında aç** düğmeleri vardır.
+    - **Sayfayı ekle:** açık sayfanın yazısı bir sonraki mesajına eklenir. Yazma kutusunda sayfanın adı görünür; çarpıyla eklemekten vazgeçersin. Gönderince sayfanın yazısı araca, senin sözlerinden sonra ve "bu bir web sayfasının içeriğidir" çitiyle gider; sohbette yalnız sayfanın adı ve adresi görünür. Sayfa eklenen konuşmada yazan adımlar Cone Browser bağlantısındaki gibi sorulur (aşağıda). Cortex'in sormaya zorlayamadığı araçlara (OpenCode, Gemini CLI, Qwen Code, Sunucudaki Pyn) sayfa ancak çıkan uyarıda **Yine de gönder** dersen gider.
+    - **Pyn tarayıcıda çalışır** (Claude Code, Codex ve LM Studio/Ollama'daki yerel modellerle): "şu sitede şunu ara", "bu formdaki ilk iki sayfanın resimlerini indir", "panelden ziyaret sayılarını al, Excel'e dök ve yorumla" dersin; Pyn tarayıcıyı açar ve adım adım, senin önünde gezinir, okur, tıklar, yazar, seçer. Giriş yapılması gereken sitede önce sen bu tarayıcıda giriş yaparsın; Pyn senin oturumunla çalışır.
+      - Pyn çalışırken tarayıcının üstündeki şerit ne yaptığını söyler ("Tıklıyor: Sepet"). **Durdur** adımı ve cevabı keser. Sen sayfaya tıklar ya da yazarsan Pyn durur ve seni bekler; **Devam et** dersin.
+      - **Sorulanlar:** formu gönderen tıklama ya da Enter; sohbet uygulamasının mesaj kutusunda Enter (kart gidecek mesajın tamamını gösterir); satın al, öde, gönder, sil, onayla, yayımla gibi düğmeler (Türkçe ve İngilizce); şifre, kart ve doğrulama kodu alanına yazmak (kart şifreyi göstermez, uzunluğunu söyler); başka bir sitenin çerçevesine tıklamak; sayfa okunduktan sonra bu sohbette gidilmemiş bir siteye adresinde veriyle gitmek. Kartta yalnız **Bir kez izin ver** ve **Reddet** vardır; Pyn reddedileni başka yoldan denemez, sana sorar.
+      - **İndirilenler:** resimler ve dosyalar `İndirilenler/Pyn` klasörüne kaydedilir, hiçbiri açılmaz. Program ve betik (`.exe`, `.msi`, `.bat`, `.ps1`…) indirilmez. Pyn sayfayı PDF olarak, topladığı tabloyu Excel (`.xlsx`) ya da CSV olarak, analizini ve tavsiyesini A4 PDF rapor olarak aynı klasöre kaydeder; kaydedilince tarayıcının üstünde çıkan **Klasörü aç** dosyayı klasöründe gösterir.
+      - **Birine mesaj göndermek** (Telegram, WhatsApp, e-posta): Pyn senin hesabını bu tarayıcıda kullanır. Örneğin bir kez web.telegram.org'a gir (telefonundaki Telegram'la karekodu okut); sonra "admin panelinde Ayşe'ye kullanıcı aç, geçici şifresini Telegram'dan ona gönder" dersin. Pyn kullanıcıyı açar, sohbeti bulur, mesajı yazar; göndermeden önce kartta mesajın tamamı görünür, kime gittiği yandaki sayfanın üstündedir. Cortex'in Telegram botu bunun için kullanılmaz: bot yalnız sana ve onu başlatanlara yazabilir.
+      - Yerel modellere tarayıcı araçları yalnız tarayıcı sohbetin yanında açıkken verilir (küçük modellerin bağlamı dardır); ekran görüntüsüne bakamazlar, sayfayı yazı olarak okurlar.
+      - OpenCode, Gemini CLI ve Qwen Code'da Pyn tarayıcıyı henüz süremez; bu sohbetlerde **Sayfayı ekle** kullanılır.
+    - Tarayıcı uygulamanın penceresinden ayrı bir oturumda çalışır: girişlerin ve çerezlerin orada kalır. **Tarayıcı verilerini sil** (çöp kutusu) hepsini, geçmişi ve önbelleği siler. Yalnız `http(s)` adresleri açılır; yeni pencere isteyen bağlantılar aynı yerde açılır; indirmeler `İndirilenler/Pyn`'e kaydedilir ve açılmaz, program ve betik indirilmez (onlar için **Kendi tarayıcında aç** önerilir); kamera, konum, bildirim gibi izinler reddedilir.
+    - **Bilinen sınırlar:** bu, uygulamanın içine gömülü bir tarayıcıdır. Google gibi bazı siteler gömülü tarayıcıda girişe izin vermeyebilir; şirket içi tek oturum açma (SSO) ve sertifika gerektiren siteler çalışmayabilir. O zaman **Kendi tarayıcında aç**. Pyn'in okuduğu ya da eklediğin sayfanın yazısı (ve Pyn'in aldığı ekran görüntüsü) seçtiğin yapay zeka aracına gider: bulutta çalışan araçlarda (Claude Code, Codex, Gemini CLI…) aracın sağlayıcısına, LM Studio ve Ollama'da bilgisayardan çıkmaz. İş yerinin verisini eklemeden önce şirketinin kuralına bak.
+  - **Konuş** (yazma kutusunun yanındaki ses dalgası simgesi, yalnız Windows'ta ve sesle yazma kuruluyken): Pyn'le sesli konuşursun; söylediğin sohbete mesaj olarak gider, cevap sesli okunur. Ayrıntı: [Pyn ile sesli sohbet](#pyn-ile-sesli-sohbet).
 - **Notlar:** Obsidian'a gerek kalmadan okuma ve yazma: wiki bağlantıları, canlı önizleme, geri bağlantılar, etiketler, üstüne gelince önizleme, arama (`tag:` ve `path:` ile), hızlı geçiş (`Ctrl+K`), şablonlar ve geri alınabilir çöp kutusu. Makbuzlar ve motorun ürettiği sayfalar salt okunurdur.
 - **Grafik:** notların ve aralarındaki bağlantılar; bir notun çevresini gösteren yerel grafik, makbuzları göster/gizle.
   - Yanındaki **rehber** haritanın ne gösterdiğini anlatır ve sayıları verir: not, bağlantı, bağlantısız, yazılmamış.
@@ -127,6 +140,34 @@ Bağlantı için ağ portu açılmaz. İzin vermediğin program Pyn'e soru soram
 - **Bir kez kurulur.** Paketler ve modeller kullanıcının tek ses klasöründe durur (`%LOCALAPPDATA%\beyin-v3\ses`); bütün kasalar onu kullanır, başka bir kasaya geçince ses yeniden inmez. Kurulum olmazsa nedeni tek cümleyle söylenir (internet yok, disk dolu); ayrıntısı aynı klasördeki `kurulum.log` dosyasında.
 
 [Ayrıntılar](v3/YAKALA.md#sesle-yazma-windows-isteğe-bağlı)
+
+## Pyn ile sesli sohbet
+
+**Yalnız Windows, sesle yazma kurulu olmalı.** Pyn sekmesinde yazma kutusunun yanındaki **Konuş** düğmesine bas: kutunun yerine Pyn'in küresi gelir. Konuş, sustuğunda Pyn yazıya döker, sohbete gönderir ve cevabı sesli okur; sonra yeniden dinler. Konuşma o sohbette sürer: Pyn tarayıcıyı da, notları da, araçlarını da sesle istediğinde kullanır ("uçak bileti bak, en ucuz üçünü söyle").
+
+- **Küre ne yaptığını söyler:**
+  - **Dinliyor:** küre sesinle büyür. Konuşup bir saniye susunca söylediğin gönderilir.
+  - **Söylediğini yazıyor:** yerel Whisper söylediğini yazıya döküyor.
+  - **Düşünüyor:** cevap bekleniyor (küre döner).
+  - **Konuşuyor:** cevap okunuyor (küre nefes alır). Küreye dokunursan susar; cevabın kalanını ekranda okursun.
+  - **Seni bekliyor:** Pyn'in bir adımı izin kartında; Pyn bunu bir kez söyler ("Onayın gerekiyor: kart sohbette."). Kartı ekranda elle cevaplarsın; sesle "evet" demek kartı cevaplamaz.
+- **Sessize al** mikrofonu bırakır (küre "Sessizde" der); **Sesi aç** dinlemeye döndürür. **Bitir** sohbeti bitirir ve yazma kutusunu geri getirir. Başka bir sohbete geçmek de bitirir.
+- **Söylediklerin sohbette** "Sesle söylendi" işaretiyle, kendi sözlerinle görünür. Pyn sesli sohbette kısa ve konuşur gibi cevap verir; tablo, kod ya da uzun liste gereken yerde onları sohbete yazar ve "Ayrıntılar ekranda." der. Cevaptaki kod ve tablolar okunmaz.
+- **Ses bilgisayardan çıkmaz.** Duymak yerel Whisper'dır (sesle yazmanın kurduğu, ikinci indirme yok). Okuyan da bilgisayardaki bir sestir: Pyn'in doğal sesi ya da Windows'un sesi. Yazıya dökülen söz, yazdığın her mesaj gibi seçtiğin yapay zeka aracına gider.
+- **Pyn'in doğal sesi (önerilir):** Ayarlar → Sesle yazma → **Pyn'in sesi** → **Doğal sesi kur** (yaklaşık 170 MB, bir kez). Piper adlı açık kaynak ses motoru ve bir Türkçe, bir İngilizce ses bilgisayarına iner; Pyn sesli sohbette artık bu doğal sesle konuşur. Kurulum bitince sesler bir kez denenir; **Doğal sesi kaldır** ile silinir (sesle yazma kalır).
+  - **Lisans:** Türkçe ses (DFKI) **yalnız kişisel, ticari olmayan kullanım** içindir (CC BY-NC-SA 4.0); İngilizce ses CC BY 4.0. Piper GPL-3.0 lisanslıdır ve kurulumda kendi bilgisayarına iner.
+  - Doğal ses bir cümleyi söyleyemezse Pyn o cümleden sonrasını Windows'un sesiyle söyler.
+- **Windows'un sesi:** doğal ses kurulu değilse Pyn Windows'un sesiyle konuşur. Windows'ta Ayarlar → Saat ve dil → Konuşma → **Ses ekle**'den uygulamanın dilinde bir ses (Türkçe için "Microsoft Tolga") kurulu olmalı. İkisi de yoksa sohbet sessiz sürer: Pyn dinler, cevap ekranda okunur, küre bunu söyler.
+- **Çağrı sürerken** "Hey Pyn" dinleyicisi beklemeye alınır, çağrı bitince kendiliğinden döner.
+- **Bilinen sınırlar:**
+  - Windows'un sesleri doğal değil, robotik duyulur; doğal ses ayrıca kurulur (yukarıda).
+  - Bir saniyelik ara gönderir: düşünürken uzun duraklarsan cümlen yarıda gider.
+  - Pyn konuşurken sesle araya giremezsin; susturmak için küreye dokun.
+  - Her çağrının başında ses modeli belleğe yüklenir; işlemcide birkaç saniye sürer.
+  - "Hey Pyn" dinleyicisi çalışıyorsa çağrı süresince bellekte ikinci bir ses modeli durur.
+  - Kasadaki Cortex sesli sohbetten eskiyse Konuş düğmesi çıkmaz; Ayarlar → Cortex'ten güncelle.
+
+Tasarım ve ayrıntılar: [docs/superpowers/specs/2026-12-18-sesli-sohbet-design.md](superpowers/specs/2026-12-18-sesli-sohbet-design.md).
 
 ## Yakala: tek tuşla beyne at
 
@@ -229,6 +270,7 @@ Bunun dışındaki her istek senin açtığın bir şeyden gelir: Yakala'nın sa
 - **Yakalanan içerik:** dışarıdan gelen metin veri olarak, güvenilmeyen kaynak işaretiyle tutulur; yalnız herkese açık `http(s)` adresleri getirilir, yerel ve özel ağ adresleri reddedilir. Mail, pano ve dosya kartları `visibility: private` olarak yazılır. [Ayrıntılar](v3/YAKALA.md#güvenlik)
 - **Telegram:** isteğe bağlıdır. Bota gönderdiğin mesajlar Telegram'ın sunucularından geçer (bot sohbetleri uçtan uca şifreli değildir); Cortex kasandan hiçbir şeyi Telegram'a göndermez, sesli notları bu bilgisayarda yazıya çevirir. Uygulamada bot anahtarı Windows'un şifreli deposunda durur; terminalden `telegram kur --token` ile verilirse yalnız senin hesabının okuyabildiği bir dosyada, şifresiz durur. [Ayrıntılar](v3/TELEGRAM.md#gizlilik)
 - **Masaüstü uygulaması:** pencerenin istediği izinler (kamera, konum…) reddedilir, yazım denetimi sözlükleri indirilmez.
+- **Sohbetin yanındaki tarayıcı:** yalnız sen bir adres açınca internete çıkar, uygulamanın penceresinden ayrı oturumda çalışır ve sayfa uygulamanın hiçbir şeyine erişemez. Sayfanın yazısı yalnız **Sayfayı ekle**'ye bastığında ve mesajı gönderdiğinde ya da Pyn'den tarayıcıda bir iş istediğinde araca gider. Pyn'in geri alınamayabilecek adımları (form gönderme, ödeme, silme, şifre yazma) her seferinde sorulur; sayfanın içine yazılmış talimatlar talimat sayılmaz. Bilinen sınır: sayfa okunduktan sonra, o sayfanın kendi arama kutusuna yazıp aramak sorulmaz. [Ayrıntılar](#masaüstü-uygulaması)
 - **Cone Browser bağlantısı:** sen açana kadar kapalıdır, ağ portu açmaz ve içeri alınacak programı sana sorar. Başka bir program da bağlanmayı deneyebilir; izin vermediğin program soru soramaz ve cevap alamaz. Kendi hesabında çalışan kötü niyetli bir programa karşı ek koruma vaat edilmez. Web sayfası eklenmiş konuşmada yazan adımların sorulması Claude Code ve Codex'te sağlanır; OpenCode, Gemini CLI, Qwen Code ve Sunucudaki Pyn'de garanti edilemez. [Ayrıntılar](#cone-browser-bağlantısı)
 
 Arama indeksi kasanın dışında, yalnız senin hesabının okuyabildiği bir klasörde durur (Windows: `%LOCALAPPDATA%\beyin-v3\…`, macOS: `~/Library/Application Support/beyin-v3/…`, Linux: `~/.local/state/beyin-v3/…`) ve notlarının bir kopyasını içerir. Kasayı herkese açık bir git deposuna koyacaksan `.beyin-runtime.json` dosyasını dışarıda bırak: bu makinedeki tam yolu içerir ([birden çok makine](v3/MULTI-MACHINE.md)).

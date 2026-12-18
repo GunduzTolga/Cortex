@@ -34,6 +34,9 @@ export const ENGINE_CODES = [
   'voice_network',
   'voice_disk_full',
   'voice_failed',
+  'natural_voice_network',
+  'natural_voice_disk_full',
+  'natural_voice_failed',
 ] as const;
 
 export type EngineCode = (typeof ENGINE_CODES)[number];
@@ -115,6 +118,18 @@ const SAID: Record<EngineCode, { tr: string; en: string }> = {
   voice_failed: {
     tr: 'Sesle yazma kurulamadı; ayrıntılar ses klasöründeki kurulum.log dosyasında.',
     en: 'Voice typing could not be set up; the details are in kurulum.log in the voice folder.',
+  },
+  natural_voice_network: {
+    tr: 'Pyn’in sesi kurulamadı: indirirken internete bağlanılamadı ya da bağlantı koptu. Bağlantını denetleyip yeniden dene (inenler korunur); şirket ağındaysan pypi.org, files.pythonhosted.org ve huggingface.co adreslerine izin gerekebilir.',
+    en: 'Pyn’s voice could not be set up: the internet could not be reached while downloading, or the connection broke. Check the connection and try again (what came down is kept); on a company network, pypi.org, files.pythonhosted.org and huggingface.co must be allowed.',
+  },
+  natural_voice_disk_full: {
+    tr: 'Pyn’in sesi kurulamadı: diskte yer kalmadı (yaklaşık 0,6 GB gerekir). Yer açıp yeniden dene.',
+    en: 'Pyn’s voice could not be set up: the disk is full (it needs about 0.6 GB). Free some space and try again.',
+  },
+  natural_voice_failed: {
+    tr: 'Pyn’in sesi kurulamadı; ayrıntılar ses klasöründeki kurulum.log dosyasında.',
+    en: 'Pyn’s voice could not be set up; the details are in kurulum.log in the voice folder.',
   },
 };
 

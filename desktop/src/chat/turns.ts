@@ -31,7 +31,7 @@ export interface Asked {
 }
 
 export interface Turn {
-  user: { text: string; at: number; attachments?: Array<{ name: string; kind: 'image' | 'file' }>; page?: { title: string; url: string } } | null;
+  user: { text: string; at: number; attachments?: Array<{ name: string; kind: 'image' | 'file' }>; page?: { title: string; url: string }; spoken?: true } | null;
   thought: string;
   steps: Step[];
   /** The answer's words, its messages one after another. */
@@ -69,7 +69,7 @@ export function turnsOf(events: readonly ChatEvent[]): Turn[] {
     if (turn && turn.retrying && event.type !== 'notice' && event.type !== 'usage') turn.retrying = null;
     switch (event.type) {
       case 'user':
-        turn = empty({ text: event.text, at: event.at, ...(event.attachments?.length ? { attachments: event.attachments } : {}), ...(event.page ? { page: event.page } : {}) });
+        turn = empty({ text: event.text, at: event.at, ...(event.attachments?.length ? { attachments: event.attachments } : {}), ...(event.page ? { page: event.page } : {}), ...(event.spoken ? { spoken: true as const } : {}) });
         turns.push(turn);
         lastText = null;
         break;

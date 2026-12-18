@@ -38,7 +38,7 @@ test('the channels are the ones the preload names, no more and no fewer', () => 
   const preload = fs.readFileSync('electron/preload.ts', 'utf8');
   const named = [...preload.matchAll(/invoke\('([^']+)'/g)].map((match) => match[1]).sort();
   assert.deepEqual([...handlers.keys()].sort(), named);
-  assert.deepEqual(named.filter((channel) => channel.startsWith('chat:')), ['chat:addTool', 'chat:answer', 'chat:attach', 'chat:auth', 'chat:begin', 'chat:cancel', 'chat:cancelLogin', 'chat:clis', 'chat:install', 'chat:installProgress', 'chat:list', 'chat:login', 'chat:offer', 'chat:open', 'chat:remove', 'chat:removeTool', 'chat:rename', 'chat:send', 'chat:setKey', 'chat:setOption', 'chat:toInbox']);
+  assert.deepEqual(named.filter((channel) => channel.startsWith('chat:')), ['chat:addTool', 'chat:answer', 'chat:attach', 'chat:auth', 'chat:begin', 'chat:cancel', 'chat:cancelLogin', 'chat:clis', 'chat:install', 'chat:installProgress', 'chat:list', 'chat:login', 'chat:offer', 'chat:open', 'chat:remove', 'chat:removeTool', 'chat:rename', 'chat:send', 'chat:sendSpoken', 'chat:setKey', 'chat:setOption', 'chat:toInbox']);
   assert.deepEqual(named.filter((channel) => channel.startsWith('hermes:')), ['hermes:forget', 'hermes:save', 'hermes:status', 'hermes:test']);
   // Cortex Browser's link (services/browserLink.ts): how it is, the person's answer to a browser waiting, the leave taken back.
   assert.deepEqual(named.filter((channel) => channel.startsWith('browserLink:')), ['browserLink:allow', 'browserLink:decide', 'browserLink:setOn', 'browserLink:status', 'browserLink:unpair']);

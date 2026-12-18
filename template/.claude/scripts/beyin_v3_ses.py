@@ -88,6 +88,32 @@ VULKAN_BUILD = {
 # is published in can be out of reach - a private repository answers 404 - and the card was then given up
 # for the processor at a first install (30 October).
 VULKAN_BUNDLE_ENV = 'BEYIN_VULKAN_PAKET'
+# Pyn's own voice in the desktop app's voice call (`sohbet`): Piper (OHF-Voice/piper1-gpl, GPL-3.0),
+# set up by `ses dogal-ses kur` in the voice environment, never by `kur` itself; until then the call
+# speaks with Windows' voice. Piper writes speech on the processor some thirty times faster than it
+# is said (a sentence in a few hundredths of a second), beside Whisper. Its voices are
+# rhasspy/piper-voices' own, at one commit of that repository, each file pinned by its digest.
+PIPER_DIR = 'piper'
+PIPER_PACKAGE = 'piper-tts==1.9.2'
+PIPER_REVISION = '890beba2eedb4aa016bdea94cd4f8b0b47dfd359'
+PIPER_URL = 'https://huggingface.co/rhasspy/piper-voices/resolve/%s/%s/%s'
+# A voice for each language the app speaks, with what its license allows (`ticari`: commercial
+# use). The Turkish one is the only Turkish voice Piper publishes; DFKI's recordings it was trained
+# on are licensed for non-commercial use only, which the settings page says before it is installed.
+PIPER_VOICES = {
+    'tr': {'ad': 'tr_TR-dfki-medium', 'yol': 'tr/tr_TR/dfki/medium', 'boyut': 63221984,
+           'onnx': '2a1eeca0c95bbd0b941544c78f2e70403c12498f6f19a6b61c3f95aa2fed8e25',
+           'json': '78a1d043af1f005527a76cccdde27bd628264db66069f179631288cfc7c92094',
+           'lisans': 'CC BY-NC-SA 4.0', 'kaynak': 'DFKI (github.com/marytts/dfki-ot-data)', 'ticari': False},
+    'en': {'ad': 'en_US-hifi_tts_92-medium', 'yol': 'en/en_US/hifi_tts_92/medium', 'boyut': 63221984,
+           'onnx': '14d19c09e5b08c9416ef856fd669118f91813b0772714e3d989adbd70f05ff91',
+           'json': 'e593b75cb2795f02e3094831754746d1a9a5abfeb1f05f948c8d1753874e288b',
+           'lisans': 'CC BY 4.0', 'kaynak': 'Hi-Fi TTS, Cori Samuel (NVIDIA, LibriVox)', 'ticari': True},
+}
+# What `dogal-ses kur` downloads (both voices, Piper and onnxruntime where Whisper's engine has none)
+# and what it wants free besides.
+NATURAL_DOWNLOAD_MB = 170
+NATURAL_SPARE_GB = 0.4
 # The voice packages publish wheels for these first; a newer Python may have none yet.
 PYTHON_VERSIONS = ('3.12', '3.13', '3.11', '3.10')
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
@@ -1766,62 +1792,67 @@ DISK_WORDS = ('no space left on device', 'errno 28', 'winerror 112', 'not enough
               'disk is full')
 
 
-def setup_error(exc, state):
+def setup_error(exc, state, what='Sesle yazma', need='3 GB', hosts=None, kind='voice'):
     """A failed `kur` as one sentence for a person (SetupError): pip's, urllib's or Hugging Face's
-    English, raw, was all the settings page showed. The whole of it goes to kurulum.log."""
+    English, raw, was all the settings page showed. The whole of it goes to kurulum.log. `what` is
+    what was being set up (`dogal-ses kur`'s is Pyn's voice), `need` the room it takes, `hosts` the
+    addresses it downloads from and `kind` what its codes begin with."""
     import time
     import traceback
     folder = ses_dir(state)
     log = folder / SETUP_LOG
     detail = ''.join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    failed = what + ' kurulamadı: '
     try:
         folder.mkdir(parents=True, exist_ok=True)
         with open(log, 'a', encoding='utf-8') as out:
-            out.write(time.strftime('%Y-%m-%d %H:%M:%S') + ' ses kur yarım kaldı\n' + detail + '\n')
+            out.write(time.strftime('%Y-%m-%d %H:%M:%S') + ' %s yarım kaldı\n' % ('ses kur' if what == 'Sesle yazma' else what)
+                      + detail + '\n')
     except OSError:
         pass
     text = detail.lower()
     if (isinstance(exc, OSError) and (exc.errno == 28 or getattr(exc, 'winerror', None) in (39, 112))) or \
             any(word in text for word in DISK_WORDS):
-        return SetupError('Sesle yazma kurulamadı: diskte yer kalmadı (%s; ses için yaklaşık 3 GB gerekir); yer açıp yeniden dene.'
-                          % folder, 'voice_disk_full')
+        return SetupError(failed + 'diskte yer kalmadı (%s; ses için yaklaşık %s gerekir); yer açıp yeniden dene.'
+                          % (folder, need), kind + '_disk_full')
     if isinstance(exc, PermissionError) and 'antivirüs' in str(exc):
         # _replace_retrying's own sentence: said as it is, not as "beklenmeyen bir hata (PermissionError)".
-        return SetupError('Sesle yazma kurulamadı: ' + str(exc), 'voice_failed')
+        return SetupError(failed + str(exc), kind + '_failed')
     if isinstance(exc, Unreachable):
-        return SetupError('Sesle yazma kurulamadı: %s %s ulaşılamıyor; internet bağlantını denetle, şirket ya da misafir '
+        return SetupError(failed + '%s %s ulaşılamıyor; internet bağlantını denetle, şirket ya da misafir '
                           'ağındaysan bu %s izin verilmesi gerekir (proxy ya da güvenlik sertifikası engelliyor olabilir).'
                           % (', '.join(exc.hosts), 'adresine' if len(exc.hosts) == 1 else 'adreslerine',
-                             'adrese' if len(exc.hosts) == 1 else 'adreslere'), 'voice_network')
+                             'adrese' if len(exc.hosts) == 1 else 'adreslere'), kind + '_network')
     if isinstance(exc, DownloadRefused):
-        return SetupError('Sesle yazma kurulamadı: %s adresinden indirilemedi, %s; ağın bu adresi engelliyor ya da değiştiriyor '
+        return SetupError(failed + '%s adresinden indirilemedi, %s; ağın bu adresi engelliyor ya da değiştiriyor '
                           'olabilir (şirket ağı, misafir ağının giriş sayfası), başka bir ağda yeniden dene.'
-                          % (exc.host, exc.why), 'voice_network')
+                          % (exc.host, exc.why), kind + '_network')
     if isinstance(exc, DownloadStalled):
-        return SetupError('Sesle yazma kurulamadı: model indirmesi takıldı (%d saniye boyunca hiç veri gelmedi); bağlantını '
+        return SetupError(failed + 'model indirmesi takıldı (%d saniye boyunca hiç veri gelmedi); bağlantını '
                           'kontrol edip yeniden dene (inenler korunur), şirket ağındaysan %s engelli olabilir.'
-                          % (STALL_SN, MODEL_HOST), 'voice_network')
+                          % (STALL_SN, MODEL_HOST), kind + '_network')
     timed_out = isinstance(exc, subprocess.TimeoutExpired)
     building = timed_out and 'venv' in [str(part) for part in (exc.cmd or [])]
     if not building and (timed_out or network_error(exc) or any(word in text for word in NETWORK_WORDS)):
-        return SetupError('Sesle yazma kurulamadı: indirirken internete bağlanılamadı ya da bağlantı koptu; bağlantını denetleyip '
-                          'yeniden dene (inenler korunur), şirket ağındaysan %s, %s ve %s adreslerine izin, proxy ayarı ya da '
-                          'şirketin güvenlik sertifikası gerekebilir.' % (', '.join(PIP_HOSTS), MODEL_HOST, VOSK_HOST),
-                          'voice_network')
+        hosts = list(hosts or (*PIP_HOSTS, MODEL_HOST, VOSK_HOST))
+        return SetupError(failed + 'indirirken internete bağlanılamadı ya da bağlantı koptu; bağlantını denetleyip '
+                          'yeniden dene (inenler korunur), şirket ağındaysan %s ve %s adreslerine izin, proxy ayarı ya da '
+                          'şirketin güvenlik sertifikası gerekebilir.' % (', '.join(hosts[:-1]), hosts[-1]),
+                          kind + '_network')
     first = (str(exc).strip().splitlines() or [''])[0]
     if 'no matching distribution' in text:
-        what = 'bu bilgisayardaki Python için ses paketleri bulunamadı (Python 3.10-3.13 gerekir)'
+        why = 'bu bilgisayardaki Python için ses paketleri bulunamadı (Python 3.10-3.13 gerekir)'
     elif building:
-        what = 'sanal ortamın kurulması çok uzun sürdü'
+        why = 'sanal ortamın kurulması çok uzun sürdü'
     elif isinstance(exc, RuntimeError) and ': ' in first:
-        what = first.split(': ', 1)[0]
+        why = first.split(': ', 1)[0]
     elif isinstance(exc, ValueError) and first:
-        what = first[:200]
+        why = first[:200]
     else:
-        what = 'beklenmeyen bir hata (%s)' % type(exc).__name__
-    if not what.startswith('Whisper'):
-        what = tr_lower(what[:1]) + what[1:]
-    return SetupError('Sesle yazma kurulamadı: %s; ayrıntılar %s dosyasında.' % (what, log), 'voice_failed')
+        why = 'beklenmeyen bir hata (%s)' % type(exc).__name__
+    if not why.startswith(('Whisper', 'Piper')):
+        why = tr_lower(why[:1]) + why[1:]
+    return SetupError(failed + '%s; ayrıntılar %s dosyasında.' % (why, log), kind + '_failed')
 
 
 # How a model that does not fit in memory is said (CTranslate2, onnxruntime, Windows), and one whose
@@ -1889,6 +1920,10 @@ def status(state):
             'islemci_modeli': config.get('cpu_model') or DEFAULTS['cpu_model'],
             'komutlar': config['komutlar'], 'adla_kaydet': list(config.get('adla_kaydet') or []),
             'dosya_okur': installed(state) and reads_files(state),
+            # The desktop app's voice call (`sohbet`): an engine before it does not say, and is not asked for one.
+            'sohbet': True,
+            # Pyn's own voice in that call (`dogal-ses kur`): an engine before it does not say either.
+            'dogal_ses': natural_status(state),
             # The card writes with an earlier version's larger model file: `kur` again fetches the lighter one.
             'eski_model': engine == 'vulkan' and installed(state) and ggml_earlier(state)}
 
@@ -1900,6 +1935,146 @@ def uninstall(state):
     folder = ses_dir(state)
     existed = folder.exists()
     shutil.rmtree(folder, ignore_errors=True)
+    if folder.exists():
+        left = sorted(str(path.relative_to(folder)) for path in folder.rglob('*') if path.is_file())
+        return {'status': 'yarim', 'klasor': str(folder), 'kalan': left[:10]}
+    return {'status': 'kaldirildi' if existed else 'zaten-yok', 'klasor': str(folder)}
+
+
+# ------------------------------------------------------------ Pyn's voice --
+def natural_dir(state):
+    """Piper's voices and the record of their install, in the voice folder (PIPER_DIR)."""
+    return ses_dir(state) / PIPER_DIR
+
+
+def voice_files(state, language):
+    """A language's voice: (its model, its settings), in the Piper folder."""
+    name = PIPER_VOICES[language]['ad']
+    return natural_dir(state) / (name + '.onnx'), natural_dir(state) / (name + '.onnx.json')
+
+
+def voice_url(language, suffix):
+    voice = PIPER_VOICES[language]
+    return PIPER_URL % (PIPER_REVISION, voice['yol'], voice['ad'] + suffix)
+
+
+def natural_languages(state):
+    """The languages Pyn speaks with its own voice: `dogal-ses kur` finished for them and their files
+    are there. None where sesle yazma itself is not set up: the call cannot start without it."""
+    if not installed(state):
+        return []
+    try:
+        marker = json.loads((natural_dir(state) / MARKER).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(marker, dict) or marker.get('tamam') is not True or not isinstance(marker.get('sesler'), list):
+        return []
+    return [language for language in PIPER_VOICES
+            if language in marker['sesler'] and all(path.is_file() for path in voice_files(state, language))]
+
+
+def natural_status(state):
+    """Pyn's voice as the settings page shows it: installed or not, in which languages, and every voice
+    it would install with its license, so that is said before anything is downloaded."""
+    spoken = natural_languages(state)
+    return {'kurulu': bool(spoken), 'diller': spoken, 'indirme_mb': NATURAL_DOWNLOAD_MB,
+            'sesler': {language: {key: voice[key] for key in ('ad', 'lisans', 'kaynak', 'ticari')}
+                       for language, voice in PIPER_VOICES.items()}}
+
+
+def _natural_disk_enough(state, usage=None):
+    """Not started where it cannot fit: what it downloads and what pip and onnxruntime unpack."""
+    need = NATURAL_DOWNLOAD_MB / 1000 + NATURAL_SPARE_GB
+    try:
+        free = (usage or shutil.disk_usage)(ses_dir(state)).free / 1e9
+    except OSError:
+        return
+    if free < need:
+        raise OSError(28, 'No space left on device: %.1f GB boş, Pyn\'in sesi için yaklaşık %.1f GB gerekir' % (free, need))
+
+
+def _whole(path, digest):
+    """Whether a voice's file is there as it is pinned: a whole one is not downloaded again."""
+    try:
+        return Path(path).is_file() and _sha256(path) == digest
+    except OSError:
+        return False
+
+
+def trial_voices(state, run=subprocess.run):
+    """The helper loads each voice and says a sentence with it, so a voice that cannot speak here (a
+    package that does not start on this Windows) is found at the install, not in a call: what each
+    took, [{"dil", "sure_sn", "ses_sn"}]."""
+    done = run(worker_command(state, '--konus-dene'), capture_output=True, text=True, encoding='utf-8', errors='replace',
+               timeout=600, env=worker_env(state), creationflags=NO_WINDOW)
+    if done.returncode:
+        raise RuntimeError('Piper açılamadı: ' + (done.stderr or done.stdout or '').strip()[-4000:])
+    said = []
+    for line in (done.stdout or '').splitlines():
+        try:
+            one = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(one, dict) and one.get('dil') in PIPER_VOICES:
+            said.append(one)
+    return said
+
+
+def install_natural(state, say=print, run=subprocess.run, popen=subprocess.Popen, download_checked=_download_checked,
+                    usage=None):
+    """`dogal-ses kur`: Piper into the voice environment, every voice beside it, each tried once. Done
+    again it keeps what is there: pip finds Piper installed, a voice file that is whole is not fetched
+    again. A voice already working keeps working if this one fails: the record of the install
+    (kurulum.json in the Piper folder) is written last, and a file is replaced only by a whole one."""
+    if not installed(state):
+        raise RuntimeError('Önce sesle yazma kurulmalı: Ayarlar → Sesle yazma')
+    folder = natural_dir(state)
+    folder.mkdir(parents=True, exist_ok=True)
+    _natural_disk_enough(state, usage)
+    files = [(language, suffix, path, PIPER_VOICES[language][key])
+             for language in PIPER_VOICES
+             for suffix, key, path in zip(('.onnx', '.onnx.json'), ('onnx', 'json'), voice_files(state, language))]
+    wanted = [one for one in files if not _whole(one[2], one[3])]
+    say('İnternet bağlantısı denetleniyor…')
+    away = unreachable_hosts(list(PIP_HOSTS) + ([MODEL_HOST] if wanted else []))
+    if MODEL_HOST in away and unreachable_hosts([MODEL_HOST]):  # asked once more, as `kur` does
+        raise Unreachable([MODEL_HOST])
+    slow = [host for host in away if host in PIP_HOSTS]
+    if slow:
+        say('%s şu an cevap vermiyor; kurulum yine de deneniyor (paketler başka bir adresten ya da diskten gelebilir).' % ', '.join(slow))
+    say('Piper yükleniyor (yerel konuşma motoru): ' + PIPER_PACKAGE)
+    # Not --upgrade: what Whisper's packages need (numpy, onnxruntime) is kept as it is.
+    code, output = _streamed([str(venv_python(state)), '-m', 'pip', 'install', '--disable-pip-version-check', '--progress-bar', 'off',
+                              PIPER_PACKAGE], say, 1800, popen)
+    if code:
+        raise RuntimeError('Piper yüklenemedi: ' + output.strip()[-4000:])
+    for language, suffix, path, digest in wanted:
+        if suffix == '.onnx':
+            say('%s ses indiriliyor (%s, yaklaşık %d MB)…' % ({'tr': 'Türkçe', 'en': 'İngilizce'}.get(language, language),
+                                                             PIPER_VOICES[language]['ad'], PIPER_VOICES[language]['boyut'] >> 20))
+        download_checked(voice_url(language, suffix), path, digest, say=say)
+    say('Sesler deneniyor…')
+    for one in trial_voices(state, run):
+        say(('  %s: %.1f saniyelik söz %.2f saniyede hazırlandı' % (one['dil'], float(one.get('ses_sn') or 0),
+                                                                    float(one.get('sure_sn') or 0))).replace('.', ','))
+    languages = list(PIPER_VOICES)
+    marker = {'schema': 1, 'paket': PIPER_PACKAGE, 'revizyon': PIPER_REVISION, 'sesler': languages, 'tamam': True}
+    (folder / MARKER).write_text(json.dumps(marker, ensure_ascii=False) + '\n', encoding='utf-8')
+    return {'status': 'kuruldu', 'klasor': str(folder), 'diller': languages}
+
+
+def uninstall_natural(state, run=subprocess.run):
+    """`dogal-ses kaldir`: the voices and Piper go; Whisper and its environment stay. What could not be
+    deleted (a call still speaking with a voice) is said, as `kaldir` says it."""
+    folder = natural_dir(state)
+    existed = folder.exists()
+    with contextlib.suppress(OSError):
+        (folder / MARKER).unlink(missing_ok=True)  # first: a voice left half deleted is not taken for one
+    shutil.rmtree(folder, ignore_errors=True)
+    if venv_python(state).is_file():
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            _run([str(venv_python(state)), '-m', 'pip', 'uninstall', '--disable-pip-version-check', '-y', 'piper-tts'],
+                 timeout=300, run=run)
     if folder.exists():
         left = sorted(str(path.relative_to(folder)) for path in folder.rglob('*') if path.is_file())
         return {'status': 'yarim', 'klasor': str(folder), 'kalan': left[:10]}
@@ -1936,6 +2111,22 @@ def transcribe_file(state, path, run=subprocess.run, timeout=1800):
     if answer.get('hata'):
         return None, str(answer['hata'])[:300]
     return clean_spoken(str(answer.get('metin') or ''), load_config(state).get('ipucu')), None
+
+
+def start_call(state, run=subprocess.run):
+    """`sohbet`: the desktop app's voice call. The helper starts in its call mode (`--sohbet`, the
+    helper's converse) on this process's own stdin, stdout and stderr: the app writes what its
+    microphone hears and reads what was said, a JSON line at a time, and ends the call by closing
+    stdin, which ends the helper wherever this process is. Its exit code is this one's."""
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None:
+            stream.flush()
+    try:
+        done = run(worker_command(state, '--sohbet'), stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
+                   env=worker_env(state), creationflags=NO_WINDOW)
+    except OSError as exc:
+        raise SystemExit('Ses yardımcısı başlamadı: ' + str(exc)[:200]) from None
+    return done.returncode
 
 
 def _startup_shortcut():
@@ -2108,6 +2299,13 @@ def human(result, command):
             return ('Sesle yazma tam kaldırılamadı: bazı dosyalar kullanımda (' + result['klasor'] + '). '
                     'Bilgisayarı yeniden başlatıp yeniden dene.')
         return 'Sesle yazma kaldırıldı.' if result['status'] == 'kaldirildi' else 'Sesle yazma zaten kurulu değil.'
+    if command == 'dogal-ses':
+        if result['status'] == 'kuruldu':
+            return 'Pyn\'in sesi kuruldu (Piper, yerel): sesli sohbette artık bu sesle konuşur.'
+        if result['status'] == 'yarim':
+            return ('Pyn\'in sesi tam kaldırılamadı: bazı dosyalar kullanımda (' + result['klasor'] + '). '
+                    'Sesli sohbeti kapatıp yeniden dene.')
+        return 'Pyn\'in sesi kaldırıldı.' if result['status'] == 'kaldirildi' else 'Pyn\'in sesi zaten kurulu değil.'
     if command == 'ayar':
         return ('Ayar kaydedildi.' + (' Yakala dinleyicisi yeniden başlatıldı.' if result.get('dinleyici') else '') +
                 (' Bu motor kurulu değil; kurmak için: beyin.py ses kur' if result.get('kur_gerekli') else ''))
@@ -2168,6 +2366,9 @@ def main(argv=None, vault=None, state=None):
     sub.add_parser('kur', help='Sanal ortamı, paketleri ve modelleri kur (yaklaşık 2 GB indirir)')
     sub.add_parser('durum', help='Kurulu mu, hangi model, uyandırma açık mı')
     sub.add_parser('kaldir', help='Sanal ortamı ve modelleri sil')
+    sub.add_parser('sohbet', help='Masaüstü uygulamasının sesli sohbeti: uygulama başlatır, sesi ve komutları stdin\'den verir')
+    natural = sub.add_parser('dogal-ses', help='Sesli sohbette Pyn\'in doğal sesi (Piper, bu bilgisayarda): kur ya da kaldır')
+    natural.add_argument('islem', choices=('kur', 'kaldir'))
     setting = sub.add_parser('ayar', help='Ayarları değiştir')
     setting.add_argument('--uyandirma', choices=('ac', 'kapat'), help='"Pyn, not al" ile açılsın mı (mikrofon sürekli açık kalır)')
     setting.add_argument('--otomatik', choices=('ac', 'kapat'), help='Pencere açılınca kendiliğinden dinlesin mi')
@@ -2194,13 +2395,13 @@ def main(argv=None, vault=None, state=None):
     if state is None:
         raise SystemExit('Durum klasörü bilinmiyor; beyin.py ses ile çalıştırın.')
     state = Path(state)
+    if args.json:
+        # Each step its own line ({"adim": ...}), the result the last: the desktop app shows them as they come.
+        utf8 = (getattr(sys.stdout, 'encoding', '') or '').lower().replace('-', '') in ('utf8', 'utf8sig')
+        say = lambda text: print(json.dumps({'adim': text.strip()}, ensure_ascii=not utf8), flush=True)
+    else:
+        say = lambda text: print(text, flush=True)
     if args.command == 'kur':
-        if args.json:
-            # Each step its own line ({"adim": ...}), the result the last: the desktop app shows them as they come.
-            utf8 = (getattr(sys.stdout, 'encoding', '') or '').lower().replace('-', '') in ('utf8', 'utf8sig')
-            say = lambda text: print(json.dumps({'adim': text.strip()}, ensure_ascii=not utf8), flush=True)
-        else:
-            say = lambda text: print(text, flush=True)
         # The listener's helper is stopped for the install (one model load at a time, no file in
         # use that pip replaces) and the listener started again however the install ended.
         stop_listener()
@@ -2218,6 +2419,22 @@ def main(argv=None, vault=None, state=None):
         stop_listener()  # on Windows nothing in use can be deleted: its helper runs from the folder
         result = uninstall(state)
         result['dinleyici'] = restart_listener(state)
+    elif args.command == 'sohbet':
+        if not installed(state):
+            raise SystemExit('Sesle yazma kurulu değil. Kurmak için: beyin.py ses kur')
+        return start_call(state)
+    elif args.command == 'dogal-ses' and args.islem == 'kur':
+        # As `kur`: the listener's helper is not running while pip writes into the environment it runs from.
+        stop_listener()
+        try:
+            result = install_natural(state, say=say)
+        except Exception as exc:
+            raise setup_error(exc, state, what='Pyn\'in sesi', need=('%.1f GB' % (NATURAL_DOWNLOAD_MB / 1000 + NATURAL_SPARE_GB)).replace('.', ','),
+                              hosts=(*PIP_HOSTS, MODEL_HOST), kind='natural_voice') from None
+        finally:
+            restart_listener(state)
+    elif args.command == 'dogal-ses':
+        result = uninstall_natural(state)
     elif args.command == 'ayar':
         config = load_config(state)
         if args.otomatik:
@@ -3221,6 +3438,221 @@ def close_feed(path=None):
         pass
 
 
+# The desktop app's voice call (`--sohbet`, converse): a pause this long after speech ends what was
+# said, shorter than a dictation's (sessizlik_sn), as a person waits for an answer; one who speaks
+# longer than CALL_LONGEST_SN without a pause is written in pieces as they go, the pieces one message.
+CALL_PAUSE_SN, CALL_LONGEST_SN = 1.0, 30.0
+# The room's silence is kept no longer than this while nobody speaks: a call can stay open an hour.
+CALL_QUIET_SN = 10.0
+# Pyn's own voice in the call (Talker): the most it is given to say at once, the longest piece of
+# sound one event carries (a long sentence goes in a few lines of 150 KB, not one of a megabyte),
+# and how long the call's `hazir` waits for the voice to load beside Whisper.
+SAY_MOST = 2000
+PIECE_SN = 2.0
+VOICE_WAIT_SN = 20.0
+# What `--konus-dene` says with each voice.
+TRIAL_SAID = {'tr': 'Merhaba, seni dinliyorum.', 'en': "Hello, I'm listening."}
+
+
+def piper():
+    """Piper's package: `piper_tts`, or `piper` as versions before 1.9 named it."""
+    try:
+        import piper_tts as module
+    except ImportError:
+        import piper as module
+    return module
+
+
+def load_voice(state, language):
+    """A language's Piper voice, loaded from the voice folder (ses.voice_files)."""
+    model, settings = ses.voice_files(state, language)
+    return piper().PiperVoice.load(_here(model), config_path=_here(settings))
+
+
+def speak(voice, text):
+    """(rate, 16-bit mono samples) for each sentence of `text`, as Piper writes them."""
+    for chunk in voice.synthesize(text):
+        yield chunk.sample_rate, chunk.audio_int16_bytes
+
+
+def pieces(samples, rate):
+    """Sound cut into pieces of PIECE_SN at most, each whole samples."""
+    size = max(2, int(PIECE_SN * rate) * 2)
+    for start in range(0, len(samples), size):
+        yield samples[start:start + size]
+
+
+class Talker:
+    """Pyn's own voice in a call (converse): Piper, on the processor, beside Whisper. `say` gives it a
+    sentence, said in the order given: its sound leaves in pieces (`ses_parcasi`, 16-bit mono samples
+    at `hz`, base64), then `soylendi`; or `soylenemedi` with why, and the app says that sentence with
+    Windows' voice. `hush` drops what waits and what is being written: Pyn was interrupted. Each
+    sentence is named by the app (`no`), so it knows which sound is whose."""
+
+    def __init__(self, state, languages, load=None, speak_with=None):
+        self.state, self.languages = state, list(languages)
+        self.load, self.speak = load or load_voice, speak_with or speak
+        self.voices, self.broken = {}, {}
+        self.jobs, self.guard, self.generation = queue.Queue(), threading.Lock(), 0
+        self.thread = threading.Thread(target=self.run, daemon=True)
+
+    def voice(self, language):
+        if language in self.voices:
+            return self.voices[language]
+        if language in self.broken:
+            raise self.broken[language]
+        if language not in self.languages:
+            raise ValueError('bu dilde ses kurulu değil: %s' % language)
+        try:
+            self.voices[language] = self.load(self.state, language)
+        except Exception as exc:
+            self.broken[language] = exc
+            raise
+        return self.voices[language]
+
+    def warm(self, language):
+        """The voice the call speaks loaded before its first sentence (Piper's package and the voice take
+        a second or so on a laptop), on the voice's own thread; the languages it can speak in after, a
+        voice that would not load left out."""
+        if language in self.languages:
+            started = now()
+            try:
+                self.voice(language)
+                log('süre: sohbet için %s sesi hazır, %.1f sn' % (language, now() - started))
+            except Exception as exc:
+                log('sohbet: %s sesi açılamadı: %s: %s' % (language, type(exc).__name__, str(exc)[:300]))
+        return [one for one in self.languages if one not in self.broken]
+
+    def start(self):
+        self.thread.start()
+
+    def say(self, text, number, language):
+        with self.guard:
+            self.jobs.put((self.generation, number, str(text)[:SAY_MOST], language))
+
+    def hush(self):
+        with self.guard:
+            self.generation += 1
+        while True:
+            try:
+                job = self.jobs.get_nowait()
+            except queue.Empty:
+                return
+            if job is None:  # the end, asked for meanwhile, is kept
+                self.jobs.put(None)
+                return
+
+    def stop(self):
+        self.hush()
+        self.jobs.put(None)
+        if self.thread.is_alive():
+            self.thread.join(5)
+
+    def _current(self, generation):
+        with self.guard:
+            return generation == self.generation
+
+    def run(self):
+        import base64
+        while True:
+            job = self.jobs.get()
+            if job is None:
+                return
+            generation, number, text, language = job
+            if not self._current(generation):
+                continue
+            try:
+                if text.strip():
+                    voice = self.voice(language)
+                    for rate, samples in self.speak(voice, text):
+                        if not self._current(generation):
+                            break
+                        for piece in pieces(samples, rate):
+                            out(olay='ses_parcasi', no=number, hz=rate, ses=base64.b64encode(piece).decode('ascii'))
+                if self._current(generation):
+                    out(olay='soylendi', no=number)
+            except Exception as exc:
+                log('sohbet: söylenemedi: %s: %s' % (type(exc).__name__, str(exc)[:300]))
+                if self._current(generation):
+                    out(olay='soylenemedi', no=number, mesaj=str(exc)[:300] or type(exc).__name__)
+
+
+def call_language():
+    """The language the desktop app speaks in (masaustu.json's `dil`, which it writes while it runs): the
+    voice warmed for the call. Turkish where it says none."""
+    try:
+        said = json.loads(ses.desktop_file().read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return 'tr'
+    return said.get('dil') if isinstance(said, dict) and said.get('dil') in ses.PIPER_VOICES else 'tr'
+
+
+def try_voices(state):
+    """`--konus-dene`: each installed voice loaded and a sentence said with it, nothing played; what each
+    took, a JSON line a voice. One that cannot speak ends this with its error (`dogal-ses kur` says it)."""
+    for language in ses.PIPER_VOICES:
+        if not all(path.is_file() for path in ses.voice_files(state, language)):
+            continue
+        started = now()
+        voice = load_voice(state, language)
+        loaded, samples, rate = now(), 0, 0
+        for rate, piece in speak(voice, TRIAL_SAID.get(language, TRIAL_SAID['en'])):
+            samples += len(piece) // 2
+        if not samples or not rate:
+            raise RuntimeError('%s sesi hiç ses yazmadı' % language)
+        print(json.dumps({'dil': language, 'yukleme_sn': round(loaded - started, 2), 'sure_sn': round(now() - loaded, 2),
+                          'ses_sn': round(samples / rate, 2)}), flush=True)
+    return 0
+
+
+class PushFeed:
+    """A voice call's sound (converse): the desktop app writes what its microphone hears to stdin, a
+    JSON line a block (`{"ses": base64 of 16-bit little-endian samples at 16 kHz}`), and the Recorder
+    takes it as it takes AppFeed's. No microphone is opened here, and nothing is kept past a sentence."""
+
+    def __init__(self):
+        self.guard, self.listeners = threading.Lock(), []
+
+    def usable(self):
+        return True
+
+    def stream(self, callback, microphone=None):
+        return FeedStream(self, callback, microphone)
+
+    def add(self, callback, microphone=None):
+        with self.guard:
+            self.listeners.append(callback)
+
+    def remove(self, callback):
+        with self.guard:
+            if callback in self.listeners:
+                self.listeners.remove(callback)
+
+    def push(self, text):
+        """One block of the app's sound; anything that is not one is passed over."""
+        import base64
+        import binascii
+        import numpy as np
+        if not isinstance(text, str) or len(text) > FEED_MOST:
+            return
+        try:
+            raw = base64.b64decode(text, validate=True)
+        except (binascii.Error, ValueError):
+            return
+        raw = raw[:len(raw) - len(raw) % 2]
+        if not raw:
+            return
+        block = (np.frombuffer(raw, dtype='<i2').astype('float32') / 32768.0).reshape(-1, 1)
+        with self.guard:
+            listeners = list(self.listeners)
+        for take in listeners:
+            take(block, len(block), None, None)
+
+    def close(self):
+        with self.guard:
+            self.listeners = []
+
+
 class Recorder:
     """The microphone into memory, with its level and whether someone has spoken.
 
@@ -3966,6 +4398,148 @@ def trial_wake(state, config, seconds):
     return 0
 
 
+def converse(state, config, lines=None, talker=None, language=None):
+    """`--sohbet`: the desktop app's voice call. Commands and sound arrive on stdin (`lines`), a JSON
+    object a line: `{"ses": ...}`, a block of what the app's microphone hears (PushFeed); `{"komut":
+    "dinle"}`, listen from now, what came before dropped (Pyn's own voice, the room while it answered);
+    `{"komut": "dur"}`, stop listening (Pyn answers); `{"komut": "kapat"}` or the end of stdin, the
+    call is over. Events leave on stdout: `yukleniyor`; `hazir` once Whisper is warm (`mikrofon`, the
+    setting's name for the app to record from; `konusur`, the languages Pyn's own voice speaks in);
+    `dinliyor`; `seviye` ten times a second while it listens; `duydu`, speech and then a pause: it is
+    being written; `metin`, what was said (`devam` while one who has not paused is written in pieces);
+    `hata`. The model is dictation's; there is no wake listener and no window, and nothing said is
+    written anywhere but to the app.
+
+    With Pyn's voice installed (`dogal-ses kur`), `{"soyle": text, "no": n, "dil": "tr"}` says a
+    sentence of the answer with it and `{"komut": "sus"}` silences it (Talker). An app that does not
+    know them never sends them, and one that does finds `konusur` missing from an older helper's
+    `hazir`: it speaks with Windows' voice then."""
+    global FEED
+    feed = FEED = PushFeed()
+    commands = queue.Queue()
+    if talker is None:
+        talker = Talker(state, ses.natural_languages(state))
+    voiced, spoken = threading.Event(), []
+
+    def warm_voice():
+        try:
+            spoken.extend(talker.warm(language or call_language()))
+        finally:
+            voiced.set()
+
+    talker.start()  # without a voice too: a sentence sent anyway is answered (`soylenemedi`), not left waiting
+    if talker.languages:
+        threading.Thread(target=warm_voice, daemon=True).start()
+    else:
+        voiced.set()
+
+    def read():
+        for line in (_stdin_lines() if lines is None else lines):
+            try:
+                said = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(said, dict):
+                continue
+            if 'ses' in said:
+                feed.push(said['ses'])  # here, on the reading thread: the recorder's guard keeps each block whole
+            elif 'soyle' in said:
+                # Here too: a sentence is not held behind the listening loop's commands.
+                number = said.get('no')
+                if isinstance(said['soyle'], str) and isinstance(number, int) and not isinstance(number, bool):
+                    talker.say(said['soyle'], number, said.get('dil') if said.get('dil') in ses.PIPER_VOICES else 'tr')
+            elif said.get('komut') == 'sus':
+                talker.hush()
+            elif said.get('komut'):
+                commands.put(said)
+        commands.put({'komut': 'kapat'})
+
+    threading.Thread(target=read, daemon=True).start()
+    out(olay='yukleniyor')
+    loaded, lock, ready, jobs = {}, threading.Lock(), threading.Event(), queue.Queue()
+
+    def load():
+        try:
+            started = now()
+            model, what = load_model(state, config, lambda done, total: out(olay='indiriliyor', mb=done >> 20, toplam=total >> 20))
+            warm(model, config, what, lock)
+            loaded['model'] = model
+            log('süre: sohbet için model hazır, %s, %.1f sn' % (what, now() - started))
+            voiced.wait(VOICE_WAIT_SN)  # Piper loads beside Whisper, in far less time
+            out(olay='hazir', aciklama=what, mikrofon=config.get('mikrofon'), konusur=list(spoken))
+        except Exception as exc:
+            log('sohbet: model açılamadı: %s: %s' % (type(exc).__name__, str(exc)[:300]))
+            kind, sentence = ses.load_trouble(exc)
+            out(olay='hata', neden='model', tur=kind, mesaj=sentence)
+        finally:
+            ready.set()
+
+    def write():
+        while True:
+            job = jobs.get()
+            if job is None:
+                return
+            ready.wait()
+            if 'model' not in loaded:
+                continue
+            try:
+                text = ses.clean_spoken(transcribe(loaded['model'], job['audio'], config, lock), config.get('ipucu'))
+                out(olay='metin', metin=text, tur=job['turn'], devam=job['devam'])
+            except Exception as exc:
+                log('sohbet: yazılamadı: %s' % str(exc)[:300])
+                out(olay='metin', metin='', tur=job['turn'], devam=job['devam'], hata=str(exc)[:300])
+
+    threading.Thread(target=load, daemon=True).start()
+    writer = threading.Thread(target=write, daemon=True)
+    writer.start()
+    recorder, listening, turn, last_level = Recorder(config), False, 0, 0.0
+    try:
+        while True:
+            try:
+                command = commands.get(timeout=0.03)
+            except queue.Empty:
+                command = None
+            name = command.get('komut') if command else None
+            if name == 'kapat':
+                break
+            if name == 'dinle':
+                if recorder.stream is None:
+                    recorder.start()
+                else:
+                    recorder.cut()
+                listening = True
+                out(olay='dinliyor')
+            elif name == 'dur':
+                if recorder.stream is not None:
+                    recorder.stop()
+                listening = False
+            if not listening or recorder.stream is None:
+                continue
+            moment = now()
+            if moment - last_level >= 0.1:
+                last_level = moment
+                out(olay='seviye', deger=loudness(recorder.level), konusma=bool(recorder.spoke))
+            if recorder.spoke and moment - recorder.last_voice > CALL_PAUSE_SN:
+                turn += 1
+                jobs.put({'turn': turn, 'audio': recorder.cut(), 'devam': False})
+                out(olay='duydu', tur=turn)
+            elif recorder.spoke and moment - recorder.started > CALL_LONGEST_SN:
+                jobs.put({'turn': turn + 1, 'audio': recorder.cut(), 'devam': True})
+            elif not recorder.spoke and moment - recorder.started > CALL_QUIET_SN and moment - recorder.last_voice > CALL_PAUSE_SN:
+                recorder.cut()  # only the room: not kept
+    finally:
+        if recorder.stream is not None:
+            recorder.stop()
+        feed.close()
+        FEED = None
+        jobs.put(None)
+        talker.stop()
+        writer.join(5)
+        if 'model' in loaded:
+            release(loaded['model'])
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('--state', required=True)
@@ -3974,6 +4548,8 @@ def main(argv=None):
     parser.add_argument('--dene', type=float)
     parser.add_argument('--dene-uyandirma', type=float)
     parser.add_argument('--dosya')
+    parser.add_argument('--sohbet', action='store_true')
+    parser.add_argument('--konus-dene', action='store_true')
     args = parser.parse_args(argv)
     keep_speed()  # heard and written at full speed on a laptop's battery too
     global ses, THREADS
@@ -4036,6 +4612,10 @@ def main(argv=None):
         return trial_wake(state, config, args.dene_uyandirma)
     if dosya:
         return transcribe_path(state, config, dosya)
+    if args.sohbet:
+        return converse(state, config)
+    if args.konus_dene:
+        return try_voices(state)
     return serve(state, config)
 
 

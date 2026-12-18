@@ -2,11 +2,13 @@ import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'el
 import type { AppNotice, AppUpdate, BootstrapPayload, WindowSettings } from '../shared/api';
 import { onSettingsUnsaved, readSettings, settingsUnreadable, settingsUnsaved, tidyName, updateSettings } from './services/settings';
 import { applyTheme } from './services/theme';
-import { restartingListener, sayMicrophone } from './services/microphone';
+import { callHoldsMicrophone, restartingListener, sayMicrophone } from './services/microphone';
 import { currentListener, expectVoiceTurn, onHelperChange, startWithWindows, trayChanged } from './services/tray';
 import { defaultVaultDir, setVault, vaultStatus } from './services/vault';
 import * as auth from './services/auth';
 import * as browserLink from './services/browserLink';
+import * as browserAgent from './services/browserAgent';
+import * as browserPanel from './services/browserPanel';
 import { onPathReadLate } from './services/clis';
 import * as chat from './services/chat';
 import { keepAttachment } from './services/attachments';
@@ -21,7 +23,8 @@ import * as telegram from './services/telegram';
 import * as vaultSync from './services/vaultSync';
 import * as vaultNotes from './services/vaultNotes';
 import { installUpdate, onUpdateTrouble, pendingUpdate, quietFile, startUpdates, updatesSwitchedOn, updatesWanted } from './services/updater';
-import { isMicWindow } from './services/micWindow';
+import { callMicrophone, isMicWindow } from './services/micWindow';
+import * as voiceCall from './services/voiceCall';
 
 /**
  * What the window can ask, and nothing else (shared/api.ts, electron/preload.ts).
@@ -270,6 +273,49 @@ export function registerIpc(): void {
 
   // The chat with the person's own AI CLIs (services/chat.ts): the window names a CLI from the list it is given, never a program.
   chat.onChatPush((payload) => broadcast('chat:event', payload));
+  // The browser beside Pyn's chat (services/browserPanel.ts, shared/browserPanel.ts).
+  browserPanel.onPanelState((state) => broadcast('browserPanel:state', state));
+  handle('browserPanel:open', (address) => browserPanel.openPanel(address));
+  handle('browserPanel:place', (bounds) => browserPanel.placePanel(bounds));
+  handle('browserPanel:close', () => browserPanel.closePanel());
+  handle('browserPanel:go', (input) => browserPanel.goPanel(input));
+  handle('browserPanel:back', () => browserPanel.panelBack());
+  handle('browserPanel:forward', () => browserPanel.panelForward());
+  handle('browserPanel:reload', () => browserPanel.panelReload());
+  handle('browserPanel:stop', () => browserPanel.panelStop());
+  handle('browserPanel:outside', () => browserPanel.panelOutside());
+  handle('browserPanel:downloadOutside', () => browserPanel.panelDownloadOutside());
+  handle('browserPanel:showDownloads', () => browserPanel.showDownloads());
+  // Pyn driving the browser (services/browserAgent.ts): the pane's Stop, and "go on" after the person took it over.
+  handle('browserPanel:agentStop', () => browserAgent.agentStop());
+  handle('browserPanel:agentResume', () => browserAgent.agentResume());
+  handle('browserPanel:takePage', () => browserPanel.takePanelPage());
+  handle('browserPanel:dropPage', (id) => browserPanel.dropPanelPage(id));
+  handle('browserPanel:forget', () => browserPanel.forgetPanel());
+  handle('browserPanel:state', () => browserPanel.panelState());
+  // The voice call (services/voiceCall.ts, shared/voiceCall.ts): the wake listener rests while it holds the microphone.
+  handle('voiceCall:start', () => {
+    try {
+      voiceCall.startVoiceCall(
+        setup.voiceCallLaunch(),
+        callMicrophone,
+        (event) => {
+          if (event.type === 'ended') callHoldsMicrophone(false);
+          broadcast('voiceCall:event', event);
+        },
+        () => readSettings().language === 'en',
+      );
+    } finally {
+      callHoldsMicrophone(voiceCall.inVoiceCall());
+    }
+  });
+  handle('voiceCall:listen', () => voiceCall.listenVoiceCall());
+  handle('voiceCall:hold', (release) => voiceCall.holdVoiceCall(release === true));
+  handle('voiceCall:end', () => voiceCall.endVoiceCall());
+  handle('voiceCall:say', (text, number, language) => {
+    if (typeof text === 'string' && typeof number === 'number') voiceCall.sayInVoiceCall(text, number, language === 'en' ? 'en' : 'tr');
+  });
+  handle('voiceCall:hush', () => voiceCall.hushVoiceCall());
   handle('chat:clis', () => chat.listChatClis());
   handle('chat:list', () => {
     const chats = chat.listChats();
@@ -296,7 +342,16 @@ export function registerIpc(): void {
     return chats;
   });
   handle('chat:open', (id) => chat.openChat(id));
-  handle('chat:send', (id, cli, text, attachments) => chat.sendChat(id, cli, text, attachments));
+  // A page added from the browser beside the chat comes by its id: its text was read and kept in the main process
+  // (services/browserPanel.ts), and the window never held it to hand on.
+  // Let go once sent: a message refused (an answer still coming) keeps it, to be sent again.
+  handle('chat:send', (id, cli, text, attachments, page, unguarded) => {
+    if (page === undefined || page === null) return chat.sendChat(id, cli, text, attachments);
+    const sent = chat.sendChat(id, cli, text, attachments, undefined, browserPanel.heldPanelPage(page), unguarded === true);
+    browserPanel.dropPanelPage(page);
+    return sent;
+  });
+  handle('chat:sendSpoken', (id, cli, text) => chat.sendChat(id, cli, text, undefined, undefined, undefined, false, true));
   handle('chat:attach', (name, data) => keepAttachment(name, data));
   handle('chat:cancel', (id) => chat.cancelChat(id));
   handle('chat:answer', (id, permission, option) => chat.answerChat(id, permission, option));
@@ -395,6 +450,12 @@ export function registerIpc(): void {
     expectVoiceTurn();
     return setup.setVoice(patch);
   });
+  // Pyn's own voice in the voice call (Piper): yakala's listener is stopped and started again around it, as for voice typing.
+  handle('setup:installNaturalVoice', () => {
+    expectVoiceTurn();
+    return setup.installNaturalVoice();
+  });
+  handle('setup:removeNaturalVoice', () => setup.removeNaturalVoice());
 
   // The vault connected to the person's AI tools through its MCP gate (services/mcp.ts, Settings): the lines to copy,
   // and Claude Code's own `claude mcp add`. Neither takes anything from the window: the vault is the one open now, the

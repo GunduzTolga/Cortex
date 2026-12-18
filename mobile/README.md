@@ -5,22 +5,31 @@ Tasarım: [docs/superpowers/specs/2026-12-10-telefon-github-design.md](../docs/s
 
 ## Ne yapar
 
-- **Pyn:** OpenCode Go anahtarınla sohbet. Pyn notlarında arayabilir, bir notu okuyabilir, açık görevlerine bakabilir.
-  Masaüstündeki ajan gibi açılış hafızasıyla başlar: çekirdek not, kuralların (sabitlenenler önce, tek projeye ait
-  olanlar hariç), son oturum kartları ve açık konular. Gelen kutusuna not bırakmak isterse önce sana sorar. Onu
-  düzelttiğinde gelen kutusuna bir "Kural önerisi" notu önerir; masaüstündeki ajan onu `Kurallar.md`'ye işler.
-- **Notlar:** kasanın klasörleri, Obsidian'daki Ananas temasının ikonları ve sade adlarıyla (Gelen Kutusu, Projeler,
-  Bilgi…); klasörler tek tek açılır. Telefondaki notlarda Türkçe arama (ı/i, ş/s… aynı sayılır, ek almış sözcük de
-  bulunur; motorun eşanlam gruplarıyla "ne kadar para istemiştik" fiyat geçen notu bulur). Not masaüstündeki gibi okunur: özellikler kutusu, etiketler, onay kutuları, callout'lar; `[[bağlantı]]`lar
-  dokununca açılır.
-- **Görevler:** görev klasörlerindeki açık görevler: gecikmiş, bugün, yakında, tarihsiz. Tarihi olan görev için o gün
-  saat 09.00'da bildirim gelir.
+Dört sekme: **Pyn**, **Kasa**, **Seni bekleyenler**, **Ayarlar**.
+
+- **Pyn:** OpenCode Go anahtarınla sohbet. Pyn notlarında arayabilir, bir notu okuyabilir, açık görevlerine bakabilir,
+  GitHub'daki projelerinin durumunu söyleyebilir ("Cortex ne durumda?"). Masaüstündeki ajan gibi açılış hafızasıyla
+  başlar: çekirdek not, kuralların (sabitlenenler önce, tek projeye ait olanlar hariç), son oturum kartları ve açık
+  konular. Gelen kutusuna not bırakmak isterse önce sana sorar. Onu düzelttiğinde gelen kutusuna bir "Kural önerisi"
+  notu önerir; masaüstündeki ajan onu `Kurallar.md`'ye işler. Pyn küçük renkli bir küre olarak görünür; çalışırken
+  nefes alır (telefon az hareket isterse durur).
+- **Kasa › Notlar:** kasanın klasörleri, Obsidian'daki Ananas temasının ikonları ve sade adlarıyla (Gelen Kutusu,
+  Projeler, Bilgi…); klasörler tek tek açılır. Telefondaki notlarda Türkçe arama (ı/i, ş/s… aynı sayılır, ek almış
+  sözcük de bulunur; motorun eşanlam gruplarıyla "ne kadar para istemiştik" fiyat geçen notu bulur). Not masaüstündeki
+  gibi okunur: özellikler kutusu, etiketler, onay kutuları, callout'lar; `[[bağlantı]]`lar dokununca açılır.
+- **Kasa › Projeler:** Cortex Kasa uygulamasının gördüğü GitHub depoları (kasanın deposu hariç), en son gönderilen
+  üstte. Birine dokununca: her iş akışının son CI koşusu, son sürüm, açık PR'lar, açık konular, son commitler. Satıra
+  dokununca GitHub'da açılır. Kod yazmak için değil, projelerin nerede durduğunu görmek için.
+- **Seni bekleyenler:** önce açık görevler (gecikmiş, bugün, yakında, tarihsiz; tarihi olan görev için o gün saat
+  09.00'da bildirim gelir, bugünkü ve gecikmiş görev sayısı sekmenin üstünde görünür). Altında gelen kutusunda
+  ayıklanmayı bekleyen kartlar: her birinde kimin yazdığı (Pyn, hızlı not, Claude Code, Codex…), ne zamandır
+  beklediği ve kural önerisiyse bir işaret. En eski kart üç günü geçtiyse uyarır: kartları ayıklayan ajan (sunucu ya
+  da masaüstü) çalışmıyor olabilir. Telefon kartı ayıklamaz, silmez; yalnız gösterir.
 - **Hızlı not (+):** gelen kutusuna (`📥 000-Inbox/Yakala/`) masaüstünün Yakala kartıyla aynı biçimde yeni bir not.
   Sesli not için klavyenin mikrofonu yazı alanına dikte eder.
 
-Görünüş masaüstününki: kâğıt ve mürekkep, Pinea sarısı, başlıklarda Fraunces, etiketlerde JetBrains Mono, Pyn'in
-yüzü cevaplarının yanında. Telefon koyu temadaysa uygulama da koyu açılır. Uygulama ikonu Android'in temalı ikonlarında
-tek renk görünür.
+Görünüş masaüstününki: kâğıt ve mürekkep, Pinea sarısı, başlıklarda Fraunces, etiketlerde JetBrains Mono. Telefon koyu
+temadaysa uygulama da koyu açılır. Uygulama ikonu Android'in temalı ikonlarında tek renk görünür.
 
 ## Ne yapmaz
 
@@ -30,6 +39,11 @@ tek renk görünür.
   tanınan anahtar biçimleri (GitHub, OpenAI, AWS, özel anahtar…) önce `[REDACTED]` olur; motorun MCP'de yaptığı gibi.
 - **Not değiştirmez, silmez:** telefon yalnız gelen kutusuna yeni dosya açar. Masaüstüyle ya da sunucuyla çakışma
   çıkmaz.
+- **Projelere yazmaz:** Projeler ekranı ve Pyn'in proje araçları GitHub'a yalnız okuma isteği gönderir. Pyn bir
+  projenin kod dosyalarını okumaz; durumunu ve README'sini görür. GitHub'dan gelen metin (konu başlığı, commit
+  mesajı) maskelenir ve modele "dışarıdan gelen veri" olarak çitli gider. Cortex Kasa'nın Contents izni yazmalıdır
+  (kasaya not açmak için): uygulama bir projeye hiç yazmaz, ama telefondaki giriş jetonu erişim verdiğin depolara
+  yazabilir. Yalnız takip edeceğin depoları seçmek bu yüzden daha sıkıdır.
 - **Yedeğe vermez:** Android yedeği kapalı. Telefondaki notlar ve anahtarlar Google'ın yedeğine gitmez.
 
 ## Kurulum
@@ -47,6 +61,16 @@ tek renk görünür.
    **Ayarlar › Depoyu değiştir** listeye geri götürür.
 4. İlk eşitleme notları indirir. Sonra Pyn için **Ayarlar › Pyn: OpenCode Go**'ya anahtarını gir. Model,
    **Pyn'in modeli**'ne dokununca açılan listeden seçilir; listede olmayan bir ad da yazılabilir.
+5. **Projeler** için Cortex Kasa'ya iki şey verilir. Bir kez, github.com'da:
+   - **İzinler:** **Settings › Developer settings › GitHub Apps › Cortex Kasa › Permissions & events** ›
+     **Repository permissions**: **Actions**, **Issues** ve **Pull requests** için **Read-only**, sonra
+     **Save changes**. GitHub yeni izinleri kurulumuna sorar: **Settings › Applications › Installed GitHub Apps ›
+     Cortex Kasa**'da **Review request › Accept new permissions**.
+   - **Depolar:** aynı kurulum sayfasında **Repository access**'e takip edeceğin depoları ekle (ya da
+     **All repositories**), **Save**.
+
+   Sonra uygulamada **Projeler › Yenile**. İzin verilmemiş bölüm hata vermez: proje sayfası hangi iznin eksik
+   olduğunu söyler.
 
 ### Güncelleme
 
@@ -75,7 +99,7 @@ Node 24 (Capacitor'ın komut satırı aracı ister), APK için JDK 21 ve Android
 | `npm ci` | Bağımlılıklar |
 | `npm run dev` | Tarayıcıda geliştirme. GitHub girişi tarayıcıda çalışmaz (GitHub'ın giriş uçları CORS vermez); telefonda Capacitor'ın yerel HTTP'si kullanılır |
 | `npm run typecheck` | Tip denetimi |
-| `npm test` | Birim testleri: ön bilgi ve özel not kuralı, Yakala kartı, arama, görevler, hatırlatmalar, sır maskesi, Markdown güvenliği, Pyn'in araçları (esbuild + `node:test`, masaüstündeki gibi) |
+| `npm test` | Birim testleri: ön bilgi ve özel not kuralı, Yakala kartı, arama, görevler, hatırlatmalar, sır maskesi, Markdown güvenliği, projeler, Pyn'in araçları (esbuild + `node:test`, masaüstündeki gibi) |
 | `npm run build` | Web uygulaması (`dist/`) |
 | `npm run android` | Derleyip Android projesine kopyalar (`npx cap sync android`); sonra `cd android && ./gradlew assembleDebug` |
 

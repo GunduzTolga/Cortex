@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUp, Check, ChevronDown, FileText, Globe, Image as ImageIcon, Inbox, Paperclip, Settings2, ShieldQuestion, Square, X } from 'lucide-react';
+import { ArrowUp, AudioLines, Check, ChevronDown, FileText, Globe, Image as ImageIcon, Inbox, Paperclip, Settings2, ShieldQuestion, Square, X } from 'lucide-react';
 import { ATTACHING_CLIS, type ChatAttachment, type CliAuth, type CliId, type CliInfo, type ConfigOption, type PermissionKind } from '@shared/chat';
 import { messageOf } from '@shared/ipcError';
 import type { Key } from '../i18n';
@@ -267,6 +267,9 @@ export function Composer({
   chatKey,
   auth,
   onAuth,
+  page = null,
+  onDropPage,
+  onTalk,
 }: {
   draft: string;
   onDraft: (text: string) => void;
@@ -294,6 +297,11 @@ export function Composer({
   /** Whether each tool is signed in, for the dots on the tool chip. */
   auth: CliAuth[] | null;
   onAuth: () => void;
+  /** The browser's page added to the next message, shown by its name only; its text stays in the main process. */
+  page?: { title: string; url: string; truncated: boolean } | null;
+  onDropPage?: () => void;
+  /** A voice call begun in this chat (src/chat/voiceCallStore.ts); absent where this computer has no voice typing to use. */
+  onTalk?: () => void;
 }) {
   const t = useT();
   const field = useRef<HTMLTextAreaElement>(null);
@@ -414,8 +422,30 @@ export function Composer({
           void addFiles([...event.dataTransfer.files]);
         }}
       >
-        {files.length || adding ? (
+        {page || files.length || adding ? (
           <div className="flex flex-wrap gap-1.5 px-3 pt-2.5" data-chat-attachments>
+            {page ? (
+              <span className="flex max-w-[20rem] items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 py-1 pl-2 pr-1 text-[12px] text-zinc-700" title={page.url} data-chat-page>
+                <Globe size={13} className="shrink-0 text-zinc-500" />
+                <span className="truncate">{t('browser.page.chip', { title: page.title || page.url })}</span>
+                {page.truncated ? <span className="shrink-0 text-zinc-400">({t('browser.page.truncated')})</span> : null}
+                {onDropPage ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDropPage();
+                      refocus();
+                    }}
+                    title={t('browser.page.remove')}
+                    aria-label={t('browser.page.remove')}
+                    className="rounded p-0.5 text-zinc-400 hover:bg-zinc-200 hover:text-darkDelegation"
+                    data-chat-page-remove
+                  >
+                    <X size={11} />
+                  </button>
+                ) : null}
+              </span>
+            ) : null}
             {files.map((one) => (
               <span key={one.id} className="flex max-w-[16rem] items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 py-1 pl-2 pr-1 text-[12px] text-zinc-700" data-chat-attachment={one.kind}>
                 {one.kind === 'image' ? <ImageIcon size={13} className="shrink-0 text-zinc-500" /> : <FileText size={13} className="shrink-0 text-zinc-500" />}
@@ -489,6 +519,20 @@ export function Composer({
               }}
               data-chat-attach-input
             />
+            {onTalk ? (
+              <button
+                type="button"
+                onClick={onTalk}
+                disabled={running}
+                title={t('voice.start.title')}
+                aria-label={t('voice.start')}
+                className="flex h-8 items-center gap-1 rounded-full border border-zinc-200 px-2.5 text-[12px] text-zinc-600 transition-opacity hover:border-zinc-400 hover:text-darkDelegation disabled:opacity-25"
+                data-voice-start
+              >
+                <AudioLines size={14} />
+                {t('voice.start')}
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => picker.current?.click()}

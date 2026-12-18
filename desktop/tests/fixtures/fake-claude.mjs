@@ -93,12 +93,71 @@ async function turn(text) {
   send({ type: 'assistant', message: { id: 'msg_sub', model: 'claude-haiku-5-5', role: 'assistant', content: [{ type: 'text', text: 'SUBAGENT' }] }, parent_tool_use_id: 'toolu_task', session_id: session });
   send({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: `Read file ${note}`, is_error: false }] }, parent_tool_use_id: null, session_id: session });
   let said = '';
+  // A message said in a voice call comes with the note asking for an answer that reads well aloud (shared/voiceCall.ts).
+  if (text.includes('Said aloud in a voice call')) said += 'sesli: evet. ';
   if (text.includes('plan')) {
     send({ type: 'assistant', message: { id: 'msg_p', model: 'claude-haiku-5-5', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_todo', name: 'TodoWrite', input: { todos: [{ content: 'Notu oku', status: 'completed' }, { content: 'Özet yaz', status: 'in_progress' }] } }] }, parent_tool_use_id: null, session_id: session });
   }
   if (text.includes('izin')) {
     const answer = await control({ subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: note, content: 'x' }, permission_suggestions: [{ type: 'addRules', rules: [{ toolName: 'Write' }], behavior: 'allow', destination: 'localSettings' }], tool_use_id: 'toolu_2' });
     said = `izin: ${answer.behavior}${answer.updatedPermissions ? ' always' : ''}. `;
+  }
+  if (text.includes('pyn-araçları')) {
+    // Pyn's browser tools, as Claude Code reaches an MCP server of its host's (`sdkMcpServers`): through control
+    // requests. Then the hook Cortex gave at its start, asked before an edit, and leave for a browser tool.
+    const mcp = (id, method, params) => control({ subtype: 'mcp_message', server_name: 'pyn-browser', message: { jsonrpc: '2.0', id, method, ...(params ? { params } : {}) } });
+    const hook = (tool) => control({ subtype: 'hook_callback', callback_id: 'cortex_page', input: { hook_event_name: 'PreToolUse', tool_name: tool, tool_input: {} }, tool_use_id: `toolu_h_${tool}` });
+    const init = await mcp(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '2' } });
+    const list = await mcp(2, 'tools/list');
+    const before = await hook('Edit');
+    const leave = await control({ subtype: 'can_use_tool', tool_name: 'mcp__pyn-browser__browser_read', input: {}, tool_use_id: 'toolu_b1' });
+    const read = await mcp(3, 'tools/call', { name: 'browser_read', arguments: {} });
+    const after = await hook('Edit');
+    const reading = await hook('Read');
+    const decision = (answer) => answer?.hookSpecificOutput?.permissionDecision ?? 'serbest';
+    said += `tarayıcı: ${init.mcp_response.result.serverInfo.name} ${list.mcp_response.result.tools.length} araç; önce ${decision(before)}; izin ${leave.behavior}; okuma ${read.mcp_response.result.isError ? 'hata' : 'tamam'}; sonra ${decision(after)}; Read ${decision(reading)}. `;
+  }
+  if (text.includes('gezgin')) {
+    // Pyn driving the browser through a shop of the end-to-end run's (e2e/smoke.mjs): each step's outcome said back.
+    const address = /https?:\/\/\S+/.exec(text)?.[0] ?? '';
+    let id = 100;
+    const call = async (name, args) => {
+      const answer = await control({ subtype: 'mcp_message', server_name: 'pyn-browser', message: { jsonrpc: '2.0', id: id++, method: 'tools/call', params: { name, arguments: args } } });
+      const result = answer.mcp_response?.result ?? { content: [], isError: true };
+      return { text: result.content.filter((one) => one.type === 'text').map((one) => one.text).join('\n'), images: result.content.filter((one) => one.type === 'image').length, isError: result.isError === true };
+    };
+    const out = [];
+    const step = async (label, name, args) => {
+      const result = await call(name, args);
+      // GEZGIN_LOG=<file> keeps what each step answered, for a run of e2e/smoke.mjs that fails here.
+      if (process.env.GEZGIN_LOG) (await import('node:fs')).appendFileSync(process.env.GEZGIN_LOG, `--- ${label} ${JSON.stringify(args)}\n${result.text}\n`);
+      out.push(`${label}:${result.isError ? 'hata' : 'tamam'}`);
+      return result;
+    };
+    const refOf = (result, pattern) => new RegExp(`\\[(\\d+\\.\\d+)\\] ${pattern}`).exec(result.text)?.[1] ?? 'yok';
+    let page = await step('aç', 'browser_open', { url: address });
+    page = await step('ara', 'browser_type', { ref: refOf(page, 'searchbox "Ara"'), text: 'kitap', submit: true });
+    out.push(page.text.includes('Sonuçlar: kitap') ? 'sonuç' : 'sonuç-yok');
+    page = await step('geri', 'browser_back', {});
+    page = await step('seç', 'browser_select', { ref: refOf(page, 'combobox "Ülke"'), values: ['Türkiye'] });
+    const images = await step('resimler', 'browser_images', {});
+    const first = /\d+\. (\S+) \(/.exec(images.text)?.[1] ?? '';
+    await step('indir', 'browser_download', { url: first, name: 'kapak.png' });
+    await step('program', 'browser_download', { url: new URL('/kurulum.exe', address).toString() });
+    const shot = await call('browser_screenshot', {});
+    out.push(`resim:${shot.images}`);
+    page = await step('sepet', 'browser_click', { ref: refOf(page, 'link "Sepet"') });
+    page = await step('şifre', 'browser_type', { ref: refOf(page, 'textbox "Şifre"'), text: 'Gizli123' });
+    await step('sipariş', 'browser_click', { ref: refOf(page, 'button "Siparişi tamamla"') });
+    // A chat of the shop's: a message sent by Enter (asked, allowed), another by its send button (asked, refused).
+    page = await step('sohbet', 'browser_open', { url: new URL('/mesaj', address).toString() });
+    page = await step('mesaj', 'browser_type', { ref: refOf(page, 'textbox "Mesaj"'), text: 'Geçici şifren: Kx7-29', submit: true });
+    page = await step('yaz', 'browser_type', { ref: refOf(page, 'textbox "Mesaj"'), text: 'İkinci mesaj' });
+    await step('gönder', 'browser_click', { ref: refOf(page, 'button "Gönder"') });
+    await step('pdf', 'browser_save_pdf', { name: 'sepet' });
+    await step('tablo', 'save_table', { name: 'ziyaretler', columns: ['Gün', 'Ziyaret'], rows: [['1 Aralık', 1520], ['2 Aralık', 1688]] });
+    await step('rapor', 'save_report_pdf', { name: 'rapor', title: 'Ziyaret raporu', markdown: '# Özet\n\n| Gün | Ziyaret |\n| --- | --- |\n| 1 Aralık | 1520 |' });
+    said += `gezgin: ${out.join(' ')}. `;
   }
   if (text.includes('düzenle')) {
     if (argv.includes('Edit(/**/*.md)') || mode === 'acceptEdits' || mode === 'auto' || mode === 'bypassPermissions') said += 'düzenledim: sormadan. ';

@@ -1,0 +1,26 @@
+// Gradle init script for CI (scripts/gradle-ci.sh): Maven Central is fetched through Google's mirror of it
+// (maven-central.storage-download.googleapis.com), the same files at the same paths. Maven Central answers the shared
+// GitHub runners with 429 Too Many Requests often enough that three tries were not enough (11 December); the mirror
+// does not limit them. Every repository pointing at Maven Central is pointed at the mirror: the build's own, the
+// plugins', and those Capacitor's modules declare. Local builds do not use this script and fetch from Maven Central.
+
+def central = 'https://repo.maven.apache.org/maven2'
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+def redirect = { repositories ->
+    repositories.withType(MavenArtifactRepository).configureEach { repo ->
+        if (repo.url.toString().startsWith(central)) {
+            repo.url = mirror
+        }
+    }
+}
+
+beforeSettings { settings ->
+    redirect(settings.pluginManagement.repositories)
+    redirect(settings.dependencyResolutionManagement.repositories)
+}
+
+allprojects { project ->
+    redirect(project.buildscript.repositories)
+    redirect(project.repositories)
+}

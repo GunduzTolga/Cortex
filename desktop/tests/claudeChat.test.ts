@@ -10,6 +10,9 @@ import { STOP_GRACE, cardTextFor } from '../electron/services/chatKit';
 import { askingArgs, cardOf, claudeArgs, claudeOptions, stepOf } from '../electron/services/claudeChat';
 import { attachmentsFolder, heldAttachments, keepAttachment, safeName } from '../electron/services/attachments';
 import { CLAUDE_ARGS } from '../electron/services/clis';
+import { openPanel, panelHost } from '../electron/services/browserPanel';
+import { AGENT_TOOLS } from '../shared/browserAgent';
+import { panelPages } from 'electron';
 import { updateSettings } from '../electron/services/settings';
 
 /**
@@ -126,7 +129,44 @@ test('a message to Claude Code gets its answer streamed in pieces, its steps wit
   assert.deepEqual(first.argv.slice(first.argv.indexOf('--allowedTools'), first.argv.indexOf('--allowedTools') + 4), ['--allowedTools', 'Edit(/**/*.md)', 'Bash(py -3 beyin.py receipt:*)', 'Bash(python3 beyin.py receipt:*)']);
   assert.ok(!first.argv.includes('Edit(/**)'));
   assert.equal(first.cwd, vault, 'in the vault, where its hooks are');
-  assert.deepEqual(linesIn(log).find((one) => one.in?.type === 'control_request')?.in, { type: 'control_request', request_id: (linesIn(log).find((one) => one.in?.type === 'control_request')?.in as { request_id: string }).request_id, request: { subtype: 'initialize', hooks: null } });
+  assert.deepEqual(linesIn(log).find((one) => one.in?.type === 'control_request')?.in, { type: 'control_request', request_id: (linesIn(log).find((one) => one.in?.type === 'control_request')?.in as { request_id: string }).request_id, request: { subtype: 'initialize', hooks: { PreToolUse: [{ hookCallbackIds: ['cortex_page'] }] }, sdkMcpServers: ['pyn-browser'] } });
+});
+
+test('what is said in a voice call is a message the chat marks as spoken, and the tool is asked for an answer to be read aloud', async () => {
+  useVault();
+  const { id } = sendChat(null, 'test-claude', 'merhaba', undefined, undefined, undefined, false, true);
+  assert.deepEqual(await doneOf(id), { type: 'done', reason: 'end_turn' });
+  const events = eventsOf(id);
+  const user = events.find((one) => one.type === 'user');
+  assert.equal(user?.type === 'user' && user.text, 'merhaba', 'the chat keeps the person’s words only');
+  assert.equal(user?.type === 'user' && user.spoken, true);
+  assert.ok(textOf(events).startsWith('sesli: evet.'), 'the tool was told');
+  const typed = sendChat(null, 'test-claude', 'merhaba');
+  await doneOf(typed.id);
+  assert.ok(!textOf(eventsOf(typed.id)).includes('sesli'), 'a typed message is not');
+  assert.ok(!eventsOf(typed.id).some((one) => one.type === 'user' && one.spoken));
+});
+
+test('Pyn’s browser tools reach Claude Code on its own channel; once a page is read into the chat, a step it was allowed beforehand is asked', async () => {
+  useVault();
+  // The browser beside the chat, with a page whose script answers as Pyn's would.
+  panelHost({ contentView: { addChildView: () => undefined }, on: () => undefined, isDestroyed: () => false, webContents: { getZoomFactor: () => 1 } } as never);
+  panelPages.set('https://dukkan.example/', { title: 'Dükkân', agent: (op: { op: string; read: number }) => (op.op === 'read' ? { text: `[${op.read}.0] button "Sepete ekle"`, total: 30, controls: 1 } : {}) });
+  openPanel('https://dukkan.example/');
+  const { id } = sendChat(null, 'test-claude', 'pyn-araçları ile bak');
+  assert.deepEqual(await doneOf(id), { type: 'done', reason: 'end_turn' });
+  // Before the page: the edit Claude Code was started allowed to make is not asked; the browser tool is let through
+  // with no card (it asks for itself); after the page: the edit is asked, a read is not.
+  assert.ok(textOf(eventsOf(id)).startsWith(`tarayıcı: pyn-browser ${AGENT_TOOLS.length} araç; önce serbest; izin allow; okuma tamam; sonra ask; Read serbest.`), textOf(eventsOf(id)));
+  assert.ok(!eventsOf(id).some((one) => one.type === 'permission'), 'no card for the browser tool itself');
+  // Kept with the chat: its next start is held to asking, as one a page was added to.
+  const before = eventsOf(id).length;
+  sendChat(id, 'test-claude', 'izin iste');
+  const asked = await until(() => eventsOf(id).slice(before).find((one): one is Extract<ChatEvent, { type: 'permission' }> => one.type === 'permission'), 'the card');
+  assert.equal(asked.afterPage, true);
+  assert.ok(!asked.options.some((one) => one.kind === 'allow_always'));
+  answerChat(id, asked.id, 'deny');
+  await doneOf(id, before);
 });
 
 test('a step Claude Code would ask about is asked of the person; "always" passes on the rule it suggested; Stop interrupts', async () => {

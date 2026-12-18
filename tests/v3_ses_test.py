@@ -33,6 +33,8 @@ import beyin_v3_ses as ses  # noqa: E402
 import beyin_v3_yakala as yakala  # noqa: E402
 
 REAL_REACHES = ses._reaches  # the tests that install stand in for it (setUp): the real one is tried on a stand-in urlopen
+# Pyn's voices as the engine pins them, before NaturalVoiceTest stands in for them.
+REAL_PIN = {'revision': ses.PIPER_REVISION, 'voices': json.loads(json.dumps(ses.PIPER_VOICES))}
 
 # The person's own LOCALAPPDATA as the run began, before any test moves it: what no test may time into.
 PERSON_LOCALAPPDATA = os.environ.get('LOCALAPPDATA')
@@ -1889,6 +1891,185 @@ class VoiceHomeTest(unittest.TestCase):
         self.assertEqual(ses.ses_dir(self.first), chosen)
 
 
+class NaturalVoiceTest(unittest.TestCase):
+    """Pyn's own voice in the voice call (`ses dogal-ses`): Piper into the voice environment, its voices
+    pinned, each tried once; offline, the network, pip and the helper stood in for."""
+
+    FILES = {'tr_TR-dfki-medium.onnx': b'tr-model', 'tr_TR-dfki-medium.onnx.json': b'{"tr": 1}',
+             'en_US-hifi_tts_92-medium.onnx': b'en-model', 'en_US-hifi_tts_92-medium.onnx.json': b'{"en": 1}'}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix='v3-dogal-ses-')
+        self.addCleanup(self.tmp.cleanup)
+        self.state = Path(self.tmp.name) / 'state'
+        self.free = int(1e12)
+        for target, name, value in ((ses.shutil, 'disk_usage', lambda _path: types.SimpleNamespace(free=self.free)),
+                                    (ses, '_reaches', lambda host, timeout=None: self.reached.append(host) or host not in self.away)):
+            patcher = mock.patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        digest = lambda name: hashlib.sha256(self.FILES[name]).hexdigest()
+        voices = json.loads(json.dumps(ses.PIPER_VOICES))
+        for voice in voices.values():
+            voice.update(onnx=digest(voice['ad'] + '.onnx'), json=digest(voice['ad'] + '.onnx.json'))
+        for name, value in (('PIPER_VOICES', voices), ('PIPER_REVISION', 'a' * 40)):
+            patcher = mock.patch.object(ses, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.reached, self.away, self.fetched, self.commands, self.said = [], set(), [], [], []
+        self.trial = types.SimpleNamespace(returncode=0, stdout='{"dil": "tr", "yukleme_sn": 0.4, "sure_sn": 0.05, "ses_sn": 1.6}\n'
+                                                                '{"dil": "en", "yukleme_sn": 0.4, "sure_sn": 0.04, "ses_sn": 1.2}\n', stderr='')
+
+    def set_up_voice_typing(self):
+        python = ses.venv_python(self.state)
+        python.parent.mkdir(parents=True)
+        python.write_text('')
+        (ses.ses_dir(self.state) / ses.MARKER).write_text(json.dumps({'schema': 1, 'motor': 'islemci'}), encoding='utf-8')
+
+    def download(self, url, target, sha256, say=print):
+        self.fetched.append(url)
+        content = self.FILES[url.rsplit('/', 1)[-1]]
+        self.assertEqual(hashlib.sha256(content).hexdigest(), sha256, 'each file asked for with its pinned digest')
+        Path(target).parent.mkdir(parents=True, exist_ok=True)
+        Path(target).write_bytes(content)
+        return Path(target)
+
+    def run_command(self, command, **_options):
+        self.commands.append([str(part) for part in command])
+        if '--konus-dene' in command:
+            return self.trial
+        return types.SimpleNamespace(returncode=0, stdout='', stderr='')
+
+    def install(self):
+        return ses.install_natural(self.state, say=self.said.append, run=self.run_command, popen=popen_from(self.run_command),
+                                   download_checked=self.download)
+
+    def test_before_it_is_installed_every_voice_is_said_with_its_license(self):
+        said = ses.status(self.state)['dogal_ses']
+        self.assertEqual((said['kurulu'], said['diller']), (False, []))
+        self.assertEqual(said['sesler']['tr']['lisans'], 'CC BY-NC-SA 4.0')
+        self.assertFalse(said['sesler']['tr']['ticari'], 'the Turkish voice is for non-commercial use only: the settings page says so first')
+        self.assertTrue(said['sesler']['en']['ticari'])
+        self.assertGreater(said['indirme_mb'], 0)
+
+    def test_it_needs_voice_typing_set_up_first(self):
+        with self.assertRaises(RuntimeError) as raised:
+            self.install()
+        self.assertIn('sesle yazma', str(raised.exception))
+        self.assertEqual(self.fetched, [])
+
+    def test_piper_and_the_pinned_voices_are_installed_and_tried(self):
+        self.set_up_voice_typing()
+        result = self.install()
+        self.assertEqual((result['status'], result['diller']), ('kuruldu', ['tr', 'en']))
+        pip = next(command for command in self.commands if 'pip' in command)
+        self.assertIn(ses.PIPER_PACKAGE, pip)
+        self.assertNotIn('--upgrade', pip, "Whisper's own packages are left as they are")
+        self.assertEqual(self.fetched, [ses.PIPER_URL % ('a' * 40, voice['yol'], voice['ad'] + suffix)
+                                        for voice in ses.PIPER_VOICES.values() for suffix in ('.onnx', '.onnx.json')])
+        self.assertTrue(all(url.startswith('https://huggingface.co/rhasspy/piper-voices/resolve/' + 'a' * 40 + '/') for url in self.fetched))
+        self.assertIn('--konus-dene', self.commands[-1], 'each voice tried once before it is called installed')
+        self.assertEqual(ses.natural_languages(self.state), ['tr', 'en'])
+        status = ses.status(self.state)['dogal_ses']
+        self.assertEqual((status['kurulu'], status['diller']), (True, ['tr', 'en']))
+        self.assertTrue(any('Türkçe ses indiriliyor' in step for step in self.said), self.said)
+        self.assertTrue(any('1,6 saniyelik söz' in step for step in self.said), self.said)
+        self.assertIn('huggingface.co', self.reached)
+
+    def test_done_again_it_keeps_the_voices_that_are_whole(self):
+        self.set_up_voice_typing()
+        self.install()
+        self.fetched, self.reached = [], []
+        ses.voice_files(self.state, 'en')[0].write_bytes(b'kesik')  # one cut short: fetched again
+        self.install()
+        self.assertEqual(self.fetched, [ses.voice_url('en', '.onnx')])
+        self.fetched, self.reached = [], []
+        self.install()
+        self.assertEqual(self.fetched, [])
+        self.assertNotIn('huggingface.co', self.reached, 'nothing to download from it: not asked')
+
+    def test_a_voice_that_cannot_speak_here_leaves_nothing_installed(self):
+        self.set_up_voice_typing()
+        self.trial = types.SimpleNamespace(returncode=1, stdout='', stderr='Traceback …\nImportError: DLL load failed while importing onnxruntime_pybind11_state')
+        with self.assertRaises(RuntimeError) as raised:
+            self.install()
+        self.assertEqual(ses.natural_languages(self.state), [])
+        error = ses.setup_error(raised.exception, self.state, what="Pyn'in sesi", kind='natural_voice')
+        self.assertEqual(error.code, 'natural_voice_failed')
+        self.assertTrue(str(error).startswith("Pyn'in sesi kurulamadı: Piper açılamadı; ayrıntılar"), str(error))
+        log = (ses.ses_dir(self.state) / ses.SETUP_LOG).read_text(encoding='utf-8')
+        self.assertIn("Pyn'in sesi yarım kaldı", log)
+        self.assertIn('DLL load failed', log)
+
+    def test_a_voice_already_working_keeps_working_when_another_install_fails(self):
+        self.set_up_voice_typing()
+        self.install()
+        ses.voice_files(self.state, 'tr')[0].write_bytes(b'eski')
+
+        def refused(url, target, sha256, say=print):
+            raise ses.DownloadRefused(url, 'adres isteği reddetti (HTTP 403)')
+        with self.assertRaises(ses.DownloadRefused):
+            ses.install_natural(self.state, say=self.said.append, run=self.run_command, popen=popen_from(self.run_command),
+                                download_checked=refused)
+        self.assertEqual(ses.natural_languages(self.state), ['tr', 'en'])
+
+    def test_failures_are_said_with_codes_of_their_own(self):
+        self.set_up_voice_typing()
+        self.away, real = {'huggingface.co'}, ses.install_natural
+        with mock.patch.object(ses, 'install_natural', lambda state, say: real(
+                state, say=say, run=self.run_command, popen=popen_from(self.run_command), download_checked=self.download)), \
+                mock.patch('sys.stdout', io.StringIO()):
+            with self.assertRaises(ses.SetupError) as raised:
+                ses.main(['dogal-ses', 'kur', '--json'], state=self.state)
+            self.assertEqual(raised.exception.code, 'natural_voice_network')
+            self.assertIn('huggingface.co adresine ulaşılamıyor', str(raised.exception))
+            self.away, self.free = set(), int(1e8)
+            with self.assertRaises(ses.SetupError) as raised:
+                ses.main(['dogal-ses', 'kur', '--json'], state=self.state)
+            self.assertEqual(raised.exception.code, 'natural_voice_disk_full')
+            self.assertIn('yaklaşık 0,6 GB', str(raised.exception))
+        self.assertEqual(self.fetched, [])
+
+    def test_the_command_line_says_each_step_and_the_result(self):
+        self.set_up_voice_typing()
+        out = io.StringIO()
+        with mock.patch.object(ses, 'install_natural', lambda state, say: (say('Piper yükleniyor'), {'status': 'kuruldu', 'diller': ['tr']})[1]), \
+                mock.patch('sys.stdout', out):
+            self.assertEqual(ses.main(['dogal-ses', 'kur', '--json'], state=self.state), 0)
+        lines = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual(lines[0], {'adim': 'Piper yükleniyor'})
+        self.assertEqual(lines[-1]['status'], 'kuruldu')
+        self.assertIn('Pyn\'in sesi kuruldu', ses.human({'status': 'kuruldu'}, 'dogal-ses'))
+
+    def test_removing_it_keeps_voice_typing(self):
+        self.set_up_voice_typing()
+        self.install()
+        self.commands = []
+        result = ses.uninstall_natural(self.state, run=self.run_command)
+        self.assertEqual(result['status'], 'kaldirildi')
+        self.assertFalse(ses.natural_dir(self.state).exists())
+        self.assertEqual(self.commands[-1][-4:], ['uninstall', '--disable-pip-version-check', '-y', 'piper-tts'])
+        self.assertTrue(ses.installed(self.state), 'voice typing stays')
+        self.assertEqual(ses.natural_languages(self.state), [])
+        self.assertEqual(ses.uninstall_natural(self.state, run=self.run_command)['status'], 'zaten-yok')
+
+    def test_a_voice_whose_file_is_gone_is_not_spoken_with(self):
+        self.set_up_voice_typing()
+        self.install()
+        ses.voice_files(self.state, 'en')[1].unlink()
+        self.assertEqual(ses.natural_languages(self.state), ['tr'])
+        (ses.natural_dir(self.state) / ses.MARKER).write_text('{"tamam": false, "sesler": ["tr", "en"]}', encoding='utf-8')
+        self.assertEqual(ses.natural_languages(self.state), [], 'an install that did not finish')
+
+    def test_the_voices_are_pinned_to_one_commit_and_their_digests(self):
+        self.assertRegex(REAL_PIN['revision'], r'^[0-9a-f]{40}$', 'a commit of rhasspy/piper-voices, not a branch')
+        for language, voice in REAL_PIN['voices'].items():
+            for key in ('onnx', 'json'):
+                self.assertRegex(voice[key], r'^[0-9a-f]{64}$', '%s %s' % (language, key))
+            self.assertEqual(set(voice), {'ad', 'yol', 'boyut', 'onnx', 'json', 'lisans', 'kaynak', 'ticari'})
+        self.assertRegex(ses.PIPER_PACKAGE, r'^piper-tts==\d+\.\d+\.\d+$', 'one version of Piper, not whatever is newest')
+
+
 class EntryErrorTest(unittest.TestCase):
     def test_beyin_py_says_a_failed_setup_with_its_code(self):
         from v3_package_helpers import install, isolated_env, run_python
@@ -3614,6 +3795,243 @@ class ServeTest(unittest.TestCase):
         self.assertIsNone(stall(104.0, 100.0, 100.0, True, True))
         self.assertEqual(stall(131.0, 130.0, 100.0, True, False), 'sessiz')
         self.assertGreater(self.helper.WAKE_FIRST_SN, self.helper.WAKE_STALL_SN)
+
+
+class ConverseTest(unittest.TestCase):
+    """The desktop app's voice call (`--sohbet`): the app's sound in, what was said out after each pause,
+    with the microphone, Whisper and the clock stood in for as ServeTest has them."""
+
+    setUp = ServeTest.setUp
+    send, until, quiet, pause, until_asked = ServeTest.send, ServeTest.until, ServeTest.quiet, ServeTest.pause, ServeTest.until_asked
+
+    def converse(self, _until='hazir', talker=None, language=None, **config):
+        def lines():
+            while True:
+                line = self.lines.get()
+                if line is None:
+                    return
+                yield line
+        settings = dict(ses.DEFAULTS, **config)
+        self.thread = threading.Thread(target=self.helper.converse, args=(Path(self.tmp.name) / 'state', settings, lines()),
+                                       kwargs={'talker': talker, 'language': language}, daemon=True)
+        self.thread.start()
+        self.addCleanup(lambda: (self.send('kapat'), self.hold.set(), self.thread.join(5)))
+        if _until:
+            return self.until(_until)
+
+    def test_what_was_said_comes_back_after_a_pause_and_the_microphone_stays_open(self):
+        ready = self.converse(mikrofon='Kulaklık')
+        self.assertEqual(ready['mikrofon'], 'Kulaklık', 'the app records from the microphone the voice setting chose')
+        self.written['soru'] = 'Yarın hava nasıl olacak?'
+        self.send('dinle')
+        self.until('dinliyor')
+        self.recorder.speak('soru')
+        self.pause(0.2)
+        self.until('seviye', konusma=True)  # the orb moves with it
+        self.pause(0.9)
+        self.assertEqual(self.until('duydu')['tur'], 1)
+        said = self.until('metin')
+        self.assertEqual((said['metin'], said['tur'], said['devam']), ('Yarın hava nasıl olacak?', 1, False))
+        self.assertEqual((self.recorder.stream, self.recorder.stops), ('open', 0))
+
+    def test_while_pyn_answers_nothing_is_heard_and_listening_again_starts_afresh(self):
+        self.converse()
+        self.send('dinle')
+        self.until('dinliyor')
+        self.recorder.speak('yarim')
+        self.send('dur')
+        deadline = time.monotonic() + 5
+        while self.recorder.stream is not None and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertIsNone(self.recorder.stream, 'stopped: the app sends no sound and none is listened to')
+        self.pause(2)
+        self.assertEqual([event for event in self.quiet() if event.get('olay') in ('duydu', 'metin')], [], 'what was cut off is not said')
+        self.send('dinle')
+        self.until('dinliyor')
+        self.assertEqual(self.recorder.starts, 2)
+        self.recorder.speak('eski')
+        self.send('dinle')  # listening again while it listens: what came before is dropped (Pyn's own voice)
+        self.until('dinliyor')
+        self.recorder.speak('yeni')
+        self.pause(1.1)
+        self.until('metin')
+        self.assertEqual(self.asked, ['yeni'])
+
+    def test_one_who_speaks_long_without_a_pause_is_written_in_pieces_of_one_message(self):
+        self.converse()
+        self.written.update({'bir': 'Birinci kısım', 'iki': 'ikinci kısım.'})
+        self.send('dinle')
+        self.until('dinliyor')
+        self.recorder.speak('bir')
+        self.recorder.started = self.clock.t - 31
+        piece = self.until('metin')
+        self.assertEqual((piece['metin'], piece['devam'], piece['tur']), ('Birinci kısım', True, 1))
+        self.recorder.speak('iki')
+        self.pause(1.1)
+        last = self.until('metin')
+        self.assertEqual((last['metin'], last['devam'], last['tur']), ('ikinci kısım.', False, 1))
+
+    def test_the_room_alone_is_not_kept(self):
+        self.converse()
+        self.send('dinle')
+        self.until('dinliyor')
+        self.recorder.started = self.recorder.last_voice = self.clock.t - 11
+        deadline = time.monotonic() + 5
+        while self.recorder.started != self.clock.t and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(self.recorder.started, self.clock.t, 'cut: a sentence begun again')
+        self.assertEqual(self.asked, [], 'and nothing written')
+
+    def test_the_end_of_stdin_ends_the_call_and_lets_the_microphone_go(self):
+        self.converse()
+        self.send('dinle')
+        self.until('dinliyor')
+        self.lines.put(None)
+        self.thread.join(5)
+        self.assertFalse(self.thread.is_alive())
+        self.assertEqual((self.recorder.stream, self.recorder.stops), (None, 1))
+        self.assertIsNone(self.helper.FEED)
+
+    def test_a_model_that_will_not_load_is_said(self):
+        def broken(_state, _config, _report=None):
+            raise RuntimeError('CUDA failed with error out of memory')
+        self.helper.load_model = broken
+        trouble = self.converse(_until='hata')
+        self.assertEqual(trouble['neden'], 'model')
+        self.assertTrue(trouble['mesaj'])
+
+    def test_the_apps_sound_is_16_bit_samples_in_base64(self):
+        np = require_numpy(self)
+        import base64
+        feed, got = self.helper.PushFeed(), []
+        feed.add(lambda block, frames, _time, _status: got.append((block, frames)))
+        feed.push(base64.b64encode(np.array([0, 16384, -32768], dtype='<i2').tobytes()).decode('ascii'))
+        self.assertEqual(len(got), 1)
+        block, frames = got[0]
+        self.assertEqual((block.shape, frames, block.dtype.name), ((3, 1), 3, 'float32'))
+        self.assertEqual(block[:, 0].tolist(), [0.0, 0.5, -1.0])
+        for bad in ('bu ses değil!', 12, None, 'AA'[:1]):
+            feed.push(bad)
+        feed.push(base64.b64encode(b'\x01\x00\x02').decode('ascii'))  # half a sample at the end is dropped
+        self.assertEqual([frames for _block, frames in got], [3, 1])
+        feed.close()
+        feed.push(base64.b64encode(b'\x01\x00').decode('ascii'))
+        self.assertEqual(len(got), 2, 'closed: nobody listens')
+
+    def talker(self, languages=('tr', 'en'), broken=(), hold=None):
+        """Pyn's voice with Piper stood in for: a voice is its language's name, and a sentence's sound its words."""
+        self.loaded = []
+
+        def load(_state, language):
+            if language in broken:
+                raise RuntimeError('onnxruntime: %s sesi açılamadı' % language)
+            self.loaded.append(language)
+            return 'ses-' + language
+
+        def speak(voice, text):
+            if hold is not None:
+                hold.wait(5)
+            yield 22050, (b'\x01\x00' * 50000 if text == 'uzun' else ('%s:%s' % (voice, text)).encode('utf-8').ljust(16, b'.'))
+        return self.helper.Talker(Path(self.tmp.name) / 'state', languages, load=load, speak_with=speak)
+
+    def say(self, text, number, language='tr'):
+        self.lines.put(json.dumps({'soyle': text, 'no': number, 'dil': language}) + '\n')
+
+    def test_pyn_answers_with_its_own_voice_where_it_is_installed(self):
+        import base64
+        ready = self.converse(talker=self.talker(), language='tr')
+        self.assertEqual(ready['konusur'], ['tr', 'en'], 'the app speaks with these, Windows\' voice with any other')
+        self.assertEqual(self.loaded, ['tr'], "the call's language is loaded before its first sentence")
+        self.say('Merhaba.', 1)
+        piece = self.until('ses_parcasi')
+        self.assertEqual((piece['no'], piece['hz']), (1, 22050))
+        self.assertEqual(base64.b64decode(piece['ses']), b'ses-tr:Merhaba.'.ljust(16, b'.'))
+        self.until('soylendi', no=1)
+        self.say('uzun', 2, 'en')  # a long sentence leaves in pieces, not one line of a megabyte
+        sizes = [len(base64.b64decode(self.until('ses_parcasi', no=2)['ses'])) for _ in range(2)]
+        self.assertEqual(sizes, [int(self.helper.PIECE_SN * 22050) * 2, 100000 - int(self.helper.PIECE_SN * 22050) * 2])
+        self.until('soylendi', no=2)
+        self.assertEqual(self.loaded, ['tr', 'en'], 'the other language loaded when it is first spoken')
+
+    def test_hushed_pyn_says_nothing_more_of_what_it_was_given(self):
+        hold, hushed = threading.Event(), threading.Event()
+        talker = self.talker(hold=hold)
+        real_hush = talker.hush
+        talker.hush = lambda: (real_hush(), hushed.set())
+        self.converse(talker=talker)
+        self.say('Birinci cümle.', 1)
+        self.say('İkinci cümle.', 2)
+        time.sleep(0.1)  # the first is being written
+        self.send('sus')
+        self.assertTrue(hushed.wait(5), 'sus reached the voice')  # the reading thread's, not the test's, to order
+        hold.set()
+        said = [event for event in self.quiet() if event.get('olay') in ('ses_parcasi', 'soylendi', 'soylenemedi')]
+        self.assertEqual(said, [], 'interrupted: neither the sentence being written nor the next')
+        self.say('Sonra.', 3)
+        self.until('soylendi', no=3)
+
+    def test_a_voice_that_will_not_load_is_left_to_windows(self):
+        ready = self.converse(talker=self.talker(broken=('tr',)), language='tr')
+        self.assertEqual(ready['konusur'], ['en'])
+        self.say('Merhaba.', 1)
+        failed = self.until('soylenemedi')
+        self.assertEqual(failed['no'], 1)
+        self.assertIn('açılamadı', failed['mesaj'])
+
+    def test_without_pyns_voice_a_sentence_is_answered_not_left_waiting(self):
+        ready = self.converse()
+        self.assertEqual(ready['konusur'], [], 'not installed: the app speaks with Windows\' voice')
+        self.say('Merhaba.', 7)
+        self.assertEqual(self.until('soylenemedi')['no'], 7)
+
+    def test_a_sentence_that_is_not_one_is_passed_over(self):
+        self.converse(talker=self.talker())
+        for line in ({'soyle': 'numarasız'}, {'soyle': 5, 'no': 1}, {'soyle': 'doğru değil', 'no': True}, {'soyle': 'x', 'no': '2'}):
+            self.lines.put(json.dumps(line) + '\n')
+        self.say('Tamam.', 4, 'de')  # a language it has no voice for is said in Turkish
+        self.until('soylendi', no=4)
+        self.assertEqual([event for event in self.quiet() if event.get('olay') in ('ses_parcasi', 'soylendi', 'soylenemedi')], [])
+        self.assertEqual(self.loaded, ['tr'])
+
+    def test_the_call_speaks_the_desktop_apps_language(self):
+        word = ses.desktop_file()
+        self.assertEqual(self.helper.call_language(), 'tr', 'no word from the app: Turkish')
+        word.parent.mkdir(parents=True, exist_ok=True)
+        for said, language in (({'dil': 'en'}, 'en'), ({'dil': 'de'}, 'tr'), ([], 'tr')):
+            word.write_text(json.dumps(said), encoding='utf-8')
+            self.assertEqual(self.helper.call_language(), language, said)
+
+    def test_the_voices_are_tried_once_as_they_are_installed(self):
+        state = Path(self.tmp.name) / 'state'
+        for path in ses.voice_files(state, 'tr'):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('x')
+        self.helper.load_voice = lambda _state, language: 'ses-' + language
+        self.helper.speak = lambda voice, text: iter([(22050, b'\x00\x00' * 22050)])
+        out = io.StringIO()
+        with mock.patch('sys.stdout', out):
+            self.assertEqual(self.helper.try_voices(state), 0)
+        said = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual([(one['dil'], one['ses_sn']) for one in said], [('tr', 1.0)], 'only the voices that are there')
+        self.helper.speak = lambda voice, text: iter([])
+        with mock.patch('sys.stdout', io.StringIO()), self.assertRaises(RuntimeError):
+            self.helper.try_voices(state)
+
+    def test_the_engine_starts_the_helper_on_its_own_stdin_and_stdout(self):
+        state = Path(self.tmp.name) / 'state'
+        seen = {}
+
+        def run(command, **options):
+            seen.update(command=command, **options)
+            return types.SimpleNamespace(returncode=3)
+        self.assertEqual(ses.start_call(state, run=run), 3)
+        self.assertEqual(seen['command'][-1], '--sohbet')
+        self.assertIs(seen['stdin'], sys.stdin)
+        self.assertIs(seen['stdout'], sys.stdout)
+        self.assertIn(ses.SES_ENV, seen['env'])
+        with self.assertRaises(SystemExit) as raised:
+            ses.main(['sohbet'], state=state)
+        self.assertIn('ses kur', str(raised.exception))
 
 
 class RecorderTest(unittest.TestCase):

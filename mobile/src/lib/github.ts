@@ -267,14 +267,21 @@ export async function tree(repo: string, branch: string): Promise<{ files: TreeE
   };
 }
 
-/** A blob's text, UTF-8. */
-export async function blobText(repo: string, sha: string): Promise<string> {
-  const answer = await api<{ content: string; encoding: string }>(`/repos/${repo}/git/blobs/${sha}`);
-  if (answer.encoding !== 'base64') return answer.content;
-  const binary = atob(answer.content.replace(/\n/g, ''));
+/** GitHub's base64 (wrapped in lines) as UTF-8 text. */
+export function fromBase64(content: string): string {
+  const binary = atob(content.replace(/\n/g, ''));
   const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
   return new TextDecoder('utf-8').decode(bytes);
 }
+
+/** A blob's text, UTF-8. */
+export async function blobText(repo: string, sha: string): Promise<string> {
+  const answer = await api<{ content: string; encoding: string }>(`/repos/${repo}/git/blobs/${sha}`);
+  return answer.encoding === 'base64' ? fromBase64(answer.content) : answer.content;
+}
+
+/** One read of the REST API (GET, nothing else): what the projects screen and Pyn's project tools are given. */
+export const getJson = <T>(path: string): Promise<T> => api<T>(path);
 
 const toBase64 = (text: string) => {
   const bytes = new TextEncoder().encode(text);

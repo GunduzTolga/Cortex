@@ -57,7 +57,8 @@ Kurallarla ilişkisi:
 | `mobile/src/lib/secrets.ts` | Motorun sır maskesinin biçimli desenleri (gh*_, github_pat_, sk-, AKIA, özel anahtar, bearer, glpat-, JWT…); kasaya yazılmadan önce `[REDACTED]` |
 | `mobile/src/lib/tasks.ts` | Görev klasörleri (`tasks/`, `500-Tasks`, `Görevler`, `✅ 500-Tasks`, adında task/görev geçen üst klasör: triage'ın kuralı); bitmiş durumlar (`done`, `cancelled`, `kapandi`, `completed`, `tamamlandi`, `iptal`, `closed`) dışarıda |
 | `mobile/src/lib/reminders.ts`, `notify.ts` | `due_at`'i gelecek olan açık görevler için yerel bildirim (o gün 09.00, en yakın 40'ı), her eşitlemede yeniden kurulur; tam saatli alarm izni istenmez |
-| `mobile/src/lib/chat.ts` | OpenAI uyumlu `chat/completions` (OpenCode Go: `https://opencode.ai/inference/go/openai/v1`); araçlar `search_notes`, `read_note`, `list_tasks`, `capture_note`; `capture_note` her seferinde kişiye onay kartıyla sorulur; modele giden metin önce sır maskesinden geçer |
+| `mobile/src/lib/chat.ts` | OpenAI uyumlu `chat/completions` (OpenCode Go: `https://opencode.ai/inference/go/openai/v1`); araçlar `search_notes`, `read_note`, `list_tasks`, `capture_note`, `list_projects`, `project_status`; `capture_note` her seferinde kişiye onay kartıyla sorulur; modele giden metin önce sır maskesinden geçer, GitHub'dan gelen metin çitli gider |
+| `mobile/src/lib/projects.ts`, `ui/Projects.tsx` | 0.3.0, 11 Aralık. Projeler sekmesi: App'in gördüğü depolar (kasanın deposu hariç), birinin son commitleri, açık PR ve konuları, iş akışı başına son CI koşusu, son sürüm; Pyn için README de. Yalnız GET; GitHub'ın 403 verdiği bölüm `missing`'e yazılır ve eksik izin adıyla söylenir. Okunan iki dakika tutulur |
 | `mobile/src/lib/folders.ts`, `ui/icons.tsx` | Klasörlerin görünüşü Ananas temasının tablosundan (`tema/ananas/ananas.css`): sistem klasörünün Türkçe adı, `tema/ananas/ikonlar` ikonu ve tonu; diskteki ad değişmez. Klasörler tek tek açılır |
 | `mobile/android/` | Capacitor'ın Android projesi: Pyn simgesi (temalı ikonlar için tek renk katmanı da), bildirim simgesi, yedekleme kapalı (notlar ve anahtarlar Google yedeğine gitmez) |
 | `.github/workflows/mobile.yml` | Tip denetimi, testler, derleme ve APK (`cortex-telefon-apk` yapıtı); her dala itişte |
@@ -80,6 +81,11 @@ Kurallarla ilişkisi:
 - **Ağ:** istekler Capacitor'ın yerel HTTP'siyle gider. GitHub'ın OAuth uçları tarayıcıdan (CORS) çağrılamıyor.
 - **Modele gidenler:** yalnız kişinin yazdığı ve araçların döndürdüğü metin. Özel not hiç gitmez. Gelen kutusundaki
   içerik güvenilmez diye çitlenir.
+- **Projeler (0.3.0):** App'e Actions, Issues ve Pull requests için yalnız okuma izni eklenir; hangi depoları
+  göreceğini kişi kurulumda seçer. Telefon projelere hiç yazmaz ve kod dosyası okumaz; modele projenin durumu ve
+  README'si gider. Bir proje deposunda sır içeren yapılandırma dosyası olabileceği için dosya okuma aracı bilerek
+  yok. App'in Contents izni kasa için yazmalı olduğundan jeton erişilen depolara yazabilir; bu yüzden "All
+  repositories" yerine takip edilen depoları seçmek önerilir.
 
 ## Kapsam dışı (ilk sürüm)
 

@@ -5,6 +5,7 @@ import { type Searchable } from './search';
 import { type Task, taskOf } from './tasks';
 import { type Kept, plan } from './vaultPlan';
 import { buildCard, INBOX, nextName } from './capture';
+import { cardOf, inInbox, type InboxCard, sortCards } from './waiting';
 
 /**
  * The phone's copy of the vault's notes, read from GitHub: an index (path → sha, title, private, untrusted) and each
@@ -120,10 +121,10 @@ export async function openTasks(): Promise<Task[]> {
   return tasks;
 }
 
-/** A capture written as a new card in the inbox; its path. */
-export async function captureNote(input: { title?: string; text: string }): Promise<{ path: string; redacted: number }> {
+/** A capture written as a new card in the inbox; its path. `origin` names the writer (Pyn's own captures say so). */
+export async function captureNote(input: { title?: string; text: string; origin?: string }): Promise<{ path: string; redacted: number }> {
   if (!state) throw new Error('Önce kasayı seç ve eşitle.');
-  const card = buildCard({ ...input, origin: 'Cortex Telefon' });
+  const card = buildCard({ ...input, origin: input.origin ?? 'Cortex Telefon' });
   // A taken name is tried again as -2, -3…; GitHub's 422 can also mean another refusal, so not forever.
   for (let attempt = 1; attempt <= 50; attempt += 1) {
     const path = `${INBOX}/${nextName(card.name, attempt)}`;
@@ -131,6 +132,18 @@ export async function captureNote(input: { title?: string; text: string }): Prom
     if (made) return { path, redacted: card.redacted };
   }
   throw new Error('Gelen kutusunda bu adla çok fazla not var.');
+}
+
+/** The cards in the capture inbox, newest first. A card is never private, so its text is on the phone. */
+export async function inboxCards(): Promise<InboxCard[]> {
+  if (!state) return [];
+  const cards: InboxCard[] = [];
+  for (const [path, meta] of Object.entries(state.notes)) {
+    if (meta.private || !inInbox(path)) continue;
+    const text = await noteText(path);
+    if (text !== null) cards.push(cardOf(path, text));
+  }
+  return sortCards(cards);
 }
 
 export const vaultState = () => state;
