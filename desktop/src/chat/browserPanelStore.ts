@@ -59,7 +59,7 @@ export const useBrowserPanel = create<BrowserPanelStore>((set, get) => ({
 
   hide() {
     set({ shown: false });
-    void window.cortex.browserPanel.place(null).catch(() => undefined);
+    void window.cortex.browserPanel.close().catch(() => undefined);
   },
 
   async go(input) {

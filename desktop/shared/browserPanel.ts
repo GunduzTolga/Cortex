@@ -95,6 +95,8 @@ export interface BrowserPanelApi {
   open(address?: string): Promise<PanelState>;
   /** Where to draw it; null hides it. */
   place(bounds: PanelBounds | null): Promise<void>;
+  /** Closed by the person: hidden until opened again. */
+  close(): Promise<void>;
   /** An address or words typed in the address bar. Refused when it is not a web address. */
   go(input: string): Promise<PanelState>;
   back(): Promise<void>;

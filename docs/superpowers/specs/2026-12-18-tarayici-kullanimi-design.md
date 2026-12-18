@@ -62,8 +62,8 @@ Durum: yapıldı (`electron/services/browserPanel.ts`, `src/chat/BrowserPane.tsx
 
 Durum: aşama 2a yapıldı, Claude Code için (`shared/browserAgent.ts`, `electron/services/browserAgent.ts`,
 `pageScript.ts`, `agentMcp.ts`, `agentFiles.ts`; birim testleri `tests/browserAgent.test.ts`,
-`tests/claudeChat.test.ts`; uçtan uca `e2e/smoke.mjs` "Pyn drives the browser"). Codex, ACP araçları ve yerel modeller
-aşama 2b'dir.
+`tests/claudeChat.test.ts`; uçtan uca `e2e/smoke.mjs` "Pyn drives the browser"). Aşama 2b'de Codex ve yerel modeller
+eklendi (aşağıda); ACP araçları (OpenCode, Gemini CLI, Qwen Code) henüz yok.
 
 **Yol: Claude Code'un kendi denetim kanalı.** Claude Code'a ayrı bir süreç, boru ya da port verilmez. Cortex onu zaten
 `stream-json` denetim protokolüyle sürüyor; aynı kanalda:
@@ -73,8 +73,30 @@ aşama 2b'dir.
   araç listesindeki her araç, okumaya yarayanlar dışında, kancadan `ask` alır: sayfanın içeriği bir komutu
   sormadan çalıştıramaz.
 
-Bu yol, Agent SDK'nın kaynağından (`@anthropic-ai/claude-agent-sdk`, `sdk.d.ts`) okunarak kuruldu. Codex ve ACP
-araçlarında böyle bir kanal yok; onlar için aşama 2b'de küçük bir stdio köprüsü gerekecek.
+Bu yol, Agent SDK'nın kaynağından (`@anthropic-ai/claude-agent-sdk`, `sdk.d.ts`) okunarak kuruldu.
+
+**Codex: uygulama sunucusunun istemci araçları (aşama 2b).** Codex'in uygulama sunucusu, istemcinin kendi araçlarını
+thread başlarken alır (`thread/start` içinde `dynamicTools`, deneysel API: `initialize`'da
+`capabilities.experimentalApi`). Codex bir aracı çağırınca istemciye `item/tool/call` isteği gönderir; Cortex aracı
+çalıştırır, cevabı `contentItems` olarak verir (ekran görüntüsü `inputImage` olarak). Bu da ayrı süreç istemez.
+- Gerçek Codex 0.179.0 ile, sahte bir model sunucusuna karşı denendi: araç modele gidiyor, çağrı Cortex'e geliyor,
+  cevap modele dönüyor; sunucu yeniden başlayıp thread sürdürülünce (`thread/resume`) araçlar yerinde kalıyor; deneysel
+  API istenmezse sunucu alanı açıkça reddediyor ("requires experimentalApi capability") ve Cortex thread'i araçsız
+  başlatır.
+- Codex'in her modu aynı kum havuzunda çalışır: yalnız kasaya yazar, ağı yoktur. Konuşmanın ortasında okunan sayfa,
+  Codex'i sayfa eklenmiş bir sohbetin bugünkü düzeyinde bırakır. Sınır: bu sohbette daha önce "bu sohbette hep izin
+  ver" denmiş bir adım, sayfa okunduğu turda yine sorulmadan geçebilir (sonraki turda sunucu yeniden başlar).
+
+**Yerel modeller (LM Studio, Ollama; aşama 2b).** Araç döngüsü zaten Cortex'in içinde (`localChat.ts`); tarayıcı
+araçları orada çalışır. Yalnız tarayıcı sohbetin yanında açıkken verilir: araçların tanımları küçük bir modelin dar
+bağlamında yer kaplar. Resim göremeyen sunucular için `browser_screenshot` ve `browser_click_point` verilmez. Bir tur en
+çok 40 araç adımı sürer; eski adımların cevapları kısaltılarak gönderilir. Sayfa okununca gelen kutusu aracı verilmez.
+
+**ACP araçları (OpenCode, Gemini CLI, Qwen Code): henüz yok.** Bunlar MCP sunucusunu ayrı bir süreç olarak ister
+(`session/new` içinde `mcpServers`); Cortex'in kendi programını köprü olarak çalıştırmak mümkün (Electron'un
+`runAsNode` sigortası kapatılmadı). Ama bu araçlar sayfadan sonra sormaya zorlanamaz: bugün sayfa onlara ancak
+"Yine de gönder" uyarısıyla gider. Tarayıcı araçları için de aynı uyarıyı, sohbet başına bir kez soran bir kart
+gerekir. İkisi birlikte yapılacak.
 
 | Araç | Ne yapar | Sorulur mu |
 | --- | --- | --- |

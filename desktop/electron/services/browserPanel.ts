@@ -172,9 +172,27 @@ function contentsOf(): Electron.WebContents {
   return view.webContents;
 }
 
+/**
+ * Whether the browser is beside the chat: opened, and not closed since. A dialog hiding the page a moment does not
+ * close it. A model of the person's own computer is given Pyn's browser tools only then (services/localChat.ts): their
+ * words take room it has little of.
+ */
+let beside = false;
+
+export function browserBeside(): boolean {
+  return beside && view !== null;
+}
+
+/** The pane closed by the person: the page hidden, kept for when it is opened again. */
+export function closePanel(): void {
+  beside = false;
+  placePanel(null);
+}
+
 /** The panel made if it is not there; `address`, when given, opened in it. Nothing is loaded otherwise: the window shows its own start. */
 export function openPanel(address?: unknown): PanelState {
   if (!host || host.isDestroyed()) throw new Error('The browser is not open.');
+  beside = true;
   if (!view) {
     view = makeView();
     host.contentView.addChildView(view);

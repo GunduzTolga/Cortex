@@ -118,6 +118,7 @@ const api: CortexApi = {
   browserPanel: {
     open: (address) => invoke('browserPanel:open', address),
     place: (bounds) => invoke('browserPanel:place', bounds),
+    close: () => invoke('browserPanel:close'),
     go: (input) => invoke('browserPanel:go', input),
     back: () => invoke('browserPanel:back'),
     forward: () => invoke('browserPanel:forward'),

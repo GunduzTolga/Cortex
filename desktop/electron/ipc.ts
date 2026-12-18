@@ -276,6 +276,7 @@ export function registerIpc(): void {
   browserPanel.onPanelState((state) => broadcast('browserPanel:state', state));
   handle('browserPanel:open', (address) => browserPanel.openPanel(address));
   handle('browserPanel:place', (bounds) => browserPanel.placePanel(bounds));
+  handle('browserPanel:close', () => browserPanel.closePanel());
   handle('browserPanel:go', (input) => browserPanel.goPanel(input));
   handle('browserPanel:back', () => browserPanel.panelBack());
   handle('browserPanel:forward', () => browserPanel.panelForward());

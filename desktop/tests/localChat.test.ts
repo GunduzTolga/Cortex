@@ -8,7 +8,10 @@ import test from 'node:test';
 import { app } from 'electron';
 import type { ChatEvent, ConfigOption } from '../shared/chat';
 import type { Turn } from '../electron/services/chatKit';
-import { fitVersion, fitted, forgetPythonVerdicts, localBackend, localOptions, pythonOf, pythonWanting, splitter, usablePython } from '../electron/services/localChat';
+import { madeViews, panelPages } from 'electron';
+import { setAgentHooks } from '../electron/services/browserAgent';
+import { closePanel, openPanel, panelHost } from '../electron/services/browserPanel';
+import { fitVersion, fitted, forgetPythonVerdicts, localBackend, localOptions, pythonOf, pythonWanting, shortened, splitter, usablePython, type Wire } from '../electron/services/localChat';
 
 /**
  * The chat with a model on this machine's own server, talked to directly
@@ -397,4 +400,92 @@ test('a local chat deleted while it answers leaves no conversation behind', asyn
     server.closeAllConnections();
     server.close();
   }
+});
+
+test('with the browser beside the chat a local model drives it with Pyn’s tools; closed, it is given its one tool alone', async () => {
+  // A stand-in LM Studio whose model reads the page first, then answers from it.
+  const bodies: Array<{ tools?: Array<{ function: { name: string } }>; messages: Array<{ role: string; content: string | null }> }> = [];
+  const server = http.createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk) => (body += chunk));
+    request.on('end', () => {
+      if (request.url === '/api/v0/models') {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ data: [{ id: 'qwen3-8b', type: 'llm', state: 'loaded', loaded_context_length: 32768 }] }));
+        return;
+      }
+      const asked = JSON.parse(body) as (typeof bodies)[number];
+      bodies.push(asked);
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      const send = (delta: object) => response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\n`);
+      const last = asked.messages[asked.messages.length - 1];
+      const canRead = asked.tools?.some((one) => one.function.name === 'browser_read');
+      if (canRead && last.role === 'user') send({ tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'browser_read', arguments: '{}' } }] });
+      else send({ content: last.role === 'tool' ? 'Panelde 1520 ziyaret var.' : 'Merhaba.' });
+      response.end('data: [DONE]\n\n');
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  process.env.CORTEX_TEST_LMSTUDIO = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'kasa-'));
+  const id = '00000000-0000-4000-8000-0000000000b1';
+  let pageRead = 0;
+  setAgentHooks({ ask: async () => 'deny', pageRead: () => void (pageRead += 1), holdsPage: () => pageRead > 0, stop: () => undefined });
+  panelHost({ contentView: { addChildView: () => undefined }, on: () => undefined, isDestroyed: () => false, webContents: { getZoomFactor: () => 1 } } as never);
+  const address = 'https://panel.example/istatistik';
+  panelPages.set(address, {
+    title: 'İstatistik',
+    agent: (op: { op: string; read?: number; from?: number }) => (op.op === 'read' ? { text: `# Ziyaretler\nBugün: 1520\n[${op.read}.0] link "Ayrıntı"`, total: 40, controls: 1 } : {}),
+  });
+  try {
+    openPanel(address);
+    assert.ok(madeViews.length > 0);
+    const first = fakeTurn(id, vault, 1);
+    // As services/chat.ts gives it: the chat holds a page once a tool of the browser's has read one into it.
+    first.turn.holdsPage = () => pageRead > 0;
+    assert.equal(await localBackend.run(first.turn, 'bugünkü ziyaret sayısı kaç?'), 'end_turn');
+    const names = (bodies[0].tools ?? []).map((one) => one.function.name);
+    assert.ok(names.includes('browser_read') && names.includes('browser_click') && names.includes('save_to_inbox'), names.join());
+    assert.ok(!names.includes('browser_screenshot') && !names.includes('browser_click_point'), 'not the two that need it to see a picture');
+    assert.match(String(bodies[0].messages[0].content), /These tools drive the browser/);
+    // The page read comes back to the model as text, in its fence; the step is shown in the window.
+    const answered = bodies[1].messages[bodies[1].messages.length - 1];
+    assert.equal(answered.role, 'tool');
+    assert.match(String(answered.content), /\[Browser page [0-9a-f]+: begins\][\s\S]*Bugün: 1520/);
+    assert.equal(pageRead, 1);
+    // Once the page is in the chat, the inbox's tool, which saves unasked, is not offered with the browser's.
+    assert.ok(!(bodies[1].tools ?? []).some((one) => one.function.name === 'save_to_inbox'));
+    const step = first.events.filter((one) => one.type === 'tool').at(-1) as { title?: string; status?: string; kind?: string };
+    assert.equal(step.kind, 'browser');
+    assert.equal(step.status, 'completed');
+    assert.ok(first.events.some((one) => one.type === 'text' && one.text.includes('1520')));
+
+    // The browser closed: the next turn has only its own tool, and no word of the browser.
+    closePanel();
+    pageRead = 0;
+    assert.equal(await localBackend.run(fakeTurn(id, vault, 2).turn, 'teşekkürler'), 'end_turn');
+    const after = bodies[bodies.length - 1];
+    assert.deepEqual((after.tools ?? []).map((one) => one.function.name), ['save_to_inbox']);
+    assert.doesNotMatch(String(after.messages[0].content), /These tools drive the browser/);
+  } finally {
+    localBackend.forget(id);
+    delete process.env.CORTEX_TEST_LMSTUDIO;
+    await new Promise((done) => server.close(done));
+  }
+});
+
+test('a long browser turn is sent cut: the last answers whole, an older one by its start', () => {
+  const page = 'x'.repeat(2000);
+  const exchange: Wire[] = [];
+  for (let n = 0; n < 5; n += 1) {
+    exchange.push({ role: 'assistant', content: null, tool_calls: [{ id: `c${n}`, type: 'function', function: { name: 'browser_read', arguments: '{}' } }] });
+    exchange.push({ role: 'tool', tool_call_id: `c${n}`, content: `step ${n} ${page}` });
+  }
+  const sent = shortened(exchange).filter((one) => one.role === 'tool') as Array<{ content: string }>;
+  assert.deepEqual(
+    sent.map((one) => one.content.length > 2000),
+    [false, false, true, true, true],
+  );
+  assert.match(sent[0].content, /^step 0 x+… \[older answer, cut\]$/);
+  assert.equal(exchange.filter((one) => one.role === 'tool').every((one) => (one as { content: string }).content.length > 2000), true, 'what is kept is not changed');
 });
