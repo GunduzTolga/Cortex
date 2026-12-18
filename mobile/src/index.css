@@ -331,3 +331,41 @@ body {
 .note [data-callout='cite'] {
   --callout: var(--color-muted);
 }
+
+/* Pyn's sphere (ui/Orb.tsx): still at rest; while Pyn works it breathes and its colours turn slowly. */
+.pyn-orb {
+  display: inline-block;
+  flex-shrink: 0;
+  border-radius: 9999px;
+}
+.pyn-orb svg {
+  display: block;
+}
+.pyn-orb--working {
+  animation: pyn-breath 2.6s ease-in-out infinite;
+}
+.pyn-orb--working .pyn-orb__swirl {
+  transform-box: view-box;
+  transform-origin: 50px 50px;
+  animation: pyn-swirl 9s linear infinite;
+}
+@keyframes pyn-breath {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.07);
+  }
+}
+@keyframes pyn-swirl {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pyn-orb--working,
+  .pyn-orb--working .pyn-orb__swirl {
+    animation: none;
+  }
+}

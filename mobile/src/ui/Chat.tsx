@@ -4,7 +4,7 @@ import sitting from '../../../tema/ananas/marka/pyn-oturan-512.png';
 import type { Memory } from '../lib/companion';
 import { ChatError, type Message, type Model, SUGGESTED_MODELS, type Step, type VaultTools, listModels, systemPrompt, turn } from '../lib/chat';
 import { setSetting } from '../lib/storage';
-import { PynFace } from './icons';
+import { PynOrb } from './Orb';
 import { ModelPicker } from './ModelPicker';
 import { Browser } from '@capacitor/browser';
 import { renderNote } from '../lib/markdown';
@@ -212,8 +212,8 @@ export function Chat({
           </div>
         ) : null}
         {model && !shown.length && !working ? (
-          <div className="flex flex-col items-center px-2 pt-6 text-center">
-            <img src={sitting} alt="" className="h-36 w-36" />
+          <div className="flex flex-col items-center px-2 pt-8 text-center">
+            <PynOrb size={112} />
             <p className="mt-3 font-display text-[26px] leading-tight">Merhaba, ben Pyn.</p>
             <p className="mt-2 text-[14.5px] leading-relaxed text-muted">Notlarında arar, görevlerine bakar, istersen gelen kutuna not bırakırım.</p>
             <div className="mt-5 flex w-full flex-col gap-2">
@@ -240,7 +240,7 @@ export function Chat({
               </div>
             ) : (
               <div key={index} className="flex gap-3">
-                <PynFace size={28} busy={working && index === blocks.length - 1} />
+                <PynOrb size={28} working={working && index === blocks.length - 1} />
                 <div className="min-w-0 flex-1 space-y-2 pt-0.5">
                   {pynRows(block.pyn, String(index))}
                   {index === blocks.length - 1 && working ? liveRows : null}
@@ -250,7 +250,7 @@ export function Chat({
           )}
           {working && !liveInLast ? (
             <div className="flex gap-3">
-              <PynFace size={28} busy />
+              <PynOrb size={28} working />
               <div className="min-w-0 flex-1 space-y-2 pt-1">{liveRows}</div>
             </div>
           ) : null}

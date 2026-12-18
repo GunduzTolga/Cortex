@@ -5,26 +5,31 @@ Tasarım: [docs/superpowers/specs/2026-12-10-telefon-github-design.md](../docs/s
 
 ## Ne yapar
 
+Dört sekme: **Pyn**, **Kasa**, **Seni bekleyenler**, **Ayarlar**.
+
 - **Pyn:** OpenCode Go anahtarınla sohbet. Pyn notlarında arayabilir, bir notu okuyabilir, açık görevlerine bakabilir,
   GitHub'daki projelerinin durumunu söyleyebilir ("Cortex ne durumda?"). Masaüstündeki ajan gibi açılış hafızasıyla
   başlar: çekirdek not, kuralların (sabitlenenler önce, tek projeye ait olanlar hariç), son oturum kartları ve açık
   konular. Gelen kutusuna not bırakmak isterse önce sana sorar. Onu düzelttiğinde gelen kutusuna bir "Kural önerisi"
-  notu önerir; masaüstündeki ajan onu `Kurallar.md`'ye işler.
-- **Notlar:** kasanın klasörleri, Obsidian'daki Ananas temasının ikonları ve sade adlarıyla (Gelen Kutusu, Projeler,
-  Bilgi…); klasörler tek tek açılır. Telefondaki notlarda Türkçe arama (ı/i, ş/s… aynı sayılır, ek almış sözcük de
-  bulunur; motorun eşanlam gruplarıyla "ne kadar para istemiştik" fiyat geçen notu bulur). Not masaüstündeki gibi okunur: özellikler kutusu, etiketler, onay kutuları, callout'lar; `[[bağlantı]]`lar
-  dokununca açılır.
-- **Görevler:** görev klasörlerindeki açık görevler: gecikmiş, bugün, yakında, tarihsiz. Tarihi olan görev için o gün
-  saat 09.00'da bildirim gelir.
-- **Projeler:** Cortex Kasa uygulamasının gördüğü GitHub depoları (kasanın deposu hariç), en son gönderilen üstte.
-  Birine dokununca: her iş akışının son CI koşusu, son sürüm, açık PR'lar, açık konular, son commitler. Satıra
+  notu önerir; masaüstündeki ajan onu `Kurallar.md`'ye işler. Pyn küçük renkli bir küre olarak görünür; çalışırken
+  nefes alır (telefon az hareket isterse durur).
+- **Kasa › Notlar:** kasanın klasörleri, Obsidian'daki Ananas temasının ikonları ve sade adlarıyla (Gelen Kutusu,
+  Projeler, Bilgi…); klasörler tek tek açılır. Telefondaki notlarda Türkçe arama (ı/i, ş/s… aynı sayılır, ek almış
+  sözcük de bulunur; motorun eşanlam gruplarıyla "ne kadar para istemiştik" fiyat geçen notu bulur). Not masaüstündeki
+  gibi okunur: özellikler kutusu, etiketler, onay kutuları, callout'lar; `[[bağlantı]]`lar dokununca açılır.
+- **Kasa › Projeler:** Cortex Kasa uygulamasının gördüğü GitHub depoları (kasanın deposu hariç), en son gönderilen
+  üstte. Birine dokununca: her iş akışının son CI koşusu, son sürüm, açık PR'lar, açık konular, son commitler. Satıra
   dokununca GitHub'da açılır. Kod yazmak için değil, projelerin nerede durduğunu görmek için.
+- **Seni bekleyenler:** önce açık görevler (gecikmiş, bugün, yakında, tarihsiz; tarihi olan görev için o gün saat
+  09.00'da bildirim gelir, bugünkü ve gecikmiş görev sayısı sekmenin üstünde görünür). Altında gelen kutusunda
+  ayıklanmayı bekleyen kartlar: her birinde kimin yazdığı (Pyn, hızlı not, Claude Code, Codex…), ne zamandır
+  beklediği ve kural önerisiyse bir işaret. En eski kart üç günü geçtiyse uyarır: kartları ayıklayan ajan (sunucu ya
+  da masaüstü) çalışmıyor olabilir. Telefon kartı ayıklamaz, silmez; yalnız gösterir.
 - **Hızlı not (+):** gelen kutusuna (`📥 000-Inbox/Yakala/`) masaüstünün Yakala kartıyla aynı biçimde yeni bir not.
   Sesli not için klavyenin mikrofonu yazı alanına dikte eder.
 
-Görünüş masaüstününki: kâğıt ve mürekkep, Pinea sarısı, başlıklarda Fraunces, etiketlerde JetBrains Mono, Pyn'in
-yüzü cevaplarının yanında. Telefon koyu temadaysa uygulama da koyu açılır. Uygulama ikonu Android'in temalı ikonlarında
-tek renk görünür.
+Görünüş masaüstününki: kâğıt ve mürekkep, Pinea sarısı, başlıklarda Fraunces, etiketlerde JetBrains Mono. Telefon koyu
+temadaysa uygulama da koyu açılır. Uygulama ikonu Android'in temalı ikonlarında tek renk görünür.
 
 ## Ne yapmaz
 
