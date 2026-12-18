@@ -1669,7 +1669,7 @@ fs.rmSync(pynDownloads, { recursive: true, force: true });
 if (process.platform === 'win32' && (await page.evaluate(() => window.cortex.setup.status())).python) {
   console.log('\nTalking with Pyn');
   const talkDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-e2e-sesli-'));
-  const talkLog = () => (fs.existsSync(path.join(talkDir, 'sohbet.log')) ? fs.readFileSync(path.join(talkDir, 'sohbet.log'), 'utf8').trim().split('\n') : []);
+  const talkLog = () => (fs.existsSync(path.join(talkDir, 'sohbet.log')) ? fs.readFileSync(path.join(talkDir, 'sohbet.log'), 'utf8').trim().split(/\r?\n/) : []);
   fs.writeFileSync(vaultNote('beyin.py'), voiceStandIn(talkDir));
   fs.writeFileSync(vaultNote('.beyin-version'), '1.99.0\n');
   // The settings read the voice status anew.
