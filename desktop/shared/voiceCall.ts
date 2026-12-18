@@ -4,19 +4,23 @@ import type { ChatEvent } from './chat';
  * The voice call: the person speaks to Pyn and hears the answer, the chat beside it as it always is. Everything heard
  * stays on this computer. What was said is written by the vault engine's own Whisper, the one voice typing set up
  * (`beyin.py ses sohbet`, the helper's converse: electron/services/voiceCall.ts starts it and gives it the
- * microphone's sound); it becomes a message in the chat in front, sent as a typed one is; the answer is read aloud by
- * the operating system's own voices (src/chat/speaker.ts, only voices on this machine). The helper keeps listening
- * between sentences and says when someone spoke and paused; while Pyn answers it hears nothing, so it never answers
- * its own voice.
+ * microphone's sound); it becomes a message in the chat in front, sent as a typed one is; the answer is read aloud on
+ * this machine only: with Pyn's own voice where it is installed (Piper, `beyin.py ses dogal-ses kur`: the helper writes
+ * each sentence's sound and the window plays it, src/chat/speaker.ts), else with the operating system's own voices.
+ * The helper keeps listening between sentences and says when someone spoke and paused; while Pyn answers it hears
+ * nothing, so it never answers its own voice.
  */
+
+/** The languages the window speaks, and Pyn's voice with it. */
+export type CallLanguage = 'tr' | 'en';
 
 export type VoiceCallEvent =
   /** The helper started, its model loading (a processor takes a while). */
   | { type: 'loading' }
   /** The model being fetched, the first time on this machine. */
   | { type: 'downloading'; mb: number; total: number }
-  /** Whisper warm: listening can begin. */
-  | { type: 'ready'; model: string | null }
+  /** Whisper warm: listening can begin. `voices`: the languages Pyn's own voice speaks in (none from a helper before it). */
+  | { type: 'ready'; model: string | null; voices: CallLanguage[] }
   | { type: 'listening' }
   /** Ten times a second while listening: how loud, 0 to 1, and whether someone is speaking. */
   | { type: 'level'; level: number; speech: boolean }
@@ -26,6 +30,12 @@ export type VoiceCallEvent =
   | { type: 'said'; text: string; more: boolean }
   /** The microphone could not record. */
   | { type: 'microphone'; message: string }
+  /** A piece of a sentence's sound in Pyn's voice (`say`): 16-bit mono samples at `rate`, in base64. */
+  | { type: 'voice'; number: number; rate: number; samples: string }
+  /** All of that sentence's sound was given. */
+  | { type: 'spoken'; number: number }
+  /** That sentence could not be said in Pyn's voice: Windows' says it. */
+  | { type: 'voiceFailed'; number: number; message: string }
   /** The call is over: ended from here, or the helper stopped (`message`, why). */
   | { type: 'ended'; message: string | null };
 
@@ -37,6 +47,10 @@ export interface VoiceCallApi {
   /** Stop listening: nothing heard is sent. While Pyn answers the microphone stays held; `release` (muted), it is let go. */
   hold(release?: boolean): Promise<void>;
   end(): Promise<void>;
+  /** A sentence of the answer said in Pyn's own voice (`ready`'s `voices`): its sound comes back as `voice` events, numbered. */
+  say(text: string, number: number, language: CallLanguage): Promise<void>;
+  /** Pyn quiet: what it was given and has not said is dropped. */
+  hush(): Promise<void>;
 }
 
 const num = (value: unknown, fallback = 0): number => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
@@ -51,7 +65,11 @@ export function callEventOf(said: unknown): VoiceCallEvent | null {
     case 'indiriliyor':
       return { type: 'downloading', mb: num(word.mb), total: num(word.toplam) };
     case 'hazir':
-      return { type: 'ready', model: typeof word.aciklama === 'string' ? word.aciklama : null };
+      return {
+        type: 'ready',
+        model: typeof word.aciklama === 'string' ? word.aciklama : null,
+        voices: Array.isArray(word.konusur) ? word.konusur.filter((one): one is CallLanguage => one === 'tr' || one === 'en') : [],
+      };
     case 'dinliyor':
       return { type: 'listening' };
     case 'seviye':
@@ -60,11 +78,38 @@ export function callEventOf(said: unknown): VoiceCallEvent | null {
       return { type: 'heard' };
     case 'metin':
       return { type: 'said', text: typeof word.metin === 'string' ? word.metin.trim() : '', more: word.devam === true };
+    case 'ses_parcasi':
+      return typeof word.ses === 'string' && Number.isInteger(word.no) && num(word.hz) > 0
+        ? { type: 'voice', number: word.no as number, rate: num(word.hz), samples: word.ses }
+        : null;
+    case 'soylendi':
+      return Number.isInteger(word.no) ? { type: 'spoken', number: word.no as number } : null;
+    case 'soylenemedi':
+      return Number.isInteger(word.no) ? { type: 'voiceFailed', number: word.no as number, message: typeof word.mesaj === 'string' ? word.mesaj : '' } : null;
     case 'hata':
       return { type: 'ended', message: typeof word.mesaj === 'string' && word.mesaj ? word.mesaj : null };
     default:
       return null;
   }
+}
+
+/**
+ * Names a voice reads by its own language's letters said as they are said: Turkish reads a C as "c" ("Cortex" was
+ * "Djortex"), and English reads Pyn as "pin". Whole words only, whatever their case or the suffix after an apostrophe.
+ */
+const SAID_AS: Record<CallLanguage, Array<[RegExp, string]>> = {
+  tr: [
+    [/\bPyn\b/giu, 'Payn'],
+    [/\bCortex\b/giu, 'Korteks'],
+    [/\bClaude\b/giu, 'Klod'],
+    [/\bCodex\b/giu, 'Kodeks'],
+  ],
+  en: [[/\bPyn\b/giu, 'Pine']],
+};
+
+/** A sentence as the voice is given it: the names it would misread spelled as they are said. */
+export function saidAs(sentence: string, language: CallLanguage): string {
+  return SAID_AS[language].reduce((text, [name, said]) => text.replace(name, said), sentence);
 }
 
 /** The answer to a spoken message, from the chat's events after it (`from`: the events the chat held before it). */

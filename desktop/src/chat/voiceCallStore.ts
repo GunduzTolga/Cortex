@@ -4,7 +4,7 @@ import { answerSince, SpokenAnswer, type VoiceCallEvent } from '@shared/voiceCal
 import { translate } from '../i18n';
 import { refusal, useApp } from '../store/app';
 import { useChat } from './chatStore';
-import { Speaker, voiceFor } from './speaker';
+import { type CallVoice, PiperSpeaker, Speaker, voiceFor, WebAudioPlayer } from './speaker';
 
 /**
  * The voice call as the window holds it (shared/voiceCall.ts says what it is). One call at a time, on the chat in
@@ -32,6 +32,8 @@ interface VoiceCallState {
   note: string | null;
   /** No voice for the window's language on this computer: answers are read on the screen. */
   silent: boolean;
+  /** Pyn answers in its own voice (Piper), not Windows'. */
+  natural: boolean;
   start(): Promise<void>;
   end(): void;
   toggleMute(): void;
@@ -40,6 +42,7 @@ interface VoiceCallState {
 }
 
 const english = () => useApp.getState().settings.language === 'en';
+const language = () => (english() ? 'en' : 'tr');
 const say = (key: Parameters<typeof translate>[1], values?: Record<string, string | number>) => translate(english() ? 'en' : 'tr', key, values);
 
 /** What one call holds besides what the window draws. */
@@ -59,7 +62,9 @@ let call: {
   hushed: boolean;
   /** The card the call said it waits on: said once. */
   askedAbout: string | null;
-  speaker: Speaker | null;
+  speaker: CallVoice | null;
+  /** How a voice tells the call it began and ended (Windows' voice and Pyn's own share them). */
+  voiceEvents: { started: () => void; idle: () => void };
   stopEvents: () => void;
   stopChat: () => void;
 } | null = null;
@@ -139,9 +144,21 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
       case 'downloading':
         set({ note: say('voice.downloading', { mb: event.mb, total: event.total || '?' }) });
         return;
-      case 'ready':
+      case 'ready': {
+        // Pyn's own voice, where the helper speaks the window's language with it: Windows' voice stays for what it cannot say.
+        const windows = call.speaker;
+        if (windows && !(windows instanceof PiperSpeaker) && event.voices.includes(language())) {
+          call.speaker = new PiperSpeaker(language(), window.cortex.voiceCall, new WebAudioPlayer(), windows, call.voiceEvents);
+          set({ silent: false, natural: true });
+        }
         set({ phase: 'listening', note: get().silent ? say('voice.silent') : null });
         listen();
+        return;
+      }
+      case 'voice':
+      case 'spoken':
+      case 'voiceFailed':
+        if (call.speaker instanceof PiperSpeaker) call.speaker.heard(event);
         return;
       case 'listening':
         return;
@@ -182,11 +199,12 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
     call = null;
     starts += 1;
     if (ending) {
-      ending.speaker?.stop();
+      if (ending.speaker?.close) ending.speaker.close();
+      else ending.speaker?.stop();
       ending.stopEvents();
       ending.stopChat();
     }
-    set({ phase: 'off', muted: false, level: 0, speech: false, note: null, silent: false });
+    set({ phase: 'off', muted: false, level: 0, speech: false, note: null, silent: false, natural: false });
   };
 
   return {
@@ -196,15 +214,16 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
     speech: false,
     note: null,
     silent: false,
+    natural: false,
 
     async start() {
       if (call || get().phase !== 'off') return;
       const start = (starts += 1);
-      set({ phase: 'starting', muted: false, level: 0, speech: false, note: say('voice.loading'), silent: false });
-      const voice = await voiceFor(english() ? 'en' : 'tr');
+      set({ phase: 'starting', muted: false, level: 0, speech: false, note: say('voice.loading'), silent: false, natural: false });
+      const voice = await voiceFor(language());
       // Ended while the voice was looked for (End is on the screen from the first moment): it does not begin.
       if (start !== starts || call) return;
-      const speaker = new Speaker(voice, {
+      const voiceEvents = {
         started: () => {
           if (call && get().phase === 'thinking') set({ phase: 'speaking' });
         },
@@ -213,7 +232,8 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
           if (get().phase === 'speaking') set({ phase: 'thinking' });
           follow();
         },
-      });
+      };
+      const speaker = new Speaker(voice, voiceEvents, language());
       const mine = {
         chat: useChat.getState().active,
         from: 0,
@@ -224,6 +244,7 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
         hushed: false,
         askedAbout: null,
         speaker,
+        voiceEvents,
         stopEvents: window.cortex.on.voiceCall(heard),
         stopChat: useChat.subscribe((state, before) => {
           if (!call) return;

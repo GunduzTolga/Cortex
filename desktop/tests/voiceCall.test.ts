@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import type { ChatEvent } from '../shared/chat';
 import { turkishOf } from '../shared/refusalsTr';
-import { answerSince, callEventOf, SpokenAnswer, spokenLine, type VoiceCallEvent } from '../shared/voiceCall';
+import { answerSince, callEventOf, saidAs, SpokenAnswer, spokenLine, type VoiceCallEvent } from '../shared/voiceCall';
 import { type CallMicrophone, pcm16, soundLine, startVoiceCall, stopReason, VoiceCall, VoiceCallRefusal } from '../electron/services/voiceCall';
 
 /**
@@ -29,14 +29,32 @@ function spoken(text: string, piece = 7): string[] {
 test('the helper’s lines are the call’s events; the rest is passed over', () => {
   assert.deepEqual(callEventOf({ olay: 'yukleniyor' }), { type: 'loading' });
   assert.deepEqual(callEventOf({ olay: 'indiriliyor', mb: 120, toplam: 466 }), { type: 'downloading', mb: 120, total: 466 });
-  assert.deepEqual(callEventOf({ olay: 'hazir', aciklama: 'small (işlemci)', mikrofon: 'Kulaklık' }), { type: 'ready', model: 'small (işlemci)' });
+  assert.deepEqual(callEventOf({ olay: 'hazir', aciklama: 'small (işlemci)', mikrofon: 'Kulaklık' }), { type: 'ready', model: 'small (işlemci)', voices: [] });
+  assert.deepEqual(callEventOf({ olay: 'hazir', aciklama: 'small', konusur: ['tr', 'de', 'en', 3] }), { type: 'ready', model: 'small', voices: ['tr', 'en'] });
   assert.deepEqual(callEventOf({ olay: 'dinliyor' }), { type: 'listening' });
   assert.deepEqual(callEventOf({ olay: 'seviye', deger: 1.7, konusma: true }), { type: 'level', level: 1, speech: true });
   assert.deepEqual(callEventOf({ olay: 'duydu', tur: 2 }), { type: 'heard' });
   assert.deepEqual(callEventOf({ olay: 'metin', metin: '  Yarın hava nasıl? ', devam: false }), { type: 'said', text: 'Yarın hava nasıl?', more: false });
   assert.deepEqual(callEventOf({ olay: 'metin', metin: 'Birinci kısım', devam: true }), { type: 'said', text: 'Birinci kısım', more: true });
   assert.deepEqual(callEventOf({ olay: 'hata', neden: 'model', mesaj: 'Model açılamadı.' }), { type: 'ended', message: 'Model açılamadı.' });
-  for (const other of [null, 'metin', [1], { olay: 'denetci' }, { olay: 'baska' }]) assert.equal(callEventOf(other), null);
+  assert.deepEqual(callEventOf({ olay: 'ses_parcasi', no: 4, hz: 22050, ses: 'AAEA' }), { type: 'voice', number: 4, rate: 22050, samples: 'AAEA' });
+  assert.deepEqual(callEventOf({ olay: 'soylendi', no: 4 }), { type: 'spoken', number: 4 });
+  assert.deepEqual(callEventOf({ olay: 'soylenemedi', no: 5, mesaj: 'Piper açılamadı' }), { type: 'voiceFailed', number: 5, message: 'Piper açılamadı' });
+  const broken = [
+    { olay: 'ses_parcasi', no: '4', hz: 22050, ses: 'AAEA' },
+    { olay: 'ses_parcasi', no: 4, hz: 0, ses: 'AAEA' },
+    { olay: 'ses_parcasi', no: 4, hz: 22050 },
+    { olay: 'soylendi', no: 1.5 },
+    { olay: 'soylenemedi' },
+  ];
+  for (const other of [null, 'metin', [1], { olay: 'denetci' }, { olay: 'baska' }, ...broken]) assert.equal(callEventOf(other), null);
+});
+
+test('names the voice would misread are given to it as they are said, whole words only, in its language', () => {
+  assert.equal(saidAs('Pyn’in notu Cortex’te; Claude ve Codex de bakar.', 'tr'), 'Payn’in notu Korteks’te; Klod ve Kodeks de bakar.');
+  assert.equal(saidAs('PYN, cortex', 'tr'), 'Payn, Korteks');
+  assert.equal(saidAs('Pynar ve Cortexler', 'tr'), 'Pynar ve Cortexler', 'not inside other words');
+  assert.equal(saidAs('Pyn reads Cortex.', 'en'), 'Pine reads Cortex.');
 });
 
 test('the answer is said a sentence at a time, its markdown gone, as it comes', () => {
@@ -163,7 +181,7 @@ test('a call: the helper warm, listening from the microphone it names, what was 
     call.listen(); // before the helper is ready: nothing
     call.start();
     await until(() => run.events.some((one) => one.type === 'ready'), 'ready');
-    assert.deepEqual(run.events.slice(0, 2), [{ type: 'loading' }, { type: 'ready', model: 'small (işlemci)' }]);
+    assert.deepEqual(run.events.slice(0, 2), [{ type: 'loading' }, { type: 'ready', model: 'small (işlemci)', voices: [] }]);
     assert.deepEqual(asked, [], 'the microphone is not held before listening');
     call.listen();
     assert.deepEqual(asked, ['start Kulaklık'], 'the microphone the voice setting names');
@@ -192,6 +210,37 @@ test('a call: the helper warm, listening from the microphone it names, what was 
     assert.deepEqual(asked.at(-1), 'stop', 'the microphone let go');
     assert.deepEqual(run.events.filter((one) => one.type === 'ended'), [{ type: 'ended', message: null }], 'ended once');
     assert.equal(call.running, false);
+  } finally {
+    run.cleanup();
+  }
+});
+
+test('Pyn’s own voice: a sentence given to the helper comes back as its sound, numbered; hushed, then told what failed', async () => {
+  const run = helperRun({ FAKE_VOICE_SPEAKS: 'tr' });
+  const { mic } = microphone();
+  try {
+    const call = new VoiceCall(run.launch, mic, (event) => run.events.push(event));
+    call.say('Önce değil.', 1, 'tr'); // before the helper runs: nothing
+    call.start();
+    await until(() => run.events.some((one) => one.type === 'ready'), 'ready');
+    assert.deepEqual(run.events.find((one) => one.type === 'ready'), { type: 'ready', model: 'small (işlemci)', voices: ['tr'] });
+    call.say('Merhaba, seni dinliyorum.', 2, 'tr');
+    call.say('a'.repeat(2_100), 3, 'tr');
+    call.say('Hello.', 4, 'en');
+    call.say('Yarım sayı.', 4.5, 'tr');
+    call.hush();
+    await until(() => run.logged().includes('sus'), 'sus');
+    // Each in its language; one longer than 2000 letters cut there; one with no whole number not sent.
+    assert.deepEqual(run.logged().filter((one) => one.startsWith('soyle')), ['soyle 2 tr Merhaba, seni dinliyorum.', `soyle 3 tr ${'a'.repeat(2_000)}`, 'soyle 4 en Hello.']);
+    await until(() => run.events.some((one) => one.type === 'voiceFailed'), 'voiceFailed');
+    const voiced = run.events.filter((one) => one.type === 'voice' || one.type === 'spoken' || one.type === 'voiceFailed');
+    assert.deepEqual(
+      voiced.map((one) => (one.type === 'voice' ? `voice ${one.number} ${one.rate} ${Buffer.from(one.samples, 'base64').length}` : `${one.type} ${one.number}`)),
+      ['voice 2 22050 4410', 'spoken 2', 'voice 3 22050 4410', 'spoken 3', 'voiceFailed 4'],
+    );
+    call.end();
+    await until(() => run.logged().includes('bitti'), 'the helper ended');
+    call.hush(); // after the call: nothing
   } finally {
     run.cleanup();
   }

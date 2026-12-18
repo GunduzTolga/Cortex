@@ -1,9 +1,25 @@
+import { type CallLanguage, saidAs, type VoiceCallEvent } from '@shared/voiceCall';
+
 /**
- * Pyn's voice in a call (shared/voiceCall.ts): the answer said aloud with the voices of this computer only. Chromium
- * speaks with the operating system's own (Windows' speech voices; `localService`): a voice that would send the words
- * to a server is never chosen. Sentences are said one after another as they come; with no voice for the window's
- * language, nothing is said and the answer is read on the screen.
+ * Pyn's voice in a call (shared/voiceCall.ts): the answer said aloud with the voices of this computer only. Where Pyn's
+ * own voice is installed (Piper, PiperSpeaker below) the voice helper writes each sentence's sound and it is played
+ * here; else Chromium speaks with the operating system's own (Windows' speech voices; `localService`): a voice that
+ * would send the words to a server is never chosen. Sentences are said one after another as they come; with no voice
+ * for the window's language, nothing is said and the answer is read on the screen.
  */
+
+/** What says the answer in a call: Windows' voice (Speaker) or Pyn's own (PiperSpeaker). */
+export interface CallVoice {
+  /** Whether it can speak at all. */
+  readonly audible: boolean;
+  /** Saying something, or with something left to say. */
+  readonly busy: boolean;
+  say(sentences: readonly string[]): void;
+  /** Quiet at once, nothing left to say. */
+  stop(): void;
+  /** The call is over: what it holds let go. */
+  close?(): void;
+}
 
 /** How long a voice that says it began is waited on at most, by the sentence's length: an end that never comes (a
  * voice that hangs) does not hold the call. */
@@ -40,7 +56,7 @@ export async function voiceFor(language: 'tr' | 'en'): Promise<SpeechSynthesisVo
   return localVoices(voices, language)[0] ?? null;
 }
 
-export class Speaker {
+export class Speaker implements CallVoice {
   private queue: string[] = [];
   private speaking = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -50,6 +66,7 @@ export class Speaker {
   constructor(
     private readonly voice: SpeechSynthesisVoice | null,
     private readonly events: { started: () => void; idle: () => void },
+    private readonly language: CallLanguage = 'tr',
   ) {}
 
   /** Whether it can speak at all: a voice for the language is on this computer. */
@@ -86,7 +103,7 @@ export class Speaker {
     const text = this.queue.shift();
     if (text === undefined) return;
     const mine = ++this.turn;
-    const said = new SpeechSynthesisUtterance(text);
+    const said = new SpeechSynthesisUtterance(saidAs(text, this.language));
     said.voice = this.voice;
     said.lang = this.voice.lang;
     said.rate = 1.05;
@@ -104,5 +121,247 @@ export class Speaker {
     this.timer = setTimeout(over, WAIT_BASE + text.length * WAIT_PER_CHAR);
     this.events.started();
     speech.speak(said);
+  }
+}
+
+/** What plays Pyn's own voice: Web Audio (WebAudioPlayer), or a test's stand-in. */
+export interface Player {
+  /** 16-bit mono samples at `rate` played after what plays already; how long they last, in seconds. */
+  play(samples: Int16Array, rate: number): number;
+  /** Everything playing or waiting to, stopped. */
+  stop(): void;
+  close(): void;
+}
+
+/** How loud Pyn's voice is played: Piper writes every sentence as loud as it goes. */
+const VOLUME = 0.8;
+
+/** Pyn's voice played through the window's own audio: each piece starts where the one before ends. */
+export class WebAudioPlayer implements Player {
+  private context: AudioContext | null = null;
+  private gain: GainNode | null = null;
+  private playing = new Set<AudioBufferSourceNode>();
+  /** When, in the context's time, what was given ends. */
+  private endsAt = 0;
+
+  play(samples: Int16Array, rate: number): number {
+    const seconds = samples.length / rate;
+    const context = this.open();
+    if (!context || !this.gain || !samples.length) return seconds;
+    const buffer = context.createBuffer(1, samples.length, rate);
+    const channel = buffer.getChannelData(0);
+    for (let at = 0; at < samples.length; at++) channel[at] = samples[at] / 32768;
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.gain);
+    const start = Math.max(context.currentTime + 0.02, this.endsAt);
+    source.start(start);
+    this.endsAt = start + buffer.duration;
+    this.playing.add(source);
+    source.onended = () => this.playing.delete(source);
+    return seconds;
+  }
+
+  stop(): void {
+    for (const source of this.playing) {
+      try {
+        source.stop();
+      } catch {
+        // not started yet, or ended: nothing to stop
+      }
+    }
+    this.playing.clear();
+    this.endsAt = 0;
+  }
+
+  close(): void {
+    this.stop();
+    void this.context?.close().catch(() => undefined);
+    this.context = null;
+    this.gain = null;
+  }
+
+  private open(): AudioContext | null {
+    if (this.context) return this.context;
+    if (typeof AudioContext === 'undefined') return null;
+    try {
+      this.context = new AudioContext();
+      this.gain = this.context.createGain();
+      this.gain.gain.value = VOLUME;
+      this.gain.connect(this.context.destination);
+      // A context made without the person's click may start suspended: the call was started by one.
+      if (this.context.state === 'suspended') void this.context.resume().catch(() => undefined);
+    } catch {
+      this.context = null;
+    }
+    return this.context;
+  }
+}
+
+/** Samples as the helper gives them: base64 of 16-bit little-endian. */
+export function samplesOf(base64: string): Int16Array {
+  const raw = atob(base64);
+  const out = new Int16Array(raw.length >> 1);
+  for (let at = 0; at < out.length; at++) {
+    const value = raw.charCodeAt(at * 2) | (raw.charCodeAt(at * 2 + 1) << 8);
+    out[at] = value >= 0x8000 ? value - 0x10000 : value;
+  }
+  return out;
+}
+
+/** How long Pyn's voice may give nothing for a sentence it has: then Windows' voice says the rest. Piper writes a sentence in a fraction of a second. */
+export const VOICE_STALL = 10_000;
+
+/** What Pyn's voice asks of the call: the voice helper's `say` and `hush` (window.cortex.voiceCall), or a test's. */
+export interface VoiceSender {
+  say(text: string, number: number, language: CallLanguage): unknown;
+  hush(): unknown;
+}
+
+/**
+ * Pyn's own voice (Piper): each sentence given to the voice helper, numbered, and its sound played as it comes, in
+ * order. A sentence it cannot say (`voiceFailed`), or nothing from it for a while (VOICE_STALL), and Windows' voice
+ * (`fallback`) says the rest of the call, once what was played is over. Stopped, the sound stops at once and what the
+ * helper still had to say is dropped there and here: numbers below `floor` are not played.
+ */
+export class PiperSpeaker implements CallVoice {
+  private given = 0;
+  private floor = 1;
+  /** Sentences given and not yet all said, by number. */
+  private waiting = new Map<number, string>();
+  /** When what was played ends, in `now`'s time. */
+  private endsAt = 0;
+  /** Something was given since it was last idle. */
+  private active = false;
+  private told = false;
+  /** Windows' voice says the rest of the call. */
+  private broken = false;
+  /** What Windows' voice will say once the played sound is over. */
+  private handing: string[] = [];
+  private handTimer: ReturnType<typeof setTimeout> | null = null;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private stallTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(
+    private readonly language: CallLanguage,
+    private readonly send: VoiceSender,
+    private readonly player: Player,
+    private readonly fallback: CallVoice,
+    private readonly events: { started: () => void; idle: () => void },
+    private readonly now: () => number = () => Date.now(),
+  ) {}
+
+  get audible(): boolean {
+    return true;
+  }
+
+  get busy(): boolean {
+    return this.waiting.size > 0 || this.handing.length > 0 || this.now() < this.endsAt || this.fallback.busy;
+  }
+
+  say(sentences: readonly string[]): void {
+    const fresh = sentences.map((one) => one.trim()).filter(Boolean);
+    if (!fresh.length) return;
+    if (this.broken) {
+      this.fallback.say(fresh);
+      return;
+    }
+    this.active = true;
+    for (const text of fresh) {
+      const number = ++this.given;
+      this.waiting.set(number, text);
+      void Promise.resolve(this.send.say(saidAs(text, this.language), number, this.language)).catch(() => this.failed(number));
+    }
+    this.watch();
+  }
+
+  /** The helper's word on a sentence: a piece of its sound, its end, or that it could not be said. */
+  heard(event: VoiceCallEvent): void {
+    if (event.type !== 'voice' && event.type !== 'spoken' && event.type !== 'voiceFailed') return;
+    if (event.number < this.floor || !this.waiting.has(event.number)) return;
+    if (event.type === 'voiceFailed') {
+      this.failed(event.number);
+      return;
+    }
+    if (event.type === 'voice') {
+      const seconds = this.player.play(samplesOf(event.samples), event.rate);
+      this.endsAt = Math.max(this.now(), this.endsAt) + seconds * 1000;
+      if (!this.told) {
+        this.told = true;
+        this.events.started();
+      }
+    } else this.waiting.delete(event.number);
+    this.watch();
+    this.settle();
+  }
+
+  stop(): void {
+    this.floor = this.given + 1;
+    const was = this.active;
+    this.waiting.clear();
+    this.handing = [];
+    this.clear();
+    this.endsAt = 0;
+    this.active = this.told = false;
+    this.player.stop();
+    void Promise.resolve(this.send.hush()).catch(() => undefined);
+    this.fallback.stop();
+    if (was) this.events.idle();
+  }
+
+  /** The call is over: the window's audio let go. */
+  close(): void {
+    this.stop();
+    this.player.close();
+  }
+
+  /** Windows' voice from this sentence on: what Pyn's voice was still to say goes to it once the played sound is over. */
+  private failed(number: number): void {
+    if (!this.waiting.has(number) || number < this.floor) return;
+    this.broken = true;
+    this.handing = [...this.waiting.entries()].filter(([one]) => one >= number).sort(([a], [b]) => a - b).map(([, text]) => text);
+    this.waiting.clear();
+    this.floor = this.given + 1;
+    void Promise.resolve(this.send.hush()).catch(() => undefined);
+    if (this.stallTimer) clearTimeout(this.stallTimer);
+    this.stallTimer = null;
+    if (this.handTimer) clearTimeout(this.handTimer);
+    this.handTimer = setTimeout(() => {
+      this.handTimer = null;
+      const rest = this.handing;
+      this.handing = [];
+      if (rest.length && this.fallback.audible) this.fallback.say(rest);
+      this.settle();
+    }, Math.max(0, this.endsAt - this.now()));
+  }
+
+  /** Nothing from the helper for a sentence it has, for a while: it is taken as one it cannot say. */
+  private watch(): void {
+    if (this.stallTimer) clearTimeout(this.stallTimer);
+    this.stallTimer = null;
+    const first = Math.min(...this.waiting.keys());
+    if (!Number.isFinite(first)) return;
+    this.stallTimer = setTimeout(() => this.failed(first), VOICE_STALL);
+  }
+
+  /** Idle once all given is said and played. */
+  private settle(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = null;
+    if (this.waiting.size || this.handing.length) return;
+    this.idleTimer = setTimeout(
+      () => {
+        this.idleTimer = null;
+        if (this.busy || !this.active) return;
+        this.active = this.told = false;
+        this.events.idle();
+      },
+      Math.max(0, this.endsAt - this.now()) + 30,
+    );
+  }
+
+  private clear(): void {
+    for (const timer of [this.handTimer, this.idleTimer, this.stallTimer]) if (timer) clearTimeout(timer);
+    this.handTimer = this.idleTimer = this.stallTimer = null;
   }
 }

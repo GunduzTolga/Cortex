@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Check, Download, Keyboard, Mic, Play, RefreshCw, RotateCcw } from 'lucide-react';
+import { AudioLines, Check, Download, Keyboard, Mic, Play, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { COMMAND_WORDS, CPU_MODELS, HOTKEYS, VOICE_COMMANDS, WAKE_PHRASES, engineAction, hotkeyLabel, percentOfStep, wakePhraseLabel } from '@shared/setup';
-import type { CpuModel, Hotkey, ListenerWord, SetupJob, SetupStatus, VoiceCommands, WakePhrase, WakeTrouble } from '@shared/setup';
+import type { CpuModel, Hotkey, ListenerWord, NaturalVoiceStatus, SetupJob, SetupStatus, VoiceCommands, WakePhrase, WakeTrouble } from '@shared/setup';
 import type { Key } from '../i18n';
 import { useLanguage, useT } from '../i18n/useT';
 import { useApp } from '../store/app';
@@ -62,7 +62,7 @@ export function Progress({ job, lines }: { job: SetupJob; lines: string[] }) {
     <div className="mx-3 mt-2 rounded-xl border border-zinc-100 bg-zinc-50 px-3 py-2" data-setup-progress={job}>
       <div className="flex items-center gap-2 text-[12px] font-semibold text-darkDelegation">
         <Spinner size={12} label={t('setup.working')} />
-        {t(job === 'python' ? 'setup.python.working' : job === 'engine' ? 'setup.engine.working' : 'setup.voice.working')}
+        {t(job === 'python' ? 'setup.python.working' : job === 'engine' ? 'setup.engine.working' : job === 'naturalVoice' ? 'setup.natural.working' : 'setup.voice.working')}
         <span className="ml-auto font-mono text-[11px] font-normal text-zinc-500" data-setup-elapsed>
           {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
         </span>
@@ -347,6 +347,59 @@ export function HotkeyBusy() {
   );
 }
 
+/**
+ * Pyn's own voice in the voice call (Piper, shared/setup.ts NaturalVoiceStatus): installed from here, taken away from
+ * here. Every voice is said with its license before anything is downloaded: the Turkish one is for non-commercial use.
+ */
+function NaturalVoiceBlock({ natural, status }: { natural: NaturalVoiceStatus; status: SetupStatus }) {
+  const t = useT();
+  const steps = useSetup((s) => s.steps);
+  const error = useSetup((s) => s.error);
+  const run = useSetup((s) => s.run);
+  const remove = useSetup((s) => s.removeNatural);
+  const busy = status.job !== null;
+  const language = (one: string) => t(one === 'en' ? 'setup.natural.english' : 'setup.natural.turkish');
+  return (
+    <div className="mt-3 border-t border-zinc-100 pt-3" data-setup-natural={natural.installed ? 'installed' : 'none'}>
+      <Row label={t('setup.natural.title')}>
+        <span className="flex items-center gap-1.5 text-[12px] text-zinc-600" data-setup-natural-state>
+          <AudioLines size={13} />
+          {natural.installed ? t('setup.natural.installed', { languages: natural.languages.map(language).join(', ') }) : t('setup.natural.none')}
+        </span>
+      </Row>
+      <Note data="natural">{t('setup.natural.hint')}</Note>
+      <ul className="mt-1 space-y-0.5 px-3 text-[11.5px] leading-relaxed text-zinc-500" data-setup-natural-voices>
+        {natural.voices.map((voice) => (
+          <li key={voice.language} data-setup-natural-voice={voice.language}>
+            {t(voice.commercial ? 'setup.natural.voice' : 'setup.natural.voice.personal', { language: language(voice.language), name: voice.name, license: voice.license, source: voice.source })}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-2 flex flex-wrap gap-2 px-3">
+        {!natural.installed || status.job === 'naturalVoice' ? (
+          <Button tone="ghost" disabled={busy} onClick={() => void run('naturalVoice')} data-setup-natural-install>
+            <Download size={13} />
+            {t('setup.natural.install', { mb: natural.downloadMb })}
+          </Button>
+        ) : (
+          <Button tone="ghost" disabled={busy} onClick={() => void remove()} data-setup-natural-remove>
+            <Trash2 size={13} />
+            {t('setup.natural.remove')}
+          </Button>
+        )}
+      </div>
+      {steps?.job === 'naturalVoice' ? <Progress job="naturalVoice" lines={steps.lines} /> : status.job === 'naturalVoice' ? <Progress job="naturalVoice" lines={[]} /> : null}
+      {error?.job === 'naturalVoice' ? (
+        <div className="mt-2">
+          <Note tone="error" data="natural-error">
+            {error.text}
+          </Note>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function VoiceSection({ status }: { status: SetupStatus }) {
   const t = useT();
   const english = useLanguage() === 'en';
@@ -409,6 +462,7 @@ function VoiceSection({ status }: { status: SetupStatus }) {
           {voice.commands ? <VoiceCommandsBlock commands={voice.commands} busy={busy} /> : null}
           {voice.readsFiles === false ? <Note data="update">{t('setup.voice.update.hint')}</Note> : null}
           {voice.readsFiles !== false && voice.earlierModel ? <Note data="lighter">{t('setup.voice.lighter.hint')}</Note> : null}
+          {voice.calls && voice.natural ? <NaturalVoiceBlock natural={voice.natural} status={status} /> : null}
         </>
       ) : (
         <Note data="not-installed">{t('setup.voice.intro')}</Note>

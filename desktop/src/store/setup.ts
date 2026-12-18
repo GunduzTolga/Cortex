@@ -25,6 +25,8 @@ interface SetupState {
   again: boolean;
   refresh(): Promise<void>;
   run(job: SetupJob): Promise<void>;
+  /** Pyn's own voice taken away; voice typing stays. */
+  removeNatural(): Promise<void>;
   voice(patch: VoicePatch): Promise<void>;
   /** Yakala's listener, found not running, started again (`beyin.py yakala kur`). */
   restartListener(): Promise<void>;
@@ -38,7 +40,7 @@ const NO_LISTENER: ListenerSeen = { word: null, missing: false, hotkey: null };
 const percent = (line: string) => /^%?\d+%? \(\d+ \/ \d+ MB\)$/.test(line.trim());
 let listening = false;
 
-const DONE = { python: 'setup.python.done', engine: 'setup.engine.done', voice: 'setup.voice.done' } as const;
+const DONE = { python: 'setup.python.done', engine: 'setup.engine.done', voice: 'setup.voice.done', naturalVoice: 'setup.natural.done' } as const;
 
 function said(key: (typeof DONE)[SetupJob] | 'setup.failed' | 'setup.voice.doneWarning' | 'setup.voice.listener.restart' | 'setup.voice.listener.failed', values?: Record<string, string>): string {
   return translate(useApp.getState().settings.language ?? 'tr', key, values);
@@ -110,10 +112,23 @@ export const useSetup = create<SetupState>((set, get) => {
       set({ error: null, steps: { job, lines: [] }, status: status && { ...status, job } });
       try {
         const api = window.cortex.setup;
-        const after = job === 'python' ? await api.installPython() : job === 'engine' ? await api.installEngine() : await api.installVoice();
+        const after =
+          job === 'python' ? await api.installPython() : job === 'engine' ? await api.installEngine() : job === 'naturalVoice' ? await api.installNaturalVoice() : await api.installVoice();
         set({ status: after, steps: null });
       } catch (err) {
         set({ error: { job, text: messageOf(err) }, steps: null });
+        await get().refresh();
+      }
+    },
+
+    async removeNatural() {
+      if (get().status?.job) return;
+      set({ error: null });
+      try {
+        set({ status: await window.cortex.setup.removeNaturalVoice() });
+        useSaved.getState().flash();
+      } catch (err) {
+        set({ error: { job: 'naturalVoice', text: messageOf(err) } });
         await get().refresh();
       }
     },

@@ -153,11 +153,14 @@ Bağlantı için ağ portu açılmaz. İzin vermediğin program Pyn'e soru soram
   - **Seni bekliyor:** Pyn'in bir adımı izin kartında; Pyn bunu bir kez söyler ("Onayın gerekiyor: kart sohbette."). Kartı ekranda elle cevaplarsın; sesle "evet" demek kartı cevaplamaz.
 - **Sessize al** mikrofonu bırakır (küre "Sessizde" der); **Sesi aç** dinlemeye döndürür. **Bitir** sohbeti bitirir ve yazma kutusunu geri getirir. Başka bir sohbete geçmek de bitirir.
 - **Söylediklerin sohbette** "Sesle söylendi" işaretiyle, kendi sözlerinle görünür. Pyn sesli sohbette kısa ve konuşur gibi cevap verir; tablo, kod ya da uzun liste gereken yerde onları sohbete yazar ve "Ayrıntılar ekranda." der. Cevaptaki kod ve tablolar okunmaz.
-- **Ses bilgisayardan çıkmaz.** Duymak yerel Whisper'dır (sesle yazmanın kurduğu, ikinci indirme yok). Okuyan da Windows'un bilgisayara kurulu sesidir. Yazıya dökülen söz, yazdığın her mesaj gibi seçtiğin yapay zeka aracına gider.
-- **Pyn'in sesi:** Windows'ta Ayarlar → Saat ve dil → Konuşma → **Ses ekle**'den uygulamanın dilinde bir ses (Türkçe için "Microsoft Tolga") kurulu olmalı. Yoksa sohbet sessiz sürer: Pyn dinler, cevap ekranda okunur, küre bunu söyler.
+- **Ses bilgisayardan çıkmaz.** Duymak yerel Whisper'dır (sesle yazmanın kurduğu, ikinci indirme yok). Okuyan da bilgisayardaki bir sestir: Pyn'in doğal sesi ya da Windows'un sesi. Yazıya dökülen söz, yazdığın her mesaj gibi seçtiğin yapay zeka aracına gider.
+- **Pyn'in doğal sesi (önerilir):** Ayarlar → Sesle yazma → **Pyn'in sesi** → **Doğal sesi kur** (yaklaşık 170 MB, bir kez). Piper adlı açık kaynak ses motoru ve bir Türkçe, bir İngilizce ses bilgisayarına iner; Pyn sesli sohbette artık bu doğal sesle konuşur. Kurulum bitince sesler bir kez denenir; **Doğal sesi kaldır** ile silinir (sesle yazma kalır).
+  - **Lisans:** Türkçe ses (DFKI) **yalnız kişisel, ticari olmayan kullanım** içindir (CC BY-NC-SA 4.0); İngilizce ses CC BY 4.0. Piper GPL-3.0 lisanslıdır ve kurulumda kendi bilgisayarına iner.
+  - Doğal ses bir cümleyi söyleyemezse Pyn o cümleden sonrasını Windows'un sesiyle söyler.
+- **Windows'un sesi:** doğal ses kurulu değilse Pyn Windows'un sesiyle konuşur. Windows'ta Ayarlar → Saat ve dil → Konuşma → **Ses ekle**'den uygulamanın dilinde bir ses (Türkçe için "Microsoft Tolga") kurulu olmalı. İkisi de yoksa sohbet sessiz sürer: Pyn dinler, cevap ekranda okunur, küre bunu söyler.
 - **Çağrı sürerken** "Hey Pyn" dinleyicisi beklemeye alınır, çağrı bitince kendiliğinden döner.
 - **Bilinen sınırlar:**
-  - Windows'un sesleri doğal değil, robotik duyulur.
+  - Windows'un sesleri doğal değil, robotik duyulur; doğal ses ayrıca kurulur (yukarıda).
   - Bir saniyelik ara gönderir: düşünürken uzun duraklarsan cümlen yarıda gider.
   - Pyn konuşurken sesle araya giremezsin; susturmak için küreye dokun.
   - Her çağrının başında ses modeli belleğe yüklenir; işlemcide birkaç saniye sürer.

@@ -141,6 +141,8 @@ const api: CortexApi = {
     listen: () => invoke('voiceCall:listen'),
     hold: (release) => invoke('voiceCall:hold', release === true),
     end: () => invoke('voiceCall:end'),
+    say: (text, number, language) => invoke('voiceCall:say', text, number, language),
+    hush: () => invoke('voiceCall:hush'),
   },
   browserLink: {
     status: () => invoke('browserLink:status'),
@@ -182,6 +184,8 @@ const api: CortexApi = {
     installPython: () => invoke('setup:installPython'),
     installEngine: () => invoke('setup:installEngine'),
     installVoice: () => invoke('setup:installVoice'),
+    installNaturalVoice: () => invoke('setup:installNaturalVoice'),
+    removeNaturalVoice: () => invoke('setup:removeNaturalVoice'),
     voice: (patch) => invoke('setup:voice', patch),
     helper: () => invoke('setup:helper'),
     restartListener: () => invoke('setup:restartListener'),

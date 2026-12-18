@@ -4,7 +4,9 @@
 // come while it listens, `seviye`, then `duydu` and `metin` with FAKE_VOICE_SAID ("Merhaba Pyn" when unset). Each
 // thing it is sent is written to FAKE_VOICE_LOG, when set: a command by name, sound as `ses <samples>`.
 // FAKE_VOICE_FAIL=model says the model would not load and ends; FAKE_VOICE_FAIL=old answers as an engine before the
-// call does (argparse's refusal, exit 2).
+// call does (argparse's refusal, exit 2). FAKE_VOICE_SPEAKS names the languages Pyn's own voice speaks in (`tr,en`):
+// a sentence it is given to say (`soyle`, logged as `soyle <no> <dil> <text>`) comes back as one piece of sound
+// (`ses_parcasi`, 0.1 s at 22050 Hz), then `soylendi`; in a language not named, `soylenemedi`.
 import fs from 'node:fs';
 import readline from 'node:readline';
 
@@ -16,12 +18,13 @@ if (process.env.FAKE_VOICE_FAIL === 'old') {
   process.exit(2);
 }
 
+const speaks = (process.env.FAKE_VOICE_SPEAKS || '').split(',').filter(Boolean);
 say({ olay: 'yukleniyor' });
 if (process.env.FAKE_VOICE_FAIL === 'model') {
   say({ olay: 'hata', neden: 'model', tur: 'bellek', mesaj: 'Ekran kartının belleği yetmedi.' });
   process.exitCode = 1;
 } else {
-  say({ olay: 'hazir', aciklama: 'small (işlemci)', mikrofon: process.env.FAKE_VOICE_MIC || null });
+  say({ olay: 'hazir', aciklama: 'small (işlemci)', mikrofon: process.env.FAKE_VOICE_MIC || null, ...(speaks.length ? { konusur: speaks } : {}) });
 }
 
 let listening = false;
@@ -45,6 +48,15 @@ lines.on('line', (line) => {
       turn += 1;
       say({ olay: 'duydu', tur: turn });
       say({ olay: 'metin', metin: process.env.FAKE_VOICE_SAID || 'Merhaba Pyn', tur: turn, devam: false });
+    }
+    return;
+  }
+  if (typeof said.soyle === 'string') {
+    log(`soyle ${said.no} ${said.dil} ${said.soyle}`);
+    if (!speaks.includes(said.dil)) say({ olay: 'soylenemedi', no: said.no, mesaj: `bu dilde ses kurulu değil: ${said.dil}` });
+    else {
+      say({ olay: 'ses_parcasi', no: said.no, hz: 22050, ses: Buffer.alloc(2205 * 2, 1).toString('base64') });
+      say({ olay: 'soylendi', no: said.no });
     }
     return;
   }

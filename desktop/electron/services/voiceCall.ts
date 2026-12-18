@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from 'node:child_process';
-import { callEventOf, type VoiceCallEvent } from '../../shared/voiceCall';
+import { type CallLanguage, callEventOf, type VoiceCallEvent } from '../../shared/voiceCall';
 
 /**
  * The voice call's own side (shared/voiceCall.ts says what it is): the vault engine's voice helper started in its call
@@ -8,9 +8,13 @@ import { callEventOf, type VoiceCallEvent } from '../../shared/voiceCall';
  * nothing said leaves this computer, and nothing is written to disk.
  *
  * The helper reads a JSON object a line: `{"ses": ...}`, a piece of sound (16-bit samples at 16 kHz, in base64),
- * `{"komut": "dinle" | "dur" | "kapat"}`. It writes its events the same way (callEventOf). Closing its input ends it,
- * wherever the engine that started it is: the app quitting ends it too.
+ * `{"komut": "dinle" | "dur" | "sus" | "kapat"}`, and `{"soyle": text, "no": n, "dil": "tr"}`, a sentence of the answer
+ * to say in Pyn's own voice. It writes its events the same way (callEventOf). Closing its input ends it, wherever the
+ * engine that started it is: the app quitting ends it too.
  */
+
+/** The most of a sentence given to Pyn's voice at once: the helper says no more of it either. */
+export const SAY_MOST = 2_000;
 
 export interface CallLaunch {
   command: string;
@@ -137,6 +141,17 @@ export class VoiceCall {
     }
   }
 
+  /** A sentence said in Pyn's own voice, numbered by the window: its sound comes back as `voice` events of that number. */
+  say(text: string, number: number, language: CallLanguage): void {
+    if (!this.running || !this.ready || !Number.isInteger(number)) return;
+    this.write({ soyle: text.slice(0, SAY_MOST), no: number, dil: language === 'en' ? 'en' : 'tr' });
+  }
+
+  /** Pyn quiet: the helper drops what it was given to say. */
+  hush(): void {
+    if (this.running) this.write({ komut: 'sus' });
+  }
+
   /** The call ended from here (or the helper said it cannot go on: `message`): the microphone let go, the helper's input closed, and it stopped if it lingers. */
   end(message: string | null = null): void {
     const child = this.child;
@@ -236,6 +251,14 @@ export function holdVoiceCall(release: boolean): void {
 
 export function endVoiceCall(): void {
   current?.end();
+}
+
+export function sayInVoiceCall(text: string, number: number, language: CallLanguage): void {
+  current?.say(text, number, language);
+}
+
+export function hushVoiceCall(): void {
+  current?.hush();
 }
 
 export function inVoiceCall(): boolean {

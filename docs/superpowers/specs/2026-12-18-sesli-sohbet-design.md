@@ -15,9 +15,10 @@ call". Önceki bir kararı da: "yok ya localde olsun hepsi" (ses bilgisayardan �
   "Uçak bileti bul" sesle söylenir, Pyn tarayıcıda adım adım yapar ve ne yaptığını söyler.
 - **Duymak yerel Whisper.** Sesle yazmanın kurduğu Whisper kullanılır, ikinci bir indirme yok. Motorun ses yardımcısı
   yeni bir kipte çalışır: `beyin.py ses sohbet` yardımcıyı `--sohbet` ile başlatır, kendi stdin/stdout'unu ona verir.
-- **Konuşmak Windows'un kendi sesleri.** Chromium'un `speechSynthesis`'i, yalnız `localService` olan sesler (Windows'ta
-  ayarlardan eklenen Microsoft sesleri, örneğin Türkçe "Tolga"). Bulut sesi kullanılmaz. Pencerenin dilinde ses
-  yoksa sohbet sessiz sürer, cevap ekranda okunur ve bu söylenir.
+- **Konuşmak yerel.** Pyn'in doğal sesi (Piper, aşağıda) kuruluysa cevabı o okur. Kurulu değilse Chromium'un
+  `speechSynthesis`'i, yalnız `localService` olan seslerle (Windows'ta ayarlardan eklenen Microsoft sesleri, örneğin
+  Türkçe "Tolga"). Bulut sesi hiçbir zaman kullanılmaz. Pencerenin dilinde hiç ses yoksa sohbet sessiz sürer, cevap
+  ekranda okunur ve bu söylenir.
 - **Mikrofon uygulamanın gizli kayıt penceresi.** Uyandırma bağlantısının kullandığı pencere (`micWindow.ts`,
   `cortex-mikrofon` oturumu) çağrıya da ses verir; iki dinleyici aynı mikrofonu paylaşır. Çağrı sürerken yakala'nın
   uyandırma dinleyicisi dinlenmeye alınır (`masaustu.json` `dinle: false`), çağrı bitince geri döner.
@@ -49,6 +50,44 @@ giderme özelliği yok, Pyn kendi sesini duyup kendine cevap verirdi. Konuşurke
 cevabın kalanı ekranda okunur. **Sessize al** mikrofonu bırakır (kayıt penceresi kapanır), **Bitir** çağrıyı
 bitirir; başka bir sohbete geçmek de bitirir.
 
+## Pyn'in doğal sesi (Piper)
+
+Geliştiricinin isteği: "Piper ile doğal sesi ekleyelim". Windows'un sesleri robotik; Piper açık kaynak, bilgisayarda
+çalışan bir sinirsel ses sentezleyici (ONNX, işlemcide gerçek zamanın çok üstünde: burada "Merhaba, seni
+dinliyorum." 1,6 saniyelik ses 0,08 saniyede yazıldı).
+
+- **İsteğe bağlı kurulum.** Ayarlar → Sesle yazma → **Pyn'in sesi** → "Doğal sesi kur (yaklaşık 170 MB)". Motorun
+  komutu `beyin.py ses dogal-ses kur`: sesle yazmanın sanal ortamına `piper-tts==1.9.2` kurulur (`--upgrade` yok,
+  Whisper'ın paketleri olduğu gibi kalır), iki ses `ses/piper/` altına iner, her biri bir kez denenir ("tr: 1,6
+  saniyelik söz 0,05 saniyede hazırlandı") ve en son `piper/kurulum.json` yazılır. Yarım kalan kurulum kurulu
+  sayılmaz; çalışan bir ses yeniden kurulum başarısız olsa da kalır. `dogal-ses kaldir` sesleri ve Piper'ı siler,
+  Whisper'a dokunmaz.
+- **Sesler sabit bir sürümde.** `rhasspy/piper-voices` deposunun tek bir commit'i (`PIPER_REVISION`) ve her dosyanın
+  sha256'sı motorda yazılı; indirilen dosya özeti tutmazsa atılır (`download_checked`, Whisper modeliyle aynı yol).
+- **Yardımcı konuşur.** Çağrıda yardımcı kurulu sesleri yükler (`hazir` olayında `konusur: ["tr", "en"]`). Pencere
+  her cümleyi numarasıyla verir: `{"soyle": metin, "no": n, "dil": "tr"}`; yardımcı ayrı bir iş parçacığında yazar,
+  sesi 2 saniyelik parçalar halinde `ses_parcasi` (`hz`, base64 16 bit) olarak gönderir, sonra `soylendi`. Yazamazsa
+  `soylenemedi`. `{"komut": "sus"}` sıradakileri atar (kuşak numarası artar, eski cümlenin parçaları gönderilmez).
+- **Pencere çalar.** `PiperSpeaker` (`src/chat/speaker.ts`) parçaları Web Audio ile art arda çalar; ilk parçada
+  küre "konuşuyor" olur, son parça çalınınca yeniden dinler. Durdurulunca ses hemen kesilir, yardımcı susturulur,
+  geç gelen parçalar çalınmaz.
+- **Windows'un sesi yedek.** Bir cümle söylenemezse ya da yardımcı 10 saniye ses vermezse, çalınan ses bitince o
+  cümle ve kalanı Windows'un sesiyle okunur; çağrının geri kalanı da öyle sürer.
+- **Adlar okunduğu gibi.** Türkçe ses "Cortex"i "Djortex", "Pyn"i "Pin" okuyordu; ses motoruna giden cümlede adlar
+  söylendiği gibi yazılır (`saidAs`: Pyn → Payn, Cortex → Korteks, Claude → Klod, Codex → Kodeks; İngilizcede Pyn →
+  Pine). Ekranda yazı değişmez.
+
+**Lisanslar** (Ayarlar'da her sesin yanında yazar):
+
+| Ne | Lisans | Not |
+| --- | --- | --- |
+| Piper (`piper-tts` 1.9.2) | GPL-3.0 | Uygulamayla dağıtılmaz; kişinin bilgisayarına pip ile iner, ayrı bir süreçte çalışır |
+| Türkçe ses `tr_TR-dfki-medium` | CC BY-NC-SA 4.0 | DFKI veri seti (github.com/marytts/dfki-ot-data); **yalnız kişisel, ticari olmayan kullanım** |
+| İngilizce ses `en_US-hifi_tts_92-medium` | CC BY 4.0 | Hi-Fi TTS, Cori Samuel (NVIDIA, LibriVox) |
+
+Türkçe için ticari kullanıma izin veren bir Piper sesi şu an yok; Cortex ticari bir ürün olursa Türkçe ses
+yeniden seçilmeli ya da kendi verisiyle eğitilmeli.
+
 ## Parçalar
 
 | Yer | Ne yapar |
@@ -58,12 +97,15 @@ bitirir; başka bir sohbete geçmek de bitirir.
 | `electron/services/micWindow.ts` | gizli kayıt penceresinin sesini uyandırma bağlantısına ve çağrıya dağıtır; çağrı bitince pencere hemen kapanır |
 | `electron/services/setup.ts` | `voiceCallLaunch()`: `python beyin.py ses sohbet` (yalnız Windows); `ses durum`'daki `sohbet`ten `voice.calls` |
 | `shared/voiceCall.ts` | olay türleri, yardımcının JSON'unun çevirisi, cevabın sesli okunacak cümlelere bölünmesi, `SPOKEN_NOTE` |
-| `src/chat/voiceCallStore.ts`, `VoiceCall.tsx`, `speaker.ts` | çağrının durumu, küre ve düğmeler, yerel sesle okuma |
+| `src/chat/voiceCallStore.ts`, `VoiceCall.tsx`, `speaker.ts` | çağrının durumu, küre ve düğmeler, yerel sesle okuma; `PiperSpeaker` ve `WebAudioPlayer` doğal sesi çalar |
+| `beyin_v3_ses.py` (Piper) | `install_natural`, `uninstall_natural`, `natural_status`, `ses dogal-ses kur/kaldir`; yardımcıda `Talker`, `--konus-dene` |
+| `electron/services/setup.ts`, `SetupSections.tsx` | `installNaturalVoice`, `removeNaturalVoice`, Ayarlar'daki "Pyn'in sesi" bölümü |
 
 ## Güvenlik ve gizlilik
 
 - **Ses bilgisayardan çıkmaz ve diske yazılmaz.** Mikrofon sesi Electron'dan yardımcının stdin'ine gider, Whisper
-  bellekte yazıya döker; okumayı Windows'un yerel sesi yapar.
+  bellekte yazıya döker; okumayı Piper ya da Windows'un yerel sesi yapar. Piper'ın yazdığı ses yalnız
+  yardımcıdan pencereye stdout'tan gelir, diske yazılmaz.
 - **Yazıya dökülen söz** her sohbet mesajı gibi seçilen araca gider: bulut aracında sağlayıcısına, yerel modelde
   bilgisayarda kalır.
 - **Onaylar sesle verilmez.** "Evet" demek bir izin kartını cevaplamaz; bir oda sesi, televizyon ya da Pyn'in kendi
@@ -74,8 +116,11 @@ bitirir; başka bir sohbete geçmek de bitirir.
 ## Dürüst sınırlar
 
 - **Yalnız Windows**, sesle yazma kurulu olmalı. Linux'ta sesle yazma yok (Vulkan derlemesi Windows'a özel).
-- **Windows sesleri robotik.** Microsoft Tolga anlaşılır ama doğal değil. Daha doğal yerel ses için sonraki adım
-  Piper TTS (açık kaynak, yerel, Türkçe sesi var); bu aşamada eklenmedi.
+- **Windows sesleri robotik.** Microsoft Tolga anlaşılır ama doğal değil; doğal ses için Piper ayrıca kurulur
+  (yaklaşık 170 MB). Piper'ın Türkçe sesi tek konuşmacılı ve "medium" kalitede: doğal ama stüdyo seslendirmesi değil.
+- **Türkçe doğal ses ticari kullanıma kapalı** (CC BY-NC-SA 4.0).
+- **Piper Windows'ta gerçek bilgisayarda denenmedi.** Motor tarafı burada (Linux) gerçek Piper ve gerçek Türkçe sesle
+  denendi; pencerede çalma sahte yardımcıyla ve testteki oynatıcıyla sınandı.
 - **1 saniyelik ara gönderir.** Düşünürken verilen uzun bir ara cümleyi yarıda gönderir; Pyn cevap verirken söylenen
   duyulmaz.
 - **Sesle araya girilmez** (barge-in yok): susturmak için küreye dokunulur.
@@ -98,3 +143,14 @@ bitirir; başka bir sohbete geçmek de bitirir.
   sahte bir `ses sohbet` ile: Konuş düğmesi çıkar, küre dinler ve yazma kutusu gider, mikrofon sesi yardımcıya
   ulaşır, söylenen "Sesle söylendi" işaretiyle sohbete düşer ve cevap gelir, yeniden dinler, Sessize al mikrofonu
   bırakır, Bitir yazma kutusunu geri getirir ve yardımcıyı kapatır.
+- **Doğal ses, motor (`NaturalVoiceTest`, `ConverseTest`):** lisanslar kurulumdan önce bilinir; sesle yazma kurulu
+  değilse kurulmaz; kurulum Piper'ı kurar, sesleri indirir, dener ve işaret dosyasını en son yazar; tam dosyalar yeniden
+  inmez; deneme başarısızsa `natural_voice_failed`, ağ yoksa `natural_voice_network`, disk doluysa
+  `natural_voice_disk_full`; kaldırma; yarım kurulum kurulu sayılmaz; sesler tek commit ve sha256'ya bağlı. Çağrıda:
+  cümle 2 saniyelik parçalar ve `soylendi`, `sus` sıradakini atar, açılmayan ses `soylenemedi`, ses kurulu değilse
+  `konusur: []`.
+- **Doğal ses, masaüstü (`tests/piperSpeaker.test.ts`, `voiceCall.test.ts`, `setup.test.ts`):** cümleler numaralı ve
+  adlar okunduğu gibi gider, parçalar sırayla çalınır, bitince boşta; durdurulunca geç gelen parça çalınmaz;
+  söylenemeyen cümle ve 10 saniye sessizlik Windows'un sesine geçer; sahte yardımcıyla `soyle`/`sus`; durumun ve
+  adımların okunuşu. e2e: Ayarlar'da sesler lisanslarıyla görünür, kurulur ve kaldırılır; çağrıda cevap `soyle` ile
+  yardımcıya gider.

@@ -6,14 +6,14 @@ import path from 'node:path';
 import { app } from 'electron';
 import { type EngineCode, readEngineError, engineSentence } from '../../shared/engineError';
 import { COMMAND_WORDS, CPU_MODELS, HOTKEYS, VOICE_COMMANDS, WAKE_PHRASES, hotkeyLabel } from '../../shared/setup';
-import type { CpuModel, EngineStatus, Hotkey, SetupJob, SetupPush, SetupStatus, VoiceCommands, VoiceEngine, VoiceStatus, WakePhrase } from '../../shared/setup';
+import type { CpuModel, EngineStatus, Hotkey, NaturalLanguage, NaturalVoiceStatus, SetupJob, SetupPush, SetupStatus, VoiceCommands, VoiceEngine, VoiceStatus, WakePhrase } from '../../shared/setup';
 import pythonPin from '../../python.json';
 import { childEnv } from './acp';
 import { refreshPath } from './clis';
 import { forgetPythonVerdicts, type PythonLaunch, pythonOf, pythonWanting, usablePython } from './localChat';
 import { readOwner, restartingListener, type YakalaOwner } from './microphone';
 import { readSettings } from './settings';
-import type { CallLaunch } from './voiceCall';
+import { type CallLaunch, inVoiceCall } from './voiceCall';
 
 /**
  * Cortex set up from the app, so that nobody types an install command
@@ -126,6 +126,14 @@ const ENGINE_STEPS: Array<[RegExp, string]> = [
   [/^İniyor: (.+) \(([^()]+)\)$/, 'Downloading: $1 ($2)'],
   [/^Kuruluyor: (.+)$/, 'Installing: $1'],
   [/^Bağlantı koptu; kaldığı yerden yeniden deneniyor \((\d+)\/(\d+)\)…$/, 'The connection broke; going on from where it stopped ($1/$2)…'],
+  // Pyn's own voice (`ses dogal-ses kur`).
+  [/^İnternet bağlantısı denetleniyor…$/, 'Checking the internet connection…'],
+  [/^(.+) şu an cevap vermiyor; kurulum yine de deneniyor \(paketler başka bir adresten ya da diskten gelebilir\)\.$/, '$1 is not answering right now; installing anyway (the packages may come from another address or from the disk).'],
+  [/^Piper yükleniyor \(yerel konuşma motoru\): (.+)$/, 'Installing Piper (speech on this computer): $1'],
+  [/^Türkçe ses indiriliyor \((.+), yaklaşık (\d+) MB\)…$/, 'Downloading the Turkish voice ($1, about $2 MB)…'],
+  [/^İngilizce ses indiriliyor \((.+), yaklaşık (\d+) MB\)…$/, 'Downloading the English voice ($1, about $2 MB)…'],
+  [/^Sesler deneniyor…$/, 'Trying the voices…'],
+  [/^(tr|en): (\d+),(\d) saniyelik söz (\d+),(\d+) saniyede hazırlandı$/, '$1: $2.$3 seconds of speech written in $4.$5 seconds'],
 ];
 
 /** An engine step in the window's language. */
@@ -425,6 +433,29 @@ export function voiceOf(result: Record<string, unknown>): VoiceStatus | null {
     earlierModel: result.eski_model === true,
     // An engine from before the voice call does not say: no call is offered that it would refuse.
     calls: result.sohbet === true,
+    natural: naturalOf(result.dogal_ses),
+  };
+}
+
+const LANGUAGES: readonly NaturalLanguage[] = ['tr', 'en'];
+
+/** Pyn's own voice as the engine reports it (`dogal_ses`); null from an engine before it. */
+export function naturalOf(given: unknown): NaturalVoiceStatus | null {
+  if (!given || typeof given !== 'object' || Array.isArray(given)) return null;
+  const said = given as Record<string, unknown>;
+  const voices = said.sesler && typeof said.sesler === 'object' && !Array.isArray(said.sesler) ? (said.sesler as Record<string, unknown>) : {};
+  return {
+    installed: said.kurulu === true,
+    languages: wordsOf(said.diller).filter((one): one is NaturalLanguage => LANGUAGES.includes(one as NaturalLanguage)),
+    downloadMb: typeof said.indirme_mb === 'number' && Number.isFinite(said.indirme_mb) ? said.indirme_mb : 0,
+    voices: LANGUAGES.flatMap((language) => {
+      const voice = voices[language];
+      if (!voice || typeof voice !== 'object') return [];
+      const one = voice as Record<string, unknown>;
+      const text = (value: unknown) => (typeof value === 'string' ? value : '');
+      // Commercial use only where the engine says it is allowed.
+      return [{ language, name: text(one.ad), license: text(one.lisans), source: text(one.kaynak), commercial: one.ticari === true }];
+    }),
   };
 }
 
@@ -942,6 +973,43 @@ export function installVoice(): Promise<SetupStatus> {
       return warning;
     });
   });
+}
+
+/**
+ * Pyn's own voice for the voice call (`beyin.py ses dogal-ses kur`): Piper and its voices into voice typing's
+ * environment, each step as the engine says it. Not during a call: its helper speaks with the files being replaced.
+ */
+export function installNaturalVoice(): Promise<SetupStatus> {
+  return job('naturalVoice', async (vault, step) => {
+    if (yakalaPlatform !== 'win32') throw new Error(say("Pyn'in sesi yalnız Windows'ta.", 'Pyn’s voice is for Windows only.'));
+    if (inVoiceCall()) throw new Error(say('Sesli sohbet sürerken kurulamaz; önce sohbeti bitir.', 'It cannot be set up during a voice call; end the call first.'));
+    // The engine stops yakala's listener while pip writes into the environment it runs from, and starts it again.
+    await restartingListener(() =>
+      runPython([path.join(vault, 'beyin.py'), 'ses', 'dogal-ses', 'kur'], { cwd: vault, timeout: JOB_TIMEOUT, onStep: (line) => step(engineStep(line)) }),
+    );
+  });
+}
+
+/**
+ * Pyn's own voice taken away (`beyin.py ses dogal-ses kaldir`); voice typing stays. One job at a time as the others, but
+ * not said as one: its end is no "set up" toast.
+ */
+export async function removeNaturalVoice(): Promise<SetupStatus> {
+  if (current) throw new Error(say('Başka bir kurulum sürüyor.', 'Another setup is going on.'));
+  const vault = vaultOrNull();
+  if (!vault) throw new Error(say('Önce bir kasa seç.', 'Choose a vault first.'));
+  if (inVoiceCall()) throw new Error(say('Sesli sohbet sürerken kaldırılamaz; önce sohbeti bitir.', 'It cannot be taken away during a voice call; end the call first.'));
+  current = 'naturalVoice';
+  let result: Record<string, unknown>;
+  try {
+    result = await runPython([path.join(vault, 'beyin.py'), 'ses', 'dogal-ses', 'kaldir'], { cwd: vault, timeout: STATUS_TIMEOUT });
+  } finally {
+    jobEnded();
+  }
+  if (result.status === 'yarim') {
+    throw new Error(say("Pyn'in sesi tam kaldırılamadı: bazı dosyaları kullanımda. Bilgisayarı yeniden başlatıp yeniden dene.", 'Pyn’s voice could not all be taken away: some of its files are in use. Restart the computer and try again.'));
+  }
+  return setupStatus();
 }
 
 /** The platform yakala's key and listener are set up on: Windows. The tests stand in for it (`setYakalaPlatform`). */

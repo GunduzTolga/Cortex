@@ -18,6 +18,7 @@ import {
   installEngine,
   installPython,
   installVoice,
+  naturalOf,
   installedNameOf,
   installedVersion,
   isPredecessor,
@@ -90,6 +91,7 @@ test('the voice status is the engine’s, the model by its name only', () => {
     cpuModel: null,
     earlierModel: false,
     calls: false,
+    natural: null,
   });
   assert.equal(voiceOf({ kurulu: true, sohbet: true })?.calls, true, 'an engine that holds a voice call says so');
   assert.equal(voiceOf({ kurulu: true, dosya_okur: false })?.readsFiles, false, 'a whisper.cpp setup that cannot open a voice note yet');
@@ -104,6 +106,36 @@ test('the voice status is the engine’s, the model by its name only', () => {
   assert.equal(voiceOf({ kurulu: true, uyandirma_sozu: 'merhaba' })?.wakePhrase, 'pyn not al', 'only a phrase there is');
   assert.equal(voiceOf({ kurulu: false, motor: 'bilinmeyen' })?.engine, 'islemci');
   assert.equal(voiceOf({ status: 'tamam' }), null, 'not a voice status');
+});
+
+test('Pyn’s own voice as the engine reports it: its languages, and each voice’s license as the engine names it', () => {
+  const natural = voiceOf({
+    kurulu: true,
+    sohbet: true,
+    dogal_ses: {
+      kurulu: true,
+      diller: ['tr', 'de', 'en', 7],
+      indirme_mb: 170,
+      sesler: {
+        tr: { ad: 'tr_TR-dfki-medium', lisans: 'CC BY-NC-SA 4.0', kaynak: 'DFKI', ticari: false },
+        en: { ad: 'en_US-hifi_tts_92-medium', lisans: 'CC BY 4.0', kaynak: 'Hi-Fi TTS', ticari: true },
+        de: { ad: 'de_DE-thorsten-medium', lisans: 'CC0', ticari: true },
+      },
+    },
+  })?.natural;
+  assert.deepEqual(natural, {
+    installed: true,
+    languages: ['tr', 'en'],
+    downloadMb: 170,
+    voices: [
+      { language: 'tr', name: 'tr_TR-dfki-medium', license: 'CC BY-NC-SA 4.0', source: 'DFKI', commercial: false },
+      { language: 'en', name: 'en_US-hifi_tts_92-medium', license: 'CC BY 4.0', source: 'Hi-Fi TTS', commercial: true },
+    ],
+  });
+  // Commercial use only where the engine says so in as many words; an engine before it says nothing.
+  assert.equal(naturalOf({ sesler: { tr: { ad: 'x', ticari: 'evet' } } })?.voices[0].commercial, false);
+  assert.deepEqual(naturalOf({ kurulu: 'evet', indirme_mb: 'çok', sesler: [] }), { installed: false, languages: [], downloadMb: 0, voices: [] });
+  for (const none of [undefined, null, 'kurulu', [1]]) assert.equal(naturalOf(none), null);
 });
 
 test('the spoken commands are the engine’s, and what a window asks is tidied before the engine checks it', () => {
@@ -380,6 +412,16 @@ test('the engine’s Turkish steps are said in English in an English window, the
   assert.equal(engineStep('  İniyor: faster_whisper-1.1.1-py3-none-any.whl (1.1 MB)', 'en'), 'Downloading: faster_whisper-1.1.1-py3-none-any.whl (1.1 MB)');
   assert.equal(engineStep('  Kuruluyor: av, ctranslate2', 'en'), 'Installing: av, ctranslate2');
   assert.equal(engineStep('  Bağlantı koptu; kaldığı yerden yeniden deneniyor (2/5)…', 'en'), 'The connection broke; going on from where it stopped (2/5)…');
+  // Pyn's own voice (`ses dogal-ses kur`).
+  assert.equal(engineStep('Piper yükleniyor (yerel konuşma motoru): piper-tts==1.9.2', 'en'), 'Installing Piper (speech on this computer): piper-tts==1.9.2');
+  assert.equal(engineStep('Türkçe ses indiriliyor (tr_TR-dfki-medium, yaklaşık 64 MB)…', 'en'), 'Downloading the Turkish voice (tr_TR-dfki-medium, about 64 MB)…');
+  assert.equal(engineStep('İngilizce ses indiriliyor (en_US-hifi_tts_92-medium, yaklaşık 64 MB)…', 'en'), 'Downloading the English voice (en_US-hifi_tts_92-medium, about 64 MB)…');
+  assert.equal(engineStep('Sesler deneniyor…', 'en'), 'Trying the voices…');
+  assert.equal(
+    engineStep('pypi.org, files.pythonhosted.org şu an cevap vermiyor; kurulum yine de deneniyor (paketler başka bir adresten ya da diskten gelebilir).', 'en'),
+    'pypi.org, files.pythonhosted.org is not answering right now; installing anyway (the packages may come from another address or from the disk).',
+  );
+  assert.equal(engineStep('  tr: 1,6 saniyelik söz 0,05 saniyede hazırlandı', 'en'), 'tr: 1.6 seconds of speech written in 0.05 seconds');
 });
 
 /* ------------------------------------------------------------------ */
