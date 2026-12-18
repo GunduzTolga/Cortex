@@ -1889,6 +1889,8 @@ def status(state):
             'islemci_modeli': config.get('cpu_model') or DEFAULTS['cpu_model'],
             'komutlar': config['komutlar'], 'adla_kaydet': list(config.get('adla_kaydet') or []),
             'dosya_okur': installed(state) and reads_files(state),
+            # The desktop app's voice call (`sohbet`): an engine before it does not say, and is not asked for one.
+            'sohbet': True,
             # The card writes with an earlier version's larger model file: `kur` again fetches the lighter one.
             'eski_model': engine == 'vulkan' and installed(state) and ggml_earlier(state)}
 
@@ -1936,6 +1938,22 @@ def transcribe_file(state, path, run=subprocess.run, timeout=1800):
     if answer.get('hata'):
         return None, str(answer['hata'])[:300]
     return clean_spoken(str(answer.get('metin') or ''), load_config(state).get('ipucu')), None
+
+
+def start_call(state, run=subprocess.run):
+    """`sohbet`: the desktop app's voice call. The helper starts in its call mode (`--sohbet`, the
+    helper's converse) on this process's own stdin, stdout and stderr: the app writes what its
+    microphone hears and reads what was said, a JSON line at a time, and ends the call by closing
+    stdin, which ends the helper wherever this process is. Its exit code is this one's."""
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None:
+            stream.flush()
+    try:
+        done = run(worker_command(state, '--sohbet'), stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
+                   env=worker_env(state), creationflags=NO_WINDOW)
+    except OSError as exc:
+        raise SystemExit('Ses yardımcısı başlamadı: ' + str(exc)[:200]) from None
+    return done.returncode
 
 
 def _startup_shortcut():
@@ -2168,6 +2186,7 @@ def main(argv=None, vault=None, state=None):
     sub.add_parser('kur', help='Sanal ortamı, paketleri ve modelleri kur (yaklaşık 2 GB indirir)')
     sub.add_parser('durum', help='Kurulu mu, hangi model, uyandırma açık mı')
     sub.add_parser('kaldir', help='Sanal ortamı ve modelleri sil')
+    sub.add_parser('sohbet', help='Masaüstü uygulamasının sesli sohbeti: uygulama başlatır, sesi ve komutları stdin\'den verir')
     setting = sub.add_parser('ayar', help='Ayarları değiştir')
     setting.add_argument('--uyandirma', choices=('ac', 'kapat'), help='"Pyn, not al" ile açılsın mı (mikrofon sürekli açık kalır)')
     setting.add_argument('--otomatik', choices=('ac', 'kapat'), help='Pencere açılınca kendiliğinden dinlesin mi')
@@ -2218,6 +2237,10 @@ def main(argv=None, vault=None, state=None):
         stop_listener()  # on Windows nothing in use can be deleted: its helper runs from the folder
         result = uninstall(state)
         result['dinleyici'] = restart_listener(state)
+    elif args.command == 'sohbet':
+        if not installed(state):
+            raise SystemExit('Sesle yazma kurulu değil. Kurmak için: beyin.py ses kur')
+        return start_call(state)
     elif args.command == 'ayar':
         config = load_config(state)
         if args.otomatik:
@@ -3221,6 +3244,62 @@ def close_feed(path=None):
         pass
 
 
+# The desktop app's voice call (`--sohbet`, converse): a pause this long after speech ends what was
+# said, shorter than a dictation's (sessizlik_sn), as a person waits for an answer; one who speaks
+# longer than CALL_LONGEST_SN without a pause is written in pieces as they go, the pieces one message.
+CALL_PAUSE_SN, CALL_LONGEST_SN = 1.0, 30.0
+# The room's silence is kept no longer than this while nobody speaks: a call can stay open an hour.
+CALL_QUIET_SN = 10.0
+
+
+class PushFeed:
+    """A voice call's sound (converse): the desktop app writes what its microphone hears to stdin, a
+    JSON line a block (`{"ses": base64 of 16-bit little-endian samples at 16 kHz}`), and the Recorder
+    takes it as it takes AppFeed's. No microphone is opened here, and nothing is kept past a sentence."""
+
+    def __init__(self):
+        self.guard, self.listeners = threading.Lock(), []
+
+    def usable(self):
+        return True
+
+    def stream(self, callback, microphone=None):
+        return FeedStream(self, callback, microphone)
+
+    def add(self, callback, microphone=None):
+        with self.guard:
+            self.listeners.append(callback)
+
+    def remove(self, callback):
+        with self.guard:
+            if callback in self.listeners:
+                self.listeners.remove(callback)
+
+    def push(self, text):
+        """One block of the app's sound; anything that is not one is passed over."""
+        import base64
+        import binascii
+        import numpy as np
+        if not isinstance(text, str) or len(text) > FEED_MOST:
+            return
+        try:
+            raw = base64.b64decode(text, validate=True)
+        except (binascii.Error, ValueError):
+            return
+        raw = raw[:len(raw) - len(raw) % 2]
+        if not raw:
+            return
+        block = (np.frombuffer(raw, dtype='<i2').astype('float32') / 32768.0).reshape(-1, 1)
+        with self.guard:
+            listeners = list(self.listeners)
+        for take in listeners:
+            take(block, len(block), None, None)
+
+    def close(self):
+        with self.guard:
+            self.listeners = []
+
+
 class Recorder:
     """The microphone into memory, with its level and whether someone has spoken.
 
@@ -3966,6 +4045,118 @@ def trial_wake(state, config, seconds):
     return 0
 
 
+def converse(state, config, lines=None):
+    """`--sohbet`: the desktop app's voice call. Commands and sound arrive on stdin (`lines`), a JSON
+    object a line: `{"ses": ...}`, a block of what the app's microphone hears (PushFeed); `{"komut":
+    "dinle"}`, listen from now, what came before dropped (Pyn's own voice, the room while it answered);
+    `{"komut": "dur"}`, stop listening (Pyn answers); `{"komut": "kapat"}` or the end of stdin, the
+    call is over. Events leave on stdout: `yukleniyor`; `hazir` once Whisper is warm (`mikrofon`, the
+    setting's name for the app to record from); `dinliyor`; `seviye` ten times a second while it
+    listens; `duydu`, speech and then a pause: it is being written; `metin`, what was said (`devam`
+    while one who has not paused is written in pieces); `hata`. The model is dictation's; there is no
+    wake listener and no window, and nothing said is written anywhere but to the app."""
+    global FEED
+    feed = FEED = PushFeed()
+    commands = queue.Queue()
+
+    def read():
+        for line in (_stdin_lines() if lines is None else lines):
+            try:
+                said = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(said, dict):
+                continue
+            if 'ses' in said:
+                feed.push(said['ses'])  # here, on the reading thread: the recorder's guard keeps each block whole
+            elif said.get('komut'):
+                commands.put(said)
+        commands.put({'komut': 'kapat'})
+
+    threading.Thread(target=read, daemon=True).start()
+    out(olay='yukleniyor')
+    loaded, lock, ready, jobs = {}, threading.Lock(), threading.Event(), queue.Queue()
+
+    def load():
+        try:
+            started = now()
+            model, what = load_model(state, config, lambda done, total: out(olay='indiriliyor', mb=done >> 20, toplam=total >> 20))
+            warm(model, config, what, lock)
+            loaded['model'] = model
+            log('süre: sohbet için model hazır, %s, %.1f sn' % (what, now() - started))
+            out(olay='hazir', aciklama=what, mikrofon=config.get('mikrofon'))
+        except Exception as exc:
+            log('sohbet: model açılamadı: %s: %s' % (type(exc).__name__, str(exc)[:300]))
+            kind, sentence = ses.load_trouble(exc)
+            out(olay='hata', neden='model', tur=kind, mesaj=sentence)
+        finally:
+            ready.set()
+
+    def write():
+        while True:
+            job = jobs.get()
+            if job is None:
+                return
+            ready.wait()
+            if 'model' not in loaded:
+                continue
+            try:
+                text = ses.clean_spoken(transcribe(loaded['model'], job['audio'], config, lock), config.get('ipucu'))
+                out(olay='metin', metin=text, tur=job['turn'], devam=job['devam'])
+            except Exception as exc:
+                log('sohbet: yazılamadı: %s' % str(exc)[:300])
+                out(olay='metin', metin='', tur=job['turn'], devam=job['devam'], hata=str(exc)[:300])
+
+    threading.Thread(target=load, daemon=True).start()
+    writer = threading.Thread(target=write, daemon=True)
+    writer.start()
+    recorder, listening, turn, last_level = Recorder(config), False, 0, 0.0
+    try:
+        while True:
+            try:
+                command = commands.get(timeout=0.03)
+            except queue.Empty:
+                command = None
+            name = command.get('komut') if command else None
+            if name == 'kapat':
+                break
+            if name == 'dinle':
+                if recorder.stream is None:
+                    recorder.start()
+                else:
+                    recorder.cut()
+                listening = True
+                out(olay='dinliyor')
+            elif name == 'dur':
+                if recorder.stream is not None:
+                    recorder.stop()
+                listening = False
+            if not listening or recorder.stream is None:
+                continue
+            moment = now()
+            if moment - last_level >= 0.1:
+                last_level = moment
+                out(olay='seviye', deger=loudness(recorder.level), konusma=bool(recorder.spoke))
+            if recorder.spoke and moment - recorder.last_voice > CALL_PAUSE_SN:
+                turn += 1
+                jobs.put({'turn': turn, 'audio': recorder.cut(), 'devam': False})
+                out(olay='duydu', tur=turn)
+            elif recorder.spoke and moment - recorder.started > CALL_LONGEST_SN:
+                jobs.put({'turn': turn + 1, 'audio': recorder.cut(), 'devam': True})
+            elif not recorder.spoke and moment - recorder.started > CALL_QUIET_SN and moment - recorder.last_voice > CALL_PAUSE_SN:
+                recorder.cut()  # only the room: not kept
+    finally:
+        if recorder.stream is not None:
+            recorder.stop()
+        feed.close()
+        FEED = None
+        jobs.put(None)
+        writer.join(5)
+        if 'model' in loaded:
+            release(loaded['model'])
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('--state', required=True)
@@ -3974,6 +4165,7 @@ def main(argv=None):
     parser.add_argument('--dene', type=float)
     parser.add_argument('--dene-uyandirma', type=float)
     parser.add_argument('--dosya')
+    parser.add_argument('--sohbet', action='store_true')
     args = parser.parse_args(argv)
     keep_speed()  # heard and written at full speed on a laptop's battery too
     global ses, THREADS
@@ -4036,6 +4228,8 @@ def main(argv=None):
         return trial_wake(state, config, args.dene_uyandirma)
     if dosya:
         return transcribe_path(state, config, dosya)
+    if args.sohbet:
+        return converse(state, config)
     return serve(state, config)
 
 

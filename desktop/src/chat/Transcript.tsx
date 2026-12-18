@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Brain, Check, ChevronRight, FileText, Globe, Image as ImageIcon, Info, ListChecks, PencilLine, Search, Terminal, WifiOff, Wrench, X } from 'lucide-react';
+import { AlertTriangle, Brain, Check, ChevronRight, FileText, Globe, Image as ImageIcon, Info, ListChecks, Mic, PencilLine, Search, Terminal, WifiOff, Wrench, X } from 'lucide-react';
 // Pyn beside its answers, the logo's small copy (drawn for 24-36 px). While Pyn is still writing, it pulses.
 import face from '../../../tema/ananas/marka/pyn-logo-96.png';
 import { turkishOf } from '@shared/refusalsTr';
@@ -263,6 +263,13 @@ export function Transcript({ turns, running, onSignIn, onRetry }: { turns: Turn[
                   <div className="whitespace-pre-wrap break-words rounded-2xl rounded-br-md border border-zinc-200/80 bg-paper-2 px-4 py-2.5 text-[14px] leading-relaxed text-darkDelegation" data-chat-user>
                     {turn.user.text}
                   </div>
+                ) : null}
+                {/* Said in a voice call, written by Whisper on this computer: a word may be heard wrong. */}
+                {turn.user.spoken ? (
+                  <span className="flex items-center gap-1 text-[11px] text-zinc-400" data-chat-user-spoken>
+                    <Mic size={11} />
+                    {t('voice.spoken')}
+                  </span>
                 ) : null}
               </div>
             ) : null}

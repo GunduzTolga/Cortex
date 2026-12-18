@@ -1,5 +1,6 @@
 import type { BrowserLinkApi, BrowserLinkStatus } from './browserLink';
 import type { BrowserPanelApi, PanelState } from './browserPanel';
+import type { VoiceCallApi, VoiceCallEvent } from './voiceCall';
 import type { ChatApi, ChatPush, CliId } from './chat';
 import type { GithubApi, GithubStatus } from './github';
 import type { HermesApi } from './hermes';
@@ -149,6 +150,8 @@ export interface CortexApi {
   browserLink: BrowserLinkApi;
   /** The browser beside Pyn's chat (shared/browserPanel.ts). */
   browserPanel: BrowserPanelApi;
+  /** Talking with Pyn: the voice call (shared/voiceCall.ts). */
+  voiceCall: VoiceCallApi;
   /** The app's own update from the releases (electron/services/updater.ts). */
   update: {
     /** The one downloaded and waiting, if any: a window opened after it was told asks. */
@@ -168,6 +171,8 @@ export interface CortexApi {
     browserLink(handler: (status: BrowserLinkStatus) => void): () => void;
     /** The browser beside the chat: its address, title, loading, history. */
     browserPanel(handler: (state: PanelState) => void): () => void;
+    /** The voice call: the helper loading, listening, what it heard, its end. */
+    voiceCall(handler: (event: VoiceCallEvent) => void): () => void;
     /** A chat going on: an event, its state, its list entry. */
     chat(handler: (push: ChatPush) => void): () => void;
     /** A sign-in window was closed, or a sign-in done (the tool's), or an install ended (null): ask the tools' statuses again. */

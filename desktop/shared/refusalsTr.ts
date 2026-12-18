@@ -178,6 +178,7 @@ const RULES: Rule[] = [
   { pattern: /^This tool may go on unasked once a page is added\.$/, say: () => 'Bu araç, sayfa eklendikten sonra adımlarını sormadan sürdürebilir.' },
   { pattern: /^The browser page was not made in its own session\.$/, say: () => 'Tarayıcı sayfası kendi oturumunda açılamadı.' },
   { pattern: /^That message is too long to send\.$/, say: () => 'Bu mesaj gönderilemeyecek kadar uzun.' },
+  { pattern: /^A voice call needs voice typing set up first \(Settings → Voice typing\)\.$/, say: () => 'Sesli sohbet için önce sesle yazmayı kur (Ayarlar → Sesle yazma).' },
   { pattern: /^Not a CLI the chat knows\.$/, say: () => 'Bu, sohbetin tanıdığı bir yapay zeka aracı değil.' },
   { pattern: /^That chat was held in another vault\.$/, say: () => 'Bu sohbet başka bir kasada tutuluyordu.' },
   { pattern: /^Wait for the answer, or stop it, before writing again\.$/, say: () => 'Yeniden yazmadan önce cevabı bekle ya da durdur.' },

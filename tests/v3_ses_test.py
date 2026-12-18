@@ -3616,6 +3616,143 @@ class ServeTest(unittest.TestCase):
         self.assertGreater(self.helper.WAKE_FIRST_SN, self.helper.WAKE_STALL_SN)
 
 
+class ConverseTest(unittest.TestCase):
+    """The desktop app's voice call (`--sohbet`): the app's sound in, what was said out after each pause,
+    with the microphone, Whisper and the clock stood in for as ServeTest has them."""
+
+    setUp = ServeTest.setUp
+    send, until, quiet, pause, until_asked = ServeTest.send, ServeTest.until, ServeTest.quiet, ServeTest.pause, ServeTest.until_asked
+
+    def converse(self, _until='hazir', **config):
+        def lines():
+            while True:
+                line = self.lines.get()
+                if line is None:
+                    return
+                yield line
+        settings = dict(ses.DEFAULTS, **config)
+        self.thread = threading.Thread(target=self.helper.converse, args=(Path(self.tmp.name) / 'state', settings, lines()), daemon=True)
+        self.thread.start()
+        self.addCleanup(lambda: (self.send('kapat'), self.hold.set(), self.thread.join(5)))
+        if _until:
+            return self.until(_until)
+
+    def test_what_was_said_comes_back_after_a_pause_and_the_microphone_stays_open(self):
+        ready = self.converse(mikrofon='Kulaklık')
+        self.assertEqual(ready['mikrofon'], 'Kulaklık', 'the app records from the microphone the voice setting chose')
+        self.written['soru'] = 'Yarın hava nasıl olacak?'
+        self.send('dinle')
+        self.until('dinliyor')
+        self.recorder.speak('soru')
+        self.pause(0.2)
+        self.until('seviye', konusma=True)  # the orb moves with it
+        self.pause(0.9)
+        self.assertEqual(self.until('duydu')['tur'], 1)
+        said = self.until('metin')
+        self.assertEqual((said['metin'], said['tur'], said['devam']), ('Yarın hava nasıl olacak?', 1, False))
+        self.assertEqual((self.recorder.stream, self.recorder.stops), ('open', 0))
+
+    def test_while_pyn_answers_nothing_is_heard_and_listening_again_starts_afresh(self):
+        self.converse()
+        self.send('dinle')
+        self.until('dinliyor')
+        self.recorder.speak('yarim')
+        self.send('dur')
+        deadline = time.monotonic() + 5
+        while self.recorder.stream is not None and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertIsNone(self.recorder.stream, 'stopped: the app sends no sound and none is listened to')
+        self.pause(2)
+        self.assertEqual([event for event in self.quiet() if event.get('olay') in ('duydu', 'metin')], [], 'what was cut off is not said')
+        self.send('dinle')
+        self.until('dinliyor')
+        self.assertEqual(self.recorder.starts, 2)
+        self.recorder.speak('eski')
+        self.send('dinle')  # listening again while it listens: what came before is dropped (Pyn's own voice)
+        self.until('dinliyor')
+        self.recorder.speak('yeni')
+        self.pause(1.1)
+        self.until('metin')
+        self.assertEqual(self.asked, ['yeni'])
+
+    def test_one_who_speaks_long_without_a_pause_is_written_in_pieces_of_one_message(self):
+        self.converse()
+        self.written.update({'bir': 'Birinci kısım', 'iki': 'ikinci kısım.'})
+        self.send('dinle')
+        self.until('dinliyor')
+        self.recorder.speak('bir')
+        self.recorder.started = self.clock.t - 31
+        piece = self.until('metin')
+        self.assertEqual((piece['metin'], piece['devam'], piece['tur']), ('Birinci kısım', True, 1))
+        self.recorder.speak('iki')
+        self.pause(1.1)
+        last = self.until('metin')
+        self.assertEqual((last['metin'], last['devam'], last['tur']), ('ikinci kısım.', False, 1))
+
+    def test_the_room_alone_is_not_kept(self):
+        self.converse()
+        self.send('dinle')
+        self.until('dinliyor')
+        self.recorder.started = self.recorder.last_voice = self.clock.t - 11
+        deadline = time.monotonic() + 5
+        while self.recorder.started != self.clock.t and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(self.recorder.started, self.clock.t, 'cut: a sentence begun again')
+        self.assertEqual(self.asked, [], 'and nothing written')
+
+    def test_the_end_of_stdin_ends_the_call_and_lets_the_microphone_go(self):
+        self.converse()
+        self.send('dinle')
+        self.until('dinliyor')
+        self.lines.put(None)
+        self.thread.join(5)
+        self.assertFalse(self.thread.is_alive())
+        self.assertEqual((self.recorder.stream, self.recorder.stops), (None, 1))
+        self.assertIsNone(self.helper.FEED)
+
+    def test_a_model_that_will_not_load_is_said(self):
+        def broken(_state, _config, _report=None):
+            raise RuntimeError('CUDA failed with error out of memory')
+        self.helper.load_model = broken
+        trouble = self.converse(_until='hata')
+        self.assertEqual(trouble['neden'], 'model')
+        self.assertTrue(trouble['mesaj'])
+
+    def test_the_apps_sound_is_16_bit_samples_in_base64(self):
+        np = require_numpy(self)
+        import base64
+        feed, got = self.helper.PushFeed(), []
+        feed.add(lambda block, frames, _time, _status: got.append((block, frames)))
+        feed.push(base64.b64encode(np.array([0, 16384, -32768], dtype='<i2').tobytes()).decode('ascii'))
+        self.assertEqual(len(got), 1)
+        block, frames = got[0]
+        self.assertEqual((block.shape, frames, block.dtype.name), ((3, 1), 3, 'float32'))
+        self.assertEqual(block[:, 0].tolist(), [0.0, 0.5, -1.0])
+        for bad in ('bu ses değil!', 12, None, 'AA'[:1]):
+            feed.push(bad)
+        feed.push(base64.b64encode(b'\x01\x00\x02').decode('ascii'))  # half a sample at the end is dropped
+        self.assertEqual([frames for _block, frames in got], [3, 1])
+        feed.close()
+        feed.push(base64.b64encode(b'\x01\x00').decode('ascii'))
+        self.assertEqual(len(got), 2, 'closed: nobody listens')
+
+    def test_the_engine_starts_the_helper_on_its_own_stdin_and_stdout(self):
+        state = Path(self.tmp.name) / 'state'
+        seen = {}
+
+        def run(command, **options):
+            seen.update(command=command, **options)
+            return types.SimpleNamespace(returncode=3)
+        self.assertEqual(ses.start_call(state, run=run), 3)
+        self.assertEqual(seen['command'][-1], '--sohbet')
+        self.assertIs(seen['stdin'], sys.stdin)
+        self.assertIs(seen['stdout'], sys.stdout)
+        self.assertIn(ses.SES_ENV, seen['env'])
+        with self.assertRaises(SystemExit) as raised:
+            ses.main(['sohbet'], state=state)
+        self.assertIn('ses kur', str(raised.exception))
+
+
 class RecorderTest(unittest.TestCase):
     """The helper's microphone on real sample arrays (numpy, which the engine's own Python may lack)."""
 

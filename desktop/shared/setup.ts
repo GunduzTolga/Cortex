@@ -34,6 +34,8 @@ export interface VoiceStatus {
   cpuModel?: CpuModel | null;
   /** The card writes with an earlier version's larger model file (the full large-v3-turbo): setting voice typing up again fetches the lighter one. */
   earlierModel?: boolean;
+  /** The engine holds a voice call with the desktop app (`ses sohbet`); false from one before it. */
+  calls?: boolean;
 }
 
 /** The wake phrases there are: Pyn's name first, or last, or either of the two ('ikisi'). */

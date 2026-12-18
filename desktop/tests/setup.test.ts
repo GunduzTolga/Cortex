@@ -89,7 +89,9 @@ test('the voice status is the engine’s, the model by its name only', () => {
     readsFiles: true,
     cpuModel: null,
     earlierModel: false,
+    calls: false,
   });
+  assert.equal(voiceOf({ kurulu: true, sohbet: true })?.calls, true, 'an engine that holds a voice call says so');
   assert.equal(voiceOf({ kurulu: true, dosya_okur: false })?.readsFiles, false, 'a whisper.cpp setup that cannot open a voice note yet');
   // 30 October: the card's model became one half the size; a setup made before writes with the earlier one until set up again.
   assert.equal(voiceOf({ kurulu: true, motor: 'vulkan', eski_model: true })?.earlierModel, true);

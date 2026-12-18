@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { CortexApi } from '../shared/api';
 import type { BrowserLinkStatus } from '../shared/browserLink';
 import type { PanelState } from '../shared/browserPanel';
+import type { VoiceCallEvent } from '../shared/voiceCall';
 import type { CliId } from '../shared/chat';
 import type { GithubStatus } from '../shared/github';
 import type { TailnetStatus } from '../shared/pairing';
@@ -83,6 +84,7 @@ const api: CortexApi = {
     list: () => invoke('chat:list'),
     open: (id) => invoke('chat:open', id),
     send: (id, cli, text, attachments, page, unguarded) => invoke('chat:send', id, cli, text, attachments, page, unguarded),
+    sendSpoken: (id, cli, text) => invoke('chat:sendSpoken', id, cli, text),
     attach: (name, data) => invoke('chat:attach', name, data),
     cancel: (id) => invoke('chat:cancel', id),
     answer: (id, permission, option) => invoke('chat:answer', id, permission, option),
@@ -133,6 +135,12 @@ const api: CortexApi = {
     dropPage: (id) => invoke('browserPanel:dropPage', id),
     forget: () => invoke('browserPanel:forget'),
     state: () => invoke('browserPanel:state'),
+  },
+  voiceCall: {
+    start: () => invoke('voiceCall:start'),
+    listen: () => invoke('voiceCall:listen'),
+    hold: (release) => invoke('voiceCall:hold', release === true),
+    end: () => invoke('voiceCall:end'),
   },
   browserLink: {
     status: () => invoke('browserLink:status'),
@@ -190,6 +198,7 @@ const api: CortexApi = {
     tailnet: (handler) => listen<TailnetStatus>('tailnet:status', handler),
     browserLink: (handler) => listen<BrowserLinkStatus>('browserLink:status', handler),
     browserPanel: (handler) => listen<PanelState>('browserPanel:state', handler),
+    voiceCall: (handler) => listen<VoiceCallEvent>('voiceCall:event', handler),
     chat: (handler) => listen('chat:event', handler),
     authChanged: (handler) => listen<CliId | null>('chat:authChanged', (cli) => handler(typeof cli === 'string' ? cli : null)),
     toolsFound: (handler) => subscribe('chat:toolsFound', handler),

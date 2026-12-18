@@ -19,6 +19,7 @@ import { LOCAL_IDS, type Protocol, isServer, launchFor, listClis, protocolOf, re
 import { findLocal } from './localModels';
 import { CHAT_TOOLS, readSettings } from './settings';
 import { vaultSettled } from './setup';
+import { SPOKEN_NOTE } from '../../shared/voiceCall';
 
 export { ChatRefusal } from './chatKit';
 export { scrubberFor, shownPath } from './chatKit';
@@ -671,8 +672,10 @@ export function browserChat(conversation: unknown): string | null {
  * shows its title and address. `panelPage`: a page added from the browser beside the chat (services/browserPanel.ts),
  * read and kept in the main process and named by the window only by its id; it goes the same way, and the chat is not
  * marked as Cortex Browser's. `unguarded`: the person, warned, said to send such a page to a tool not held to asking.
+ * `spoken`: said in a voice call (shared/voiceCall.ts): the chat marks it, and the tool is asked, after the person's
+ * words, for an answer that reads well aloud.
  */
-export function sendChat(id: unknown, cli: unknown, message: unknown, attachments?: unknown, browser?: FromBrowser, panelPage?: LinkPage, unguarded = false): { id: string } {
+export function sendChat(id: unknown, cli: unknown, message: unknown, attachments?: unknown, browser?: FromBrowser, panelPage?: LinkPage, unguarded = false, spoken = false): { id: string } {
   const files = heldAttachments(attachments);
   if (typeof message !== 'string' || (!message.trim() && !files.length)) throw new ChatRefusal('An empty message is not sent.');
   const added = browser?.page ?? panelPage ?? null;
@@ -712,14 +715,14 @@ export function sendChat(id: unknown, cli: unknown, message: unknown, attachment
   const page = added;
   // Kept with the chat before its turn begins: every card from here on is one asked after a page.
   if (page) chat.stored.page = true;
-  emit(chat, { type: 'user', text: message, at: Date.now(), ...(files.length ? { attachments: files.map((one) => ({ name: one.name, kind: one.kind })) } : {}), ...(page ? { page: pageShown(page) } : {}) });
+  emit(chat, { type: 'user', text: message, at: Date.now(), ...(files.length ? { attachments: files.map((one) => ({ name: one.name, kind: one.kind })) } : {}), ...(page ? { page: pageShown(page) } : {}), ...(spoken ? { spoken: true as const } : {}) });
   if (!chat.stored.title) chat.stored.title = (message.trim() || files[0]?.name || '').replace(/\s+/g, ' ').slice(0, TITLE_MAX);
   chat.stored.updatedAt = Date.now();
   saveIndex();
   push({ chatId: chat.stored.id, summary: summaryOf(chat.stored) });
   setState(chat, { running: true });
   // The tool is told the page too, in its block; the chat keeps the person's words and the page's name (services/browserPage.ts).
-  void run(chat, page ? `${message}${pageBlock(page)}` : message, files);
+  void run(chat, `${message}${page ? pageBlock(page) : ''}${spoken ? SPOKEN_NOTE : ''}`, files);
   return { id: chat.stored.id };
 }
 

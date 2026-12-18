@@ -252,7 +252,8 @@ const obsidianBefore = fs.readFileSync(vaultNote('.obsidian/workspace.json'), 'u
 const software = process.platform === 'linux' || process.env.CORTEX_SOFTWARE === '1';
 // CORTEX_HEADLESS=1: Chromium's own headless platform, for a Linux machine with neither a display nor Xvfb (a server).
 // There no keyring is unlocked, so the run stops at "Pyn on a server" (its key is not saved): the checks before it hold.
-const launchArgs = ['.', `--user-data-dir=${userData}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...(process.env.CORTEX_HEADLESS === '1' ? ['--ozone-platform=headless'] : []), ...(software ? ['--disable-gpu'] : [])];
+// Chromium's own stand-in microphone, a tone, for the voice call's recording window (it asks for nothing on screen).
+const launchArgs = ['.', `--user-data-dir=${userData}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...(process.env.CORTEX_HEADLESS === '1' ? ['--ozone-platform=headless'] : []), ...(software ? ['--disable-gpu'] : [])];
 const launchEnv = {
   ...process.env,
   // Electron refuses to be Electron with this set, and Playwright waits out its timeout on a launch that technically succeeded.
@@ -294,7 +295,9 @@ let app = await launch();
 async function shoot(name) {
   try {
     const png = await app.evaluate(async ({ BrowserWindow }) => {
-      const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage();
+      // The app's window, not the hidden one that records for a voice call (services/micWindow.ts).
+      const windows = BrowserWindow.getAllWindows();
+      const image = await (windows.find((one) => one.webContents.getURL().endsWith('/dist/index.html')) ?? windows[0]).webContents.capturePage();
       return image.toPNG().toString('base64');
     });
     fs.writeFileSync(path.join(shots, name), Buffer.from(png, 'base64'));
@@ -355,9 +358,48 @@ if args[:2] == ['ses', 'ayar'] and '--uyandirma-sozu' in args:
 phrase = open(said, encoding='utf-8').read() if os.path.exists(said) else 'pyn not al'
 if args[:2] == ['yakala', 'durum']:
     print(json.dumps({'status': 'tamam', 'kurulu': True}))
+elif args[:2] == ['ses', 'sohbet']:
+    # The voice call (the helper's converse): warm at once; once a second of the app's sound has come while it
+    # listens, it says it heard "merhaba sesli". What it is sent is logged in sohbet.log: commands, and the sound.
+    def say(**event):
+        sys.stdout.write(json.dumps(event, ensure_ascii=False) + '\n')
+        sys.stdout.flush()
+    talk = open(os.path.join(folder, 'sohbet.log'), 'a', encoding='utf-8')
+    say(olay='yukleniyor')
+    say(olay='hazir', aciklama='small (işlemci)', mikrofon=None)
+    listening, heard, told = False, 0, False
+    for line in sys.stdin:
+        try:
+            word = json.loads(line)
+        except ValueError:
+            continue
+        if 'ses' in word:
+            if listening:
+                heard += 1
+                if heard == 1:
+                    talk.write('ses\n')
+                    talk.flush()
+                if heard >= 33 and not told:
+                    told = True
+                    say(olay='seviye', deger=0.5, konusma=True)
+                    say(olay='duydu', tur=1)
+                    say(olay='metin', metin='merhaba sesli', tur=1, devam=False)
+            continue
+        talk.write(str(word.get('komut')) + '\n')
+        talk.flush()
+        if word.get('komut') == 'dinle':
+            listening, heard = True, 0
+            say(olay='dinliyor')
+        elif word.get('komut') == 'dur':
+            listening = False
+        elif word.get('komut') == 'kapat':
+            break
+    talk.write('bitti\n')
+    talk.close()
 elif args[:1] == ['ses']:
     print(json.dumps({'kurulu': True, 'acik': True, 'uyandirma': False, 'otomatik_dinle': True, 'motor': 'vulkan',
-                      'model': 'large-v3-turbo (ekran kartı, Vulkan)', 'komutlar': commands, 'adla_kaydet': ['gönder', 'tamam'], 'uyandirma_sozu': phrase}, ensure_ascii=False))
+                      'model': 'large-v3-turbo (ekran kartı, Vulkan)', 'komutlar': commands, 'adla_kaydet': ['gönder', 'tamam'], 'uyandirma_sozu': phrase,
+                      'sohbet': True}, ensure_ascii=False))
 else:
     print('bilinmeyen komut', file=sys.stderr)
     sys.exit(2)
@@ -396,7 +438,7 @@ const windowAlone = await page.evaluate(async () => {
   });
   return { node: typeof require + typeof process, bridge: Object.keys(window.cortex).sort(), fetched, image, opened: window.open('https://example.com/') === null };
 });
-check('the page has no node in it, and only the bridge', windowAlone.node === 'undefinedundefined' && windowAlone.bridge.join(',') === 'bootstrap,browserLink,browserPanel,chat,github,hermes,mcp,notes,office,on,settings,setup,tailnet,telegram,update,vault,vaultSync');
+check('the page has no node in it, and only the bridge', windowAlone.node === 'undefinedundefined' && windowAlone.bridge.join(',') === 'bootstrap,browserLink,browserPanel,chat,github,hermes,mcp,notes,office,on,settings,setup,tailnet,telegram,update,vault,vaultSync,voiceCall');
 check('it reaches nothing on the network: no request, no image', windowAlone.fetched === 'blocked' && windowAlone.image === 'blocked');
 check('and opens no window of its own', windowAlone.opened && app.windows().length === 1);
 
@@ -1616,6 +1658,62 @@ check('the report window is gone: the app has its one window', (await setInMain(
 await page.locator('[data-browser-close]').click();
 shop.close();
 fs.rmSync(pynDownloads, { recursive: true, force: true });
+
+/*
+  Talking with Pyn (shared/voiceCall.ts): a chat offers a voice call where the vault engine's voice typing holds one.
+  The engine is stood in for (voiceStandIn's `ses sohbet`); the microphone is Chromium's stand-in, a tone, recorded by
+  the hidden recording window as a real one is. What the helper says was heard goes to the chat as a spoken message,
+  the tool is asked for an answer that reads well aloud, and once the answer is over the call listens again. Muted, the
+  helper is told to stop listening; ended, its input is closed and it ends. Windows only, as voice typing is.
+*/
+if (process.platform === 'win32' && (await page.evaluate(() => window.cortex.setup.status())).python) {
+  console.log('\nTalking with Pyn');
+  const talkDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-e2e-sesli-'));
+  const talkLog = () => (fs.existsSync(path.join(talkDir, 'sohbet.log')) ? fs.readFileSync(path.join(talkDir, 'sohbet.log'), 'utf8').trim().split('\n') : []);
+  fs.writeFileSync(vaultNote('beyin.py'), voiceStandIn(talkDir));
+  fs.writeFileSync(vaultNote('.beyin-version'), '1.99.0\n');
+  // The settings read the voice status anew.
+  await page.keyboard.press('Control+,');
+  await page.waitForTimeout(1_500);
+  await page.keyboard.press('Escape');
+  await page.locator('[data-chat-new]').click();
+  await page.locator('[data-chat-chip="cli"]').click();
+  await page.locator('[data-chat-choice="test-claude"]').click();
+  const talk = page.locator('[data-voice-start]');
+  check('a chat offers a voice call where the engine’s voice typing holds one', await shownSoon(talk, 15_000));
+  await talk.click();
+  const listening = await shownSoon(page.locator('[data-voice-call="listening"]'), 20_000);
+  check('the call takes the message field’s place, Pyn’s orb listening once the helper is warm', listening && (await page.locator('[data-chat-input]').count()) === 0, talkLog().join(' '));
+  await shoot('13f-sesli-sohbet.png');
+  check('the microphone is held for it and its sound reaches the helper', await soon(() => talkLog().includes('ses'), 15_000), talkLog().join(' '));
+  check(
+    'what was said goes to the chat as a spoken message, and the tool is asked for an answer to be read aloud',
+    (await shownSoon(page.locator('[data-chat-user]', { hasText: 'merhaba sesli' }), 15_000)) &&
+      (await page.locator('[data-chat-user-spoken]').count()) === 1 &&
+      (await shownSoon(page.locator('[data-chat-text]', { hasText: 'sesli: evet.' }))),
+  );
+  check(
+    'once the answer is over it listens again; while Pyn answered, nothing heard was sent',
+    (await shownSoon(page.locator('[data-voice-call="listening"]'), 40_000)) && (await soon(() => talkLog().filter((one) => one === 'dinle').length === 2, 10_000)),
+    talkLog().join(' '),
+  );
+  await shoot('13f-sesli-sohbet-cevap.png');
+  await page.locator('[data-voice-mute]').click();
+  check(
+    'muted, the helper is told to stop listening and the orb says so',
+    (await page.locator('[data-voice-mute]').getAttribute('aria-pressed')) === 'true' && (await soon(() => talkLog().filter((one) => one === 'dur').length >= 2, 5_000)),
+    talkLog().join(' '),
+  );
+  await page.locator('[data-voice-end]').click();
+  check(
+    'ended, the message field is back and the helper’s input is closed: it ends',
+    (await shownSoon(page.locator('[data-chat-input]'))) && (await page.locator('[data-voice-call]').count()) === 0 && (await soon(() => talkLog().includes('bitti'), 10_000)),
+    talkLog().join(' '),
+  );
+  fs.rmSync(vaultNote('beyin.py'));
+  fs.rmSync(vaultNote('.beyin-version'));
+  fs.rmSync(talkDir, { recursive: true, force: true });
+}
 
 /*
   Cortex Browser's link (electron/services/browserLink.ts, shared/browser-link-contract.json): a browser on this

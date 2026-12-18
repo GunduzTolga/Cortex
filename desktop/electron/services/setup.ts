@@ -13,6 +13,7 @@ import { refreshPath } from './clis';
 import { forgetPythonVerdicts, type PythonLaunch, pythonOf, pythonWanting, usablePython } from './localChat';
 import { readOwner, restartingListener, type YakalaOwner } from './microphone';
 import { readSettings } from './settings';
+import type { CallLaunch } from './voiceCall';
 
 /**
  * Cortex set up from the app, so that nobody types an install command
@@ -422,6 +423,8 @@ export function voiceOf(result: Record<string, unknown>): VoiceStatus | null {
     readsFiles: result.dosya_okur !== false,
     cpuModel: CPU_MODELS.includes(result.islemci_modeli as CpuModel) ? (result.islemci_modeli as CpuModel) : null,
     earlierModel: result.eski_model === true,
+    // An engine from before the voice call does not say: no call is offered that it would refuse.
+    calls: result.sohbet === true,
   };
 }
 
@@ -604,6 +607,22 @@ export function openNoteWindow(): boolean {
   child.on('error', () => undefined);
   child.unref();
   return true;
+}
+
+/**
+ * The voice call's helper (services/voiceCall.ts): the vault engine's `beyin.py ses sohbet`, which runs the voice
+ * helper on its own input and output. Where voice typing is (Windows); null without a vault or a Python.
+ */
+export function voiceCallLaunch(): CallLaunch | null {
+  const vault = vaultOrNull();
+  const python = pythonOf();
+  if (!vault || !python || process.platform !== 'win32') return null;
+  return {
+    command: python.command,
+    args: [...python.args, path.join(vault, 'beyin.py'), 'ses', 'sohbet'],
+    cwd: vault,
+    env: childEnv({ PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' }),
+  };
 }
 
 function vaultOrNull(): string | null {

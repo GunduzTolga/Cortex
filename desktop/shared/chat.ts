@@ -129,7 +129,8 @@ export type PermissionKind = 'allow_once' | 'allow_always' | 'reject_once' | 're
 /** What a chat shows, in the order it happened. */
 export type ChatEvent =
   /** `page`: a web page added to the message in Cortex Browser, by its title and address; its text went to the tool and is not kept here. */
-  | { type: 'user'; text: string; at: number; attachments?: Array<{ name: string; kind: 'image' | 'file' }>; page?: { title: string; url: string } }
+  /** `spoken`: said in a voice call, written by the local Whisper (shared/voiceCall.ts). */
+  | { type: 'user'; text: string; at: number; attachments?: Array<{ name: string; kind: 'image' | 'file' }>; page?: { title: string; url: string }; spoken?: true }
   /** A piece of the answer, to be added to the message of that id. */
   | { type: 'text'; id: string; text: string }
   /** A piece of the CLI's thinking, shown folded. */
@@ -189,6 +190,8 @@ export interface ChatApi {
    * the person, warned, said to send it to a tool not held to asking after a page (PAGE_HELD_CLIS).
    */
   send(id: string | null, cli: CliId, text: string, attachments?: string[], page?: string, unguarded?: boolean): Promise<{ id: string }>;
+  /** What was said in a voice call, as a message (shared/voiceCall.ts). */
+  sendSpoken(id: string | null, cli: CliId, text: string): Promise<{ id: string }>;
   /** A file's bytes (base64) kept for a message to come; at most 20 MB. */
   attach(name: string, data: string): Promise<ChatAttachment>;
   cancel(id: string): Promise<void>;

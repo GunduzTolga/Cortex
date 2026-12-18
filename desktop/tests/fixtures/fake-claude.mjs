@@ -93,6 +93,8 @@ async function turn(text) {
   send({ type: 'assistant', message: { id: 'msg_sub', model: 'claude-haiku-5-5', role: 'assistant', content: [{ type: 'text', text: 'SUBAGENT' }] }, parent_tool_use_id: 'toolu_task', session_id: session });
   send({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: `Read file ${note}`, is_error: false }] }, parent_tool_use_id: null, session_id: session });
   let said = '';
+  // A message said in a voice call comes with the note asking for an answer that reads well aloud (shared/voiceCall.ts).
+  if (text.includes('Said aloud in a voice call')) said += 'sesli: evet. ';
   if (text.includes('plan')) {
     send({ type: 'assistant', message: { id: 'msg_p', model: 'claude-haiku-5-5', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_todo', name: 'TodoWrite', input: { todos: [{ content: 'Notu oku', status: 'completed' }, { content: 'Özet yaz', status: 'in_progress' }] } }] }, parent_tool_use_id: null, session_id: session });
   }

@@ -111,6 +111,42 @@ a {
   animation: rise 0.22s ease-out both;
 }
 
+/* The voice call's orb (src/chat/VoiceCall.tsx): it grows with the voice while it listens, breathes while Pyn speaks,
+   and a ring turns around it while the words are written or the answer thought. */
+.voice-orb {
+  background: radial-gradient(circle at 34% 28%, #fff 0%, var(--color-accent) 48%, var(--color-accent-2) 100%);
+  box-shadow: 0 6px 18px -6px var(--color-accent-2);
+}
+.voice-orb[data-orb='speaking'] {
+  animation: voice-breathe 1.15s ease-in-out infinite;
+}
+.voice-orb[data-orb='asking'] {
+  background: radial-gradient(circle at 34% 28%, #fff 0%, var(--color-warn) 55%, var(--color-bad) 100%);
+}
+.voice-orb[data-orb='muted'] {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+.voice-orb-ring[data-orb='thinking'] {
+  background: conic-gradient(from 0deg, transparent 0 55%, var(--color-accent) 80%, var(--color-accent-2) 100%);
+  -webkit-mask: radial-gradient(circle, transparent 60%, #000 62%);
+  mask: radial-gradient(circle, transparent 60%, #000 62%);
+  animation: voice-turn 1.1s linear infinite;
+}
+.voice-orb-ring[data-orb='listening'] {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 35%, transparent);
+}
+@keyframes voice-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.13); }
+}
+@keyframes voice-turn {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-orb, .voice-orb-ring { animation: none !important; }
+}
+
 /* ── Paper and ink: Krewgent's palette, as it was ─────────────────────────── */
 @theme {
   --color-white: #f3efe4;

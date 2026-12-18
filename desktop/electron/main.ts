@@ -15,6 +15,7 @@ import { startVaultSync, syncBeforeQuit } from './services/vaultSync';
 import { startTailnet } from './services/tailnet';
 import { startMicrophoneWord, stopMicrophoneWord } from './services/microphone';
 import { startMicCapture, stopMicCapture } from './services/micWindow';
+import { endVoiceCall } from './services/voiceCall';
 import { keepStartWithWindows, listeningNow, startTray, trayNotice } from './services/tray';
 import { WINDOW_DEFAULT, WINDOW_MIN, keepWindowState, readWindowState, windowSizesFor } from './services/windowState';
 import { SHOW_ANYWAY_MS, failedLoadStep } from './services/pageLoad';
@@ -659,6 +660,7 @@ app.on('before-quit', (event) => {
   // A browser connected is told Cortex is closing, before the chats are stopped.
   stopBrowserLink();
   stopMicrophoneWord();
+  endVoiceCall();
   stopMicCapture();
   stopWatching();
 });

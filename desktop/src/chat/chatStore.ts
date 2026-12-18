@@ -71,6 +71,8 @@ interface ChatState {
   /** `again`: a failed message sent once more, which leaves what is being typed in the field as it is. */
   /** `page`: the id of a page added from the browser beside the chat (src/chat/browserPanelStore.ts). */
   send(text: string, again?: boolean, attachments?: string[], page?: string, unguarded?: boolean): Promise<boolean>;
+  /** What was said in a voice call, sent to the chat in front (or a new one): the chat's id, null when it was not sent. */
+  sendSpoken(text: string): Promise<string | null>;
   cancel(): void;
   answer(permission: string, option: string | null): void;
   /** A setting chosen: the chat in front's; or, for a new chat, one it is offered before its first message, which begins it (a Hermes session continued). */
@@ -331,6 +333,24 @@ export const useChat = create<ChatState>((set, get) => {
       } catch (err) {
         set({ error: messageOf(err) });
         return false;
+      }
+    },
+
+    async sendSpoken(text) {
+      const { active, cli } = get();
+      const chatCli = active ? get().chats.find((one) => one.id === active)?.cli : cli;
+      if (!chatCli || !text.trim()) return null;
+      try {
+        const { id } = await window.cortex.chat.sendSpoken(active, chatCli, text);
+        if (!get().open[id]) {
+          const opened = await window.cortex.chat.open(id);
+          set((state) => ({ open: { ...state.open, [id]: fromOpened(opened) } }));
+        }
+        set({ active: id, error: null });
+        return id;
+      } catch (err) {
+        set({ error: messageOf(err) });
+        return null;
       }
     },
 

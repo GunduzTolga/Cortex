@@ -58,11 +58,20 @@ function write(text: string, file = microphoneFile(), patient = false): void {
 }
 
 let timer: NodeJS.Timeout | null = null;
+/** A voice call holds the microphone (services/voiceCall.ts): the wake listener rests, or "Hey Pyn" said to Pyn in the call would open yakala. */
+let calling = false;
 
 /** Said now, with the settings as they are: at every beat, and at once when the person allows it or takes it back, or changes the language. */
 export function sayMicrophone(): void {
   if (process.platform !== 'win32' || !timer) return;
-  write(microphoneWord(readSettings().wakeConsent, false, Date.now(), languageNow()));
+  write(microphoneWord(readSettings().wakeConsent && !calling, false, Date.now(), languageNow()));
+}
+
+/** A voice call began or ended: the wake listener told at once. */
+export function callHoldsMicrophone(on: boolean): void {
+  if (calling === on) return;
+  calling = on;
+  sayMicrophone();
 }
 
 /** Saying it, from the app's start until it quits. */

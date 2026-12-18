@@ -132,6 +132,21 @@ test('a message to Claude Code gets its answer streamed in pieces, its steps wit
   assert.deepEqual(linesIn(log).find((one) => one.in?.type === 'control_request')?.in, { type: 'control_request', request_id: (linesIn(log).find((one) => one.in?.type === 'control_request')?.in as { request_id: string }).request_id, request: { subtype: 'initialize', hooks: { PreToolUse: [{ hookCallbackIds: ['cortex_page'] }] }, sdkMcpServers: ['pyn-browser'] } });
 });
 
+test('what is said in a voice call is a message the chat marks as spoken, and the tool is asked for an answer to be read aloud', async () => {
+  useVault();
+  const { id } = sendChat(null, 'test-claude', 'merhaba', undefined, undefined, undefined, false, true);
+  assert.deepEqual(await doneOf(id), { type: 'done', reason: 'end_turn' });
+  const events = eventsOf(id);
+  const user = events.find((one) => one.type === 'user');
+  assert.equal(user?.type === 'user' && user.text, 'merhaba', 'the chat keeps the person’s words only');
+  assert.equal(user?.type === 'user' && user.spoken, true);
+  assert.ok(textOf(events).startsWith('sesli: evet.'), 'the tool was told');
+  const typed = sendChat(null, 'test-claude', 'merhaba');
+  await doneOf(typed.id);
+  assert.ok(!textOf(eventsOf(typed.id)).includes('sesli'), 'a typed message is not');
+  assert.ok(!eventsOf(typed.id).some((one) => one.type === 'user' && one.spoken));
+});
+
 test('Pyn’s browser tools reach Claude Code on its own channel; once a page is read into the chat, a step it was allowed beforehand is asked', async () => {
   useVault();
   // The browser beside the chat, with a page whose script answers as Pyn's would.

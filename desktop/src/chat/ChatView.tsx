@@ -11,6 +11,8 @@ import { noteFor, useNotes } from '../notes/notesStore';
 import { useConfirm, usePrompt } from '../notes/NotesMenus';
 import { useApp } from '../store/app';
 import { useSetup } from '../store/setup';
+import { VoiceCallDock } from './VoiceCall';
+import { useVoiceCall } from './voiceCallStore';
 import { useView } from '../store/view';
 import { Button, Spinner } from '../ui/ui';
 import { BrowserPane } from './BrowserPane';
@@ -216,6 +218,9 @@ export function ChatView({ visible }: { visible: boolean }) {
   // The browser beside the chat (src/chat/BrowserPane.tsx): shown, the page takes the room and the chat narrows beside it.
   const browserShown = useBrowserPanel((s) => s.shown);
   const addedPage = useBrowserPanel((s) => s.page);
+  // A voice call takes the message field's place; one is offered where the engine's voice typing holds calls.
+  const calling = useVoiceCall((s) => s.phase !== 'off');
+  const canTalk = useSetup((s) => Boolean(s.status?.voice?.installed && s.status.voice.calls));
 
   useEffect(() => {
     void useChat.getState().boot();
@@ -307,45 +312,49 @@ export function ChatView({ visible }: { visible: boolean }) {
     );
   }
   const available = clis.filter((one) => one.available);
-  const composer = (big: boolean) => (
-    <Composer
-      big={big}
-      focusKey={`${draftKey}:${visible}`}
-      chatKey={draftKey}
-      draft={drafts[draftKey] ?? ''}
-      onDraft={(text) => state.setDraft(draftKey, text)}
-      onSend={async (text, attachments) => {
-        // A page to a tool not held to asking after it goes only when the person, warned, says so (electron/services/chat.ts).
-        const tool = summary?.cli ?? cli;
-        let unguarded = false;
-        if (addedPage && tool && !PAGE_HELD_CLIS.includes(tool)) {
-          const name = clis.find((one) => one.id === tool)?.name ?? toolName(tool, t) ?? tool;
-          const yes = await askFirst({ title: t('browser.unguarded.title'), detail: t('browser.unguarded.body', { tool: name }), action: t('browser.unguarded.send') });
-          if (!yes) return false;
-          unguarded = true;
-        }
-        const sent = await state.send(text, false, attachments, addedPage?.id, unguarded);
-        if (sent && addedPage) useBrowserPanel.getState().pageSent();
-        return sent;
-      }}
-      page={addedPage}
-      onDropPage={() => useBrowserPanel.getState().dropPage()}
-      onStop={() => state.cancel()}
-      running={Boolean(chat?.running)}
-      clis={clis}
-      cli={summary?.cli ?? cli}
-      onCli={(id) => state.setCli(id)}
-      cliFixed={Boolean(summary)}
-      options={chat?.options ?? (summary || state.offeredCli !== cli ? [] : state.offered)}
-      onOption={(option, value) => void state.setOption(option, value)}
-      usage={usage}
-      asked={asked}
-      onAnswer={(option) => asked && state.answer(asked.id, option)}
-      visible={visible}
-      auth={state.auth}
-      onAuth={() => state.openAuth(summary?.cli ?? cli ?? undefined)}
-    />
-  );
+  const composer = (big: boolean) =>
+    calling ? (
+      <VoiceCallDock big={big} />
+    ) : (
+      <Composer
+        big={big}
+        focusKey={`${draftKey}:${visible}`}
+        chatKey={draftKey}
+        draft={drafts[draftKey] ?? ''}
+        onDraft={(text) => state.setDraft(draftKey, text)}
+        onSend={async (text, attachments) => {
+          // A page to a tool not held to asking after it goes only when the person, warned, says so (electron/services/chat.ts).
+          const tool = summary?.cli ?? cli;
+          let unguarded = false;
+          if (addedPage && tool && !PAGE_HELD_CLIS.includes(tool)) {
+            const name = clis.find((one) => one.id === tool)?.name ?? toolName(tool, t) ?? tool;
+            const yes = await askFirst({ title: t('browser.unguarded.title'), detail: t('browser.unguarded.body', { tool: name }), action: t('browser.unguarded.send') });
+            if (!yes) return false;
+            unguarded = true;
+          }
+          const sent = await state.send(text, false, attachments, addedPage?.id, unguarded);
+          if (sent && addedPage) useBrowserPanel.getState().pageSent();
+          return sent;
+        }}
+        page={addedPage}
+        onDropPage={() => useBrowserPanel.getState().dropPage()}
+        onStop={() => state.cancel()}
+        running={Boolean(chat?.running)}
+        clis={clis}
+        cli={summary?.cli ?? cli}
+        onCli={(id) => state.setCli(id)}
+        cliFixed={Boolean(summary)}
+        options={chat?.options ?? (summary || state.offeredCli !== cli ? [] : state.offered)}
+        onOption={(option, value) => void state.setOption(option, value)}
+        usage={usage}
+        asked={asked}
+        onAnswer={(option) => asked && state.answer(asked.id, option)}
+        visible={visible}
+        auth={state.auth}
+        onAuth={() => state.openAuth(summary?.cli ?? cli ?? undefined)}
+        onTalk={canTalk ? () => void useVoiceCall.getState().start() : undefined}
+      />
+    );
 
   const corner =
     'flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-paper-2 px-2.5 py-1 text-[11.5px] text-zinc-500 shadow-[0_1px_2px_rgba(27,23,18,0.06)] hover:border-zinc-400 hover:text-darkDelegation';

@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'el
 import type { AppNotice, AppUpdate, BootstrapPayload, WindowSettings } from '../shared/api';
 import { onSettingsUnsaved, readSettings, settingsUnreadable, settingsUnsaved, tidyName, updateSettings } from './services/settings';
 import { applyTheme } from './services/theme';
-import { restartingListener, sayMicrophone } from './services/microphone';
+import { callHoldsMicrophone, restartingListener, sayMicrophone } from './services/microphone';
 import { currentListener, expectVoiceTurn, onHelperChange, startWithWindows, trayChanged } from './services/tray';
 import { defaultVaultDir, setVault, vaultStatus } from './services/vault';
 import * as auth from './services/auth';
@@ -23,7 +23,8 @@ import * as telegram from './services/telegram';
 import * as vaultSync from './services/vaultSync';
 import * as vaultNotes from './services/vaultNotes';
 import { installUpdate, onUpdateTrouble, pendingUpdate, quietFile, startUpdates, updatesSwitchedOn, updatesWanted } from './services/updater';
-import { isMicWindow } from './services/micWindow';
+import { callMicrophone, isMicWindow } from './services/micWindow';
+import * as voiceCall from './services/voiceCall';
 
 /**
  * What the window can ask, and nothing else (shared/api.ts, electron/preload.ts).
@@ -292,6 +293,25 @@ export function registerIpc(): void {
   handle('browserPanel:dropPage', (id) => browserPanel.dropPanelPage(id));
   handle('browserPanel:forget', () => browserPanel.forgetPanel());
   handle('browserPanel:state', () => browserPanel.panelState());
+  // The voice call (services/voiceCall.ts, shared/voiceCall.ts): the wake listener rests while it holds the microphone.
+  handle('voiceCall:start', () => {
+    try {
+      voiceCall.startVoiceCall(
+        setup.voiceCallLaunch(),
+        callMicrophone,
+        (event) => {
+          if (event.type === 'ended') callHoldsMicrophone(false);
+          broadcast('voiceCall:event', event);
+        },
+        () => readSettings().language === 'en',
+      );
+    } finally {
+      callHoldsMicrophone(voiceCall.inVoiceCall());
+    }
+  });
+  handle('voiceCall:listen', () => voiceCall.listenVoiceCall());
+  handle('voiceCall:hold', (release) => voiceCall.holdVoiceCall(release === true));
+  handle('voiceCall:end', () => voiceCall.endVoiceCall());
   handle('chat:clis', () => chat.listChatClis());
   handle('chat:list', () => {
     const chats = chat.listChats();
@@ -327,6 +347,7 @@ export function registerIpc(): void {
     browserPanel.dropPanelPage(page);
     return sent;
   });
+  handle('chat:sendSpoken', (id, cli, text) => chat.sendChat(id, cli, text, undefined, undefined, undefined, false, true));
   handle('chat:attach', (name, data) => keepAttachment(name, data));
   handle('chat:cancel', (id) => chat.cancelChat(id));
   handle('chat:answer', (id, permission, option) => chat.answerChat(id, permission, option));
