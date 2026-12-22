@@ -61,6 +61,15 @@ function broadcast(channel: string, payload: unknown): void {
   }
 }
 
+/**
+ * The app's window goes on drawing while a voice call goes on: minimized or behind another, Chromium stops its frames,
+ * and the answer, which the chat takes in a frame at a time (src/chat/chatStore.ts), would not be said until the window
+ * was brought back.
+ */
+function keepDrawing(on: boolean): void {
+  for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed() && !isMicWindow(win)) win.webContents.setBackgroundThrottling(!on);
+}
+
 /** A word for the window from work it did not ask for and does not wait on (yakala moved): said in a toast. */
 function notice(word: AppNotice): void {
   broadcast('app:notice', word);
@@ -300,16 +309,20 @@ export function registerIpc(): void {
         setup.voiceCallLaunch(),
         callMicrophone,
         (event) => {
-          if (event.type === 'ended') callHoldsMicrophone(false);
+          if (event.type === 'ended') {
+            callHoldsMicrophone(false);
+            keepDrawing(false);
+          }
           broadcast('voiceCall:event', event);
         },
         () => readSettings().language === 'en',
       );
     } finally {
       callHoldsMicrophone(voiceCall.inVoiceCall());
+      keepDrawing(voiceCall.inVoiceCall());
     }
   });
-  handle('voiceCall:listen', () => voiceCall.listenVoiceCall());
+  handle('voiceCall:listen', (through) => voiceCall.listenVoiceCall(through === true));
   handle('voiceCall:hold', (release) => voiceCall.holdVoiceCall(release === true));
   handle('voiceCall:end', () => voiceCall.endVoiceCall());
   handle('voiceCall:say', (text, number, language) => {
@@ -351,7 +364,7 @@ export function registerIpc(): void {
     browserPanel.dropPanelPage(page);
     return sent;
   });
-  handle('chat:sendSpoken', (id, cli, text) => chat.sendChat(id, cli, text, undefined, undefined, undefined, false, true));
+  handle('chat:sendSpoken', (id, cli, text, heard) => chat.sendChat(id, cli, text, undefined, undefined, undefined, false, true, typeof heard === 'string' ? heard : undefined));
   handle('chat:attach', (name, data) => keepAttachment(name, data));
   handle('chat:cancel', (id) => chat.cancelChat(id));
   handle('chat:answer', (id, permission, option) => chat.answerChat(id, permission, option));

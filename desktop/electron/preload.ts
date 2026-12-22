@@ -84,7 +84,7 @@ const api: CortexApi = {
     list: () => invoke('chat:list'),
     open: (id) => invoke('chat:open', id),
     send: (id, cli, text, attachments, page, unguarded) => invoke('chat:send', id, cli, text, attachments, page, unguarded),
-    sendSpoken: (id, cli, text) => invoke('chat:sendSpoken', id, cli, text),
+    sendSpoken: (id, cli, text, heard) => invoke('chat:sendSpoken', id, cli, text, heard),
     attach: (name, data) => invoke('chat:attach', name, data),
     cancel: (id) => invoke('chat:cancel', id),
     answer: (id, permission, option) => invoke('chat:answer', id, permission, option),
@@ -138,7 +138,7 @@ const api: CortexApi = {
   },
   voiceCall: {
     start: () => invoke('voiceCall:start'),
-    listen: () => invoke('voiceCall:listen'),
+    listen: (through) => invoke('voiceCall:listen', through === true),
     hold: (release) => invoke('voiceCall:hold', release === true),
     end: () => invoke('voiceCall:end'),
     say: (text, number, language) => invoke('voiceCall:say', text, number, language),

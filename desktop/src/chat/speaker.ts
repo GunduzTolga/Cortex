@@ -17,6 +17,14 @@ export interface CallVoice {
   say(sentences: readonly string[]): void;
   /** Quiet at once, nothing left to say. */
   stop(): void;
+  /**
+   * It can be spoken over: the window plays it, so the microphone's echo cancelling takes it out of what the person
+   * says. `pause` holds it where it is, `resume` goes on from there, `heard` is the last of it that was said aloud.
+   */
+  readonly spokenOver?: boolean;
+  pause?(): void;
+  resume?(): void;
+  heard?(): string;
   /** The call is over: what it holds let go. */
   close?(): void;
 }
@@ -130,11 +138,16 @@ export interface Player {
   play(samples: Int16Array, rate: number): number;
   /** Everything playing or waiting to, stopped. */
   stop(): void;
+  /** Held where it is, and what is given meanwhile with it; `resume` plays on from there. */
+  pause(): void;
+  resume(): void;
   close(): void;
 }
 
 /** How loud Pyn's voice is played: Piper writes every sentence as loud as it goes. */
 const VOLUME = 0.8;
+/** How long its voice fades before it is held, in seconds: cut in the middle of a wave, it clicks. */
+const FADE = 0.03;
 
 /** Pyn's voice played through the window's own audio: each piece starts where the one before ends. */
 export class WebAudioPlayer implements Player {
@@ -143,6 +156,8 @@ export class WebAudioPlayer implements Player {
   private playing = new Set<AudioBufferSourceNode>();
   /** When, in the context's time, what was given ends. */
   private endsAt = 0;
+  private held = false;
+  private holding: ReturnType<typeof setTimeout> | null = null;
 
   play(samples: Int16Array, rate: number): number {
     const seconds = samples.length / rate;
@@ -174,8 +189,34 @@ export class WebAudioPlayer implements Player {
     this.endsAt = 0;
   }
 
+  pause(): void {
+    if (this.held) return;
+    this.held = true;
+    const { context, gain } = this;
+    if (!context || !gain) return; // nothing played yet: made held (open)
+    gain.gain.setTargetAtTime(0, context.currentTime, FADE / 4);
+    this.holding = setTimeout(() => {
+      this.holding = null;
+      if (this.held) void context.suspend().catch(() => undefined);
+    }, FADE * 1000);
+  }
+
+  resume(): void {
+    if (!this.held) return;
+    this.held = false;
+    if (this.holding) clearTimeout(this.holding);
+    this.holding = null;
+    const { context, gain } = this;
+    if (!context || !gain) return;
+    gain.gain.cancelScheduledValues(context.currentTime);
+    gain.gain.setValueAtTime(VOLUME, context.currentTime);
+    void context.resume().catch(() => undefined);
+  }
+
   close(): void {
     this.stop();
+    if (this.holding) clearTimeout(this.holding);
+    this.holding = null;
     void this.context?.close().catch(() => undefined);
     this.context = null;
     this.gain = null;
@@ -190,7 +231,8 @@ export class WebAudioPlayer implements Player {
       this.gain.gain.value = VOLUME;
       this.gain.connect(this.context.destination);
       // A context made without the person's click may start suspended: the call was started by one.
-      if (this.context.state === 'suspended') void this.context.resume().catch(() => undefined);
+      if (this.held) void this.context.suspend().catch(() => undefined);
+      else if (this.context.state === 'suspended') void this.context.resume().catch(() => undefined);
     } catch {
       this.context = null;
     }
@@ -222,7 +264,8 @@ export interface VoiceSender {
  * Pyn's own voice (Piper): each sentence given to the voice helper, numbered, and its sound played as it comes, in
  * order. A sentence it cannot say (`voiceFailed`), or nothing from it for a while (VOICE_STALL), and Windows' voice
  * (`fallback`) says the rest of the call, once what was played is over. Stopped, the sound stops at once and what the
- * helper still had to say is dropped there and here: numbers below `floor` are not played.
+ * helper still had to say is dropped there and here: numbers below `floor` are not played. Held (`pause`, the person
+ * speaks), its sound waits where it is and what still comes waits behind it.
  */
 export class PiperSpeaker implements CallVoice {
   private given = 0;
@@ -241,13 +284,18 @@ export class PiperSpeaker implements CallVoice {
   private handTimer: ReturnType<typeof setTimeout> | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private stallTimer: ReturnType<typeof setTimeout> | null = null;
+  /** When it was held, in `now`'s time; null while it is not. */
+  private heldAt: number | null = null;
+  /** When each sentence of this answer began to be played, in order. */
+  private begun: Array<{ number: number; text: string; at: number }> = [];
 
   constructor(
     private readonly language: CallLanguage,
     private readonly send: VoiceSender,
     private readonly player: Player,
     private readonly fallback: CallVoice,
-    private readonly events: { started: () => void; idle: () => void },
+    /** `lost`: Windows' voice says the rest of the call, which the microphone would hear. */
+    private readonly events: { started: () => void; idle: () => void; lost?: () => void },
     private readonly now: () => number = () => Date.now(),
   ) {}
 
@@ -256,7 +304,42 @@ export class PiperSpeaker implements CallVoice {
   }
 
   get busy(): boolean {
-    return this.waiting.size > 0 || this.handing.length > 0 || this.now() < this.endsAt || this.fallback.busy;
+    return this.waiting.size > 0 || this.handing.length > 0 || this.clock() < this.endsAt || this.fallback.busy;
+  }
+
+  get spokenOver(): boolean {
+    return !this.broken;
+  }
+
+  pause(): void {
+    if (this.broken || this.heldAt !== null) return;
+    this.heldAt = this.now();
+    this.player.pause();
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = null;
+  }
+
+  resume(): void {
+    if (this.heldAt === null) return;
+    const held = this.now() - this.heldAt;
+    // What was still to play at the pause plays that much later; sound given meanwhile was put behind it.
+    if (this.endsAt > this.heldAt) this.endsAt += held;
+    for (const one of this.begun) if (one.at > this.heldAt) one.at += held;
+    this.heldAt = null;
+    this.player.resume();
+    if (this.handing.length) this.hand();
+    this.settle();
+  }
+
+  /** The last sentence begun: the person heard it, or the start of it. Empty when nothing was said yet. */
+  heard(): string {
+    const now = this.clock();
+    return this.begun.filter((one) => one.at < now).pop()?.text ?? '';
+  }
+
+  /** Now, as what is played counts it: while it is held no time passes. */
+  private clock(): number {
+    return this.heldAt ?? this.now();
   }
 
   say(sentences: readonly string[]): void {
@@ -276,7 +359,7 @@ export class PiperSpeaker implements CallVoice {
   }
 
   /** The helper's word on a sentence: a piece of its sound, its end, or that it could not be said. */
-  heard(event: VoiceCallEvent): void {
+  word(event: VoiceCallEvent): void {
     if (event.type !== 'voice' && event.type !== 'spoken' && event.type !== 'voiceFailed') return;
     if (event.number < this.floor || !this.waiting.has(event.number)) return;
     if (event.type === 'voiceFailed') {
@@ -285,7 +368,9 @@ export class PiperSpeaker implements CallVoice {
     }
     if (event.type === 'voice') {
       const seconds = this.player.play(samplesOf(event.samples), event.rate);
-      this.endsAt = Math.max(this.now(), this.endsAt) + seconds * 1000;
+      const starts = Math.max(this.clock(), this.endsAt);
+      if (this.begun[this.begun.length - 1]?.number !== event.number) this.begun.push({ number: event.number, text: this.waiting.get(event.number) ?? '', at: starts });
+      this.endsAt = starts + seconds * 1000;
       if (!this.told) {
         this.told = true;
         this.events.started();
@@ -303,7 +388,10 @@ export class PiperSpeaker implements CallVoice {
     this.clear();
     this.endsAt = 0;
     this.active = this.told = false;
+    this.begun = [];
     this.player.stop();
+    this.heldAt = null;
+    this.player.resume();
     void Promise.resolve(this.send.hush()).catch(() => undefined);
     this.fallback.stop();
     if (was) this.events.idle();
@@ -325,6 +413,12 @@ export class PiperSpeaker implements CallVoice {
     void Promise.resolve(this.send.hush()).catch(() => undefined);
     if (this.stallTimer) clearTimeout(this.stallTimer);
     this.stallTimer = null;
+    if (this.heldAt === null) this.hand();
+    this.events.lost?.();
+  }
+
+  /** What Pyn's voice could not say given to Windows', once the sound played is over. */
+  private hand(): void {
     if (this.handTimer) clearTimeout(this.handTimer);
     this.handTimer = setTimeout(() => {
       this.handTimer = null;
@@ -348,12 +442,13 @@ export class PiperSpeaker implements CallVoice {
   private settle(): void {
     if (this.idleTimer) clearTimeout(this.idleTimer);
     this.idleTimer = null;
-    if (this.waiting.size || this.handing.length) return;
+    if (this.heldAt !== null || this.waiting.size || this.handing.length) return;
     this.idleTimer = setTimeout(
       () => {
         this.idleTimer = null;
         if (this.busy || !this.active) return;
         this.active = this.told = false;
+        this.begun = [];
         this.events.idle();
       },
       Math.max(0, this.endsAt - this.now()) + 30,

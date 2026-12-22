@@ -190,8 +190,8 @@ export interface ChatApi {
    * the person, warned, said to send it to a tool not held to asking after a page (PAGE_HELD_CLIS).
    */
   send(id: string | null, cli: CliId, text: string, attachments?: string[], page?: string, unguarded?: boolean): Promise<{ id: string }>;
-  /** What was said in a voice call, as a message (shared/voiceCall.ts). */
-  sendSpoken(id: string | null, cli: CliId, text: string): Promise<{ id: string }>;
+  /** What was said in a voice call, as a message (shared/voiceCall.ts). `heard`: it was said over the last answer, of which this was heard. */
+  sendSpoken(id: string | null, cli: CliId, text: string, heard?: string): Promise<{ id: string }>;
   /** A file's bytes (base64) kept for a message to come; at most 20 MB. */
   attach(name: string, data: string): Promise<ChatAttachment>;
   cancel(id: string): Promise<void>;

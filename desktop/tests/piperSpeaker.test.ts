@@ -28,6 +28,8 @@ function rig(t: TestContext) {
       return samples.length / rate;
     },
     stop: () => played.push('stop'),
+    pause: () => played.push('pause'),
+    resume: () => undefined,
     close: () => played.push('close'),
   };
   const fallback: CallVoice = {
@@ -37,8 +39,8 @@ function rig(t: TestContext) {
     stop: () => windows.push('(stop)'),
   };
   const speaker = new PiperSpeaker('tr', send, player, fallback, { started: () => told.push('started'), idle: () => told.push('idle') });
-  const voice = (number: number) => speaker.heard({ type: 'voice', number, rate: 22_050, samples: SECOND });
-  const spoken = (number: number) => speaker.heard({ type: 'spoken', number });
+  const voice = (number: number) => speaker.word({ type: 'voice', number, rate: 22_050, samples: SECOND });
+  const spoken = (number: number) => speaker.word({ type: 'spoken', number });
   const tick = (ms: number) => t.mock.timers.tick(ms);
   return { speaker, sent, played, told, windows, voice, spoken, tick };
 }
@@ -98,12 +100,59 @@ test('stopped: the sound stops, the helper is hushed, what it still sends for th
   assert.deepEqual(told, ['started', 'idle', 'started', 'idle']);
 });
 
+test('held while the person speaks: no time passes for it; it goes on from there, and knows what was heard', async (t) => {
+  const { speaker, played, told, voice, spoken, tick } = rig(t);
+  assert.equal(speaker.spokenOver, true);
+  assert.equal(speaker.heard(), '');
+  speaker.say(['Bir.', 'İki.', 'Üç.']);
+  voice(1);
+  spoken(1);
+  voice(2);
+  spoken(2);
+  tick(500);
+  assert.equal(speaker.heard(), 'Bir.', 'given to be played, but not begun: not heard');
+  speaker.pause();
+  speaker.pause();
+  tick(5_000);
+  voice(3); // comes while it is held: waits behind the rest
+  spoken(3);
+  assert.equal(speaker.busy, true);
+  assert.equal(speaker.heard(), 'Bir.');
+  speaker.resume();
+  tick(600);
+  assert.equal(speaker.heard(), 'İki.');
+  tick(1_000);
+  assert.equal(speaker.heard(), 'Üç.');
+  assert.deepEqual(told, ['started']);
+  tick(1_000);
+  assert.deepEqual(told, ['started', 'idle'], 'three seconds of sound, the pause not counted');
+  assert.equal(played.filter((one) => one === 'pause').length, 1);
+});
+
+test('held before it said anything: what comes waits, and stopped it is held no more', async (t) => {
+  const { speaker, told, voice, spoken, tick } = rig(t);
+  speaker.pause();
+  speaker.say(['Bir.']);
+  voice(1);
+  spoken(1);
+  tick(3_000);
+  assert.equal(speaker.busy, true);
+  assert.equal(speaker.heard(), '', 'none of it was said');
+  speaker.stop();
+  assert.equal(speaker.busy, false);
+  speaker.say(['İki.']);
+  voice(2);
+  spoken(2);
+  tick(1_100);
+  assert.deepEqual(told, ['started', 'idle', 'started', 'idle']);
+});
+
 test('a sentence the helper cannot say: Windows’ voice says it and the rest, after the sound played; the rest of the call too', async (t) => {
   const { speaker, sent, played, windows, voice, spoken, tick } = rig(t);
   speaker.say(['Bir.', 'İki.', 'Üç.']);
   voice(1);
   spoken(1);
-  speaker.heard({ type: 'voiceFailed', number: 2, message: 'Piper açılamadı' });
+  speaker.word({ type: 'voiceFailed', number: 2, message: 'Piper açılamadı' });
   assert.equal(sent.at(-1), 'hush', 'the helper drops what it still had');
   assert.deepEqual(windows, [], 'not over the sound still playing');
   assert.equal(speaker.busy, true);

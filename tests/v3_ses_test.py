@@ -2958,6 +2958,9 @@ class FakeRecorder:
     def peek(self):
         return Sound('+'.join(self.said))
 
+    def so_far(self):
+        return Sound('+'.join(self.said))
+
     def stop(self):
         self.stream = None
         self.stops += 1
@@ -3870,6 +3873,77 @@ class ConverseTest(unittest.TestCase):
         self.pause(1.1)
         last = self.until('metin')
         self.assertEqual((last['metin'], last['devam'], last['tur']), ('ikinci kısım.', False, 1))
+
+    def test_a_draft_is_written_while_the_pause_goes_on_and_is_the_text_if_nobody_speaks_on(self):
+        self.converse()
+        self.written['soru'] = 'Yarın hava nasıl olacak?'
+        self.lines.put(json.dumps({'komut': 'dinle', 'hizli': True}) + '\n')
+        self.until('dinliyor')
+        self.recorder.speak('soru')
+        self.pause(0.5)
+        self.until_asked('soru')
+        self.assertEqual([event for event in self.quiet() if event.get('olay') in ('duydu', 'metin')], [], 'the pause is not over')
+        self.pause(0.25)  # 0.75 s in all: a whole sentence, in a call that hears on while Pyn answers
+        self.until('duydu')
+        self.assertEqual(self.until('metin')['metin'], 'Yarın hava nasıl olacak?')
+        self.assertEqual(self.asked, ['soru'], 'written once: the draft was the text')
+
+    def test_who_speaks_on_after_the_draft_is_written_whole(self):
+        self.converse()
+        self.written.update({'yarin': 'Yarın sabah.', 'yarin+dokuzda': 'Yarın sabah dokuzda ara.'})
+        self.lines.put(json.dumps({'komut': 'dinle', 'hizli': True}) + '\n')
+        self.until('dinliyor')
+        self.recorder.speak('yarin')
+        self.pause(0.5)
+        self.until_asked('yarin')
+        self.recorder.speak('dokuzda')
+        self.pause(0.8)
+        self.assertEqual(self.until('metin')['metin'], 'Yarın sabah dokuzda ara.')
+
+    def test_a_sentence_left_hanging_is_waited_on(self):
+        self.converse()
+        self.written['yarim'] = 'Yarın sabah toplantı var ve'
+        self.lines.put(json.dumps({'komut': 'dinle', 'hizli': True}) + '\n')
+        self.until('dinliyor')
+        self.recorder.speak('yarim')
+        self.pause(0.5)
+        self.until_asked('yarim')
+        self.pause(0.8)  # 1.3 s: past every pause but this one
+        self.assertEqual([event for event in self.quiet() if event.get('olay') == 'duydu'], [])
+        self.pause(0.6)
+        self.assertEqual(self.until('metin')['metin'], 'Yarın sabah toplantı var ve')
+
+    def test_a_slow_processor_makes_no_drafts(self):
+        self.converse()
+        write = self.helper.transcribe
+
+        def slow(*args, **options):
+            self.clock.t += 3.0
+            return write(*args, **options)
+        self.helper.transcribe = slow
+        self.send('dinle')
+        self.until('dinliyor')
+        self.recorder.speak('bir')
+        self.pause(1.1)
+        self.until('metin')
+        self.recorder.speak('iki')
+        self.pause(0.6)
+        self.quiet()
+        self.assertEqual(self.asked, ['bir'], 'a draft still being written would hold up the sentence')
+        self.pause(0.5)
+        self.until('metin')
+        self.assertEqual(self.asked, ['bir', 'iki'])
+
+    def test_how_long_a_pause_ends_what_was_said(self):
+        for text, quick, expected in (
+            ('Yarın hava nasıl?', True, ses.CALL_WHOLE_SN), ('Yarın hava nasıl?', False, ses.CALL_PAUSE_SN),
+            ('Takvime bak ve', True, ses.CALL_HANGING_SN), ('Takvime bak ve.', False, ses.CALL_HANGING_SN),
+            ('Şey,', True, ses.CALL_HANGING_SN), ('Ne için?', True, ses.CALL_WHOLE_SN), ('Saat on.', True, ses.CALL_WHOLE_SN),
+            ('yarına kadar', True, ses.CALL_PAUSE_SN), ('', True, ses.CALL_WHOLE_SN), (None, False, ses.CALL_PAUSE_SN),
+            ('Look at my', True, ses.CALL_HANGING_SN),
+        ):
+            with self.subTest(text=text, quick=quick):
+                self.assertEqual(ses.call_pause(text, quick), expected)
 
     def test_the_room_alone_is_not_kept(self):
         self.converse()

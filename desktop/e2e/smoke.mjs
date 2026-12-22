@@ -1718,7 +1718,8 @@ fs.rmSync(pynDownloads, { recursive: true, force: true });
   the hidden recording window as a real one is. What the helper says was heard goes to the chat as a spoken message,
   the tool is asked for an answer that reads well aloud, and once the answer is over the call listens again. Muted, the
   helper is told to stop listening; ended, its input is closed and it ends. Pyn's own voice is installed there, so the
-  answer is said by the helper (Piper's stand-in) and played in the window. Windows only, as voice typing is.
+  answer is said by the helper (Piper's stand-in) and played in the window, and the helper hears on through it (what is
+  said over Pyn: tests/voiceCallStore.test.ts). Windows only, as voice typing is.
 */
 if (process.platform === 'win32' && (await page.evaluate(() => window.cortex.setup.status())).python) {
   console.log('\nTalking with Pyn');
@@ -1754,15 +1755,15 @@ if (process.platform === 'win32' && (await page.evaluate(() => window.cortex.set
     talkLog().join(' '),
   );
   check(
-    'once the answer is over it listens again; while Pyn answered, nothing heard was sent',
-    (await shownSoon(page.locator('[data-voice-call="listening"]'), 40_000)) && (await soon(() => talkLog().filter((one) => one === 'dinle').length === 2, 10_000)),
+    'once the answer is over it listens again; with Pyn’s own voice the helper heard all along, told once',
+    (await shownSoon(page.locator('[data-voice-call="listening"]'), 40_000)) && talkLog().filter((one) => one === 'dinle').length === 1 && !talkLog().includes('dur'),
     talkLog().join(' '),
   );
   await shoot('13f-sesli-sohbet-cevap.png');
   await page.locator('[data-voice-mute]').click();
   check(
     'muted, the helper is told to stop listening and the orb says so',
-    (await page.locator('[data-voice-mute]').getAttribute('aria-pressed')) === 'true' && (await soon(() => talkLog().filter((one) => one === 'dur').length >= 2, 5_000)),
+    (await page.locator('[data-voice-mute]').getAttribute('aria-pressed')) === 'true' && (await soon(() => talkLog().includes('dur'), 5_000)),
     talkLog().join(' '),
   );
   await page.locator('[data-voice-end]').click();

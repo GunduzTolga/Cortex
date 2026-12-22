@@ -945,6 +945,8 @@ export const tr: Record<keyof typeof en, string> = {
   'voice.hint.listening': 'Konuş; kısa bir sessizlik sohbete gönderir.',
   'voice.hint.muted': 'Mikrofon kapalı.',
   'voice.hint.speaking': 'Susturmak için küreye dokun.',
+  'voice.hint.through': 'Araya girebilirsin: konuşman yeter.',
+  'voice.next': 'Duydum; elimdeki iş bitince bakıyorum. Hemen bırakmam için "dur" de.',
   'voice.hint.asking': 'Sohbetteki kartı yanıtla: adımlar sesle değil, elle onaylanır.',
   'voice.orb': 'Pyn: konuşurken susturmak için dokun',
   'voice.mute': 'Sessize al',

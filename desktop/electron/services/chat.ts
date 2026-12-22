@@ -19,7 +19,7 @@ import { LOCAL_IDS, type Protocol, isServer, launchFor, listClis, protocolOf, re
 import { findLocal } from './localModels';
 import { CHAT_TOOLS, readSettings } from './settings';
 import { vaultSettled } from './setup';
-import { SPOKEN_NOTE } from '../../shared/voiceCall';
+import { heardNote, SPOKEN_NOTE } from '../../shared/voiceCall';
 
 export { ChatRefusal } from './chatKit';
 export { scrubberFor, shownPath } from './chatKit';
@@ -673,9 +673,10 @@ export function browserChat(conversation: unknown): string | null {
  * read and kept in the main process and named by the window only by its id; it goes the same way, and the chat is not
  * marked as Cortex Browser's. `unguarded`: the person, warned, said to send such a page to a tool not held to asking.
  * `spoken`: said in a voice call (shared/voiceCall.ts): the chat marks it, and the tool is asked, after the person's
- * words, for an answer that reads well aloud.
+ * words, for an answer that reads well aloud. `heard`: it was said over the last answer, and this is what was heard of
+ * it; the tool is told, so it does not count on words that were never said.
  */
-export function sendChat(id: unknown, cli: unknown, message: unknown, attachments?: unknown, browser?: FromBrowser, panelPage?: LinkPage, unguarded = false, spoken = false): { id: string } {
+export function sendChat(id: unknown, cli: unknown, message: unknown, attachments?: unknown, browser?: FromBrowser, panelPage?: LinkPage, unguarded = false, spoken = false, heard?: string): { id: string } {
   const files = heldAttachments(attachments);
   if (typeof message !== 'string' || (!message.trim() && !files.length)) throw new ChatRefusal('An empty message is not sent.');
   const added = browser?.page ?? panelPage ?? null;
@@ -722,7 +723,7 @@ export function sendChat(id: unknown, cli: unknown, message: unknown, attachment
   push({ chatId: chat.stored.id, summary: summaryOf(chat.stored) });
   setState(chat, { running: true });
   // The tool is told the page too, in its block; the chat keeps the person's words and the page's name (services/browserPage.ts).
-  void run(chat, `${message}${page ? pageBlock(page) : ''}${spoken ? SPOKEN_NOTE : ''}`, files);
+  void run(chat, `${message}${page ? pageBlock(page) : ''}${spoken ? `${heard === undefined ? '' : heardNote(heard)}${SPOKEN_NOTE}` : ''}`, files);
   return { id: chat.stored.id };
 }
 

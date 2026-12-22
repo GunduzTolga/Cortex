@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { messageOf } from '@shared/ipcError';
-import { answerSince, SpokenAnswer, type VoiceCallEvent } from '@shared/voiceCall';
+import { answerSince, insists, SpokenAnswer, spokenOver, type VoiceCallEvent } from '@shared/voiceCall';
 import { translate } from '../i18n';
 import { refusal, useApp } from '../store/app';
 import { useChat } from './chatStore';
@@ -17,7 +17,12 @@ import { type CallVoice, PiperSpeaker, Speaker, voiceFor, WebAudioPlayer } from 
  * - speaking: the answer said aloud (tap the orb: quiet);
  * - asking: the answer waits on a card in the chat; it is answered there, by hand, never by voice.
  *
- * While Pyn thinks or speaks nothing heard is sent: it never answers its own voice. Muted, the microphone is let go.
+ * With Pyn's own voice the person can speak while it thinks or speaks (`through`), as over another person. Pyn is held
+ * from their first word (`over`), and what they said decides (shared/voiceCall.ts, spokenOver): a cough, a nod or its
+ * own echo and it goes on from there; "dur" and it is quiet; anything else is their next message. An answer still being
+ * written is stopped for it, unless it is in the middle of a step that does something (buying, writing a file): then
+ * the message waits for that work to end, or cuts it off when it begins with a "dur" or a "hayır". With Windows' voice,
+ * which the microphone would hear, nothing is heard until the answer is over. Muted, the microphone is let go.
  */
 
 export type CallPhase = 'off' | 'starting' | 'listening' | 'hearing' | 'thinking' | 'speaking' | 'asking';
@@ -34,6 +39,10 @@ interface VoiceCallState {
   silent: boolean;
   /** Pyn answers in its own voice (Piper), not Windows'. */
   natural: boolean;
+  /** It hears the person while Pyn thinks and speaks: they can speak over it. */
+  through: boolean;
+  /** The person is speaking over Pyn: it is held. */
+  over: boolean;
   start(): Promise<void>;
   end(): void;
   toggleMute(): void;
@@ -62,21 +71,73 @@ let call: {
   hushed: boolean;
   /** The card the call said it waits on: said once. */
   askedAbout: string | null;
+  /** The helper listens now. */
+  hears: boolean;
+  /** What the person said over the answer, to be sent once it is over; null, nothing. */
+  next: string | null;
+  /** The answer is to be stopped as soon as it can be: asked for while its message was still on its way. */
+  cut: boolean;
+  /** What of the last answer was heard, once the person spoke over it: told to the tool with their next message. */
+  heard: string | null;
+  /** The sentences of this answer given to the voice. */
+  said: string[];
+  /** How often Pyn's own voice came back through the microphone: past ECHOES, it is not listened to while it speaks. */
+  echoes: number;
+  /** How often this answer was held for a sound that was no word: past NOISES, it is not held for one again. */
+  noises: number;
   speaker: CallVoice | null;
   /** How a voice tells the call it began and ended (Windows' voice and Pyn's own share them). */
-  voiceEvents: { started: () => void; idle: () => void };
+  voiceEvents: { started: () => void; idle: () => void; lost: () => void };
   stopEvents: () => void;
   stopChat: () => void;
 } | null = null;
+
+/** So many echoes in a call and the microphone is taken to hear the speakers whatever is done: the call goes on a turn at a time. */
+const ECHOES = 2;
+const NOISES = 2;
 
 /** Counts call starts and ends: a start still looking for its voice when the call is ended (or started again) stops. */
 let starts = 0;
 
 export const useVoiceCall = create<VoiceCallState>((set, get) => {
+  /** The person's turn. Heard all along (`through`), the helper is not told again: what they already began goes on. */
   const listen = () => {
     if (!call || get().muted) return;
-    set({ phase: 'listening', level: 0, speech: false });
-    void window.cortex.voiceCall.listen();
+    set({ phase: 'listening', level: 0, speech: false, over: false });
+    hear();
+  };
+
+  const hear = () => {
+    if (!call || call.hears) return;
+    call.hears = true;
+    void window.cortex.voiceCall.listen(get().through);
+  };
+
+  const deaf = (release = false) => {
+    if (!call) return;
+    call.hears = false;
+    void window.cortex.voiceCall.hold(release);
+  };
+
+  /** A turn at a time from here on: Windows' voice speaks, or Pyn's comes back through the microphone. */
+  const turnByTurn = () => {
+    if (!call || !get().through) return;
+    set({ through: false });
+    goOn();
+    if (get().phase !== 'listening') deaf();
+  };
+
+  /** Pyn held by the person's voice goes on from where it was. */
+  const goOn = () => {
+    set({ over: false, level: 0, speech: false });
+    call?.speaker?.resume?.();
+  };
+
+  /** The rest of this answer is not said. */
+  const hush = () => {
+    if (!call) return;
+    call.hushed = true;
+    call.speaker?.stop();
   };
 
   /** The answer is over and said: listening again. */
@@ -85,8 +146,52 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
     call.answer = null;
     call.hushed = false;
     call.askedAbout = null;
+    if (call.next !== null) {
+      const next = call.next;
+      call.next = null;
+      void sendSaid(next);
+      return;
+    }
     listen();
     if (get().muted) set({ phase: 'listening' });
+  };
+
+  /** What the person said while Pyn thought or spoke. */
+  const saidOver = (text: string) => {
+    if (!call) return;
+    const chat = useChat.getState();
+    const open = call.chat ? chat.open[call.chat] : undefined;
+    const now = answerSince(open?.events ?? [], call.from);
+    // Its message on its way, or the answer without its end yet: there is something to stop.
+    const running = call.sending || open?.running === true || !now.ended;
+    const heard = call.speaker?.heard?.() ?? '';
+    // Pyn's question just said: a "tamam" or an "evet" answers it.
+    const asked = !running && /\?["'”’)\]]*$/.test(heard);
+    const what = spokenOver(text, call.said, asked);
+    if (what === 'nothing' || what === 'nod' || what === 'echo') {
+      if (what === 'nothing') call.noises += 1;
+      if (what === 'echo' && (call.echoes += 1) >= ECHOES) turnByTurn();
+      goOn();
+      return;
+    }
+    set({ over: false, level: 0, speech: false });
+    if (what === 'words') {
+      call.next = call.next === null ? text : `${call.next} ${text}`;
+      if (running && !call.sending && now.working && !insists(text)) {
+        // Work half done is not cut off for it: the words wait for it to end, and the chat says so.
+        call.speaker?.stop();
+        set({ note: say('voice.next') });
+        return;
+      }
+    } else call.next = null;
+    call.heard = heard;
+    if (running) {
+      call.cut = call.sending;
+      if (!call.sending) chat.cancel();
+    }
+    hush();
+    // Nothing was being said, so nothing said it is over: seen here.
+    if (call && get().phase === 'thinking') follow();
   };
 
   const sendSaid = async (text: string) => {
@@ -99,9 +204,15 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
     call.hushed = false;
     call.askedAbout = null;
     call.sending = true;
-    set({ phase: 'thinking' });
-    const id = await chat.sendSpoken(text);
-    if (!call) return;
+    call.cut = false;
+    call.said = [];
+    call.noises = 0;
+    const heard = call.heard ?? undefined;
+    call.heard = null;
+    set({ phase: 'thinking', over: false, level: 0, speech: false, note: get().silent ? say('voice.silent') : null });
+    const mine = call;
+    const id = await chat.sendSpoken(text, heard);
+    if (!call || call !== mine) return;
     call.sending = false;
     if (!id) {
       // Not sent (the chat said why, where it says it): listening again.
@@ -109,6 +220,7 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
       return;
     }
     call.chat = id;
+    if (call.cut) useChat.getState().cancel();
     follow();
   };
 
@@ -116,7 +228,7 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
   const follow = () => {
     if (!call || !call.chat || !call.answer) return;
     const phase = get().phase;
-    if (phase !== 'thinking' && phase !== 'speaking' && phase !== 'asking') return;
+    if (call.sending || (phase !== 'thinking' && phase !== 'speaking' && phase !== 'asking')) return;
     const open = useChat.getState().open[call.chat];
     if (!open) return;
     const now = answerSince(open.events, call.from);
@@ -124,10 +236,17 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
     call.taken = now.text.length;
     const sentences = fresh ? call.answer.push(fresh) : [];
     const ended = now.ended && !open.running;
-    if (ended) sentences.push(...call.answer.end());
-    if (!call.hushed && sentences.length) call.speaker?.say(sentences);
+    if (ended || now.stepped) sentences.push(...call.answer.end());
+    if (!call.hushed && sentences.length) {
+      call.said.push(...sentences);
+      call.speaker?.say(sentences);
+    }
     if (now.asking) {
-      if (phase !== 'asking') set({ phase: 'asking' });
+      if (phase !== 'asking') {
+        // Answered by hand: what is being said over it is not heard as an answer, and Pyn says what it waits on.
+        goOn();
+        set({ phase: 'asking' });
+      }
       if (call.askedAbout !== now.asking) {
         call.askedAbout = now.asking;
         if (!call.hushed) call.speaker?.say([say('voice.asking.said')]);
@@ -149,7 +268,7 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
         const windows = call.speaker;
         if (windows && !(windows instanceof PiperSpeaker) && event.voices.includes(language())) {
           call.speaker = new PiperSpeaker(language(), window.cortex.voiceCall, new WebAudioPlayer(), windows, call.voiceEvents);
-          set({ silent: false, natural: true });
+          set({ silent: false, natural: true, through: true });
         }
         set({ phase: 'listening', note: get().silent ? say('voice.silent') : null });
         listen();
@@ -158,25 +277,43 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
       case 'voice':
       case 'spoken':
       case 'voiceFailed':
-        if (call.speaker instanceof PiperSpeaker) call.speaker.heard(event);
+        if (call.speaker instanceof PiperSpeaker) call.speaker.word(event);
         return;
       case 'listening':
         return;
-      case 'level':
-        if (get().phase === 'listening') set({ level: event.level, speech: event.speech });
+      case 'level': {
+        const { phase, through, over } = get();
+        if (phase === 'listening') set({ level: event.level, speech: event.speech });
+        else if (through && call.hears && (phase === 'thinking' || phase === 'speaking') && (event.speech || over)) {
+          // A noisy room (typing, a fan) would hold it again and again: then only words stop it.
+          if (!over && call.noises >= NOISES) return;
+          if (!over) call.speaker?.pause?.();
+          set({ over: true, level: event.level, speech: event.speech });
+        }
         return;
+      }
       case 'heard':
         if (get().phase !== 'listening') return;
-        // Nothing more is heard until the answer is over: it would be Pyn's own voice.
         set({ phase: 'hearing', level: 0, speech: false });
-        void window.cortex.voiceCall.hold();
+        // Windows' voice: nothing more is heard until the answer is over, it would be Pyn's own.
+        if (!get().through) deaf();
         return;
       case 'said': {
+        const { phase, muted, through } = get();
+        if (muted) {
+          call.pieces = [];
+          return;
+        }
         call.pieces.push(event.text);
         if (event.more) return;
         const text = call.pieces.join(' ').trim();
         call.pieces = [];
-        if (get().phase !== 'hearing') return;
+        if (through && (phase === 'thinking' || phase === 'speaking')) {
+          saidOver(text);
+          return;
+        }
+        // Begun over the answer and written once it was over: it is the person's turn, and this is it.
+        if (phase !== 'hearing' && !(through && phase === 'listening')) return;
         if (!text) {
           listen(); // a noise Whisper wrote nothing for
           return;
@@ -204,7 +341,7 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
       ending.stopEvents();
       ending.stopChat();
     }
-    set({ phase: 'off', muted: false, level: 0, speech: false, note: null, silent: false, natural: false });
+    set({ phase: 'off', muted: false, level: 0, speech: false, note: null, silent: false, natural: false, through: false, over: false });
   };
 
   return {
@@ -215,11 +352,13 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
     note: null,
     silent: false,
     natural: false,
+    through: false,
+    over: false,
 
     async start() {
       if (call || get().phase !== 'off') return;
       const start = (starts += 1);
-      set({ phase: 'starting', muted: false, level: 0, speech: false, note: say('voice.loading'), silent: false, natural: false });
+      set({ phase: 'starting', muted: false, level: 0, speech: false, note: say('voice.loading'), silent: false, natural: false, through: false, over: false });
       const voice = await voiceFor(language());
       // Ended while the voice was looked for (End is on the screen from the first moment): it does not begin.
       if (start !== starts || call) return;
@@ -232,6 +371,7 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
           if (get().phase === 'speaking') set({ phase: 'thinking' });
           follow();
         },
+        lost: () => turnByTurn(),
       };
       const speaker = new Speaker(voice, voiceEvents, language());
       const mine = {
@@ -243,6 +383,13 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
         sending: false,
         hushed: false,
         askedAbout: null,
+        hears: false,
+        next: null,
+        cut: false,
+        heard: null,
+        said: [],
+        echoes: 0,
+        noises: 0,
         speaker,
         voiceEvents,
         stopEvents: window.cortex.on.voiceCall(heard),
@@ -275,17 +422,20 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
     toggleMute() {
       if (!call) return;
       const muted = !get().muted;
+      const { phase, over, through } = get();
       set({ muted, level: 0, speech: false });
       if (muted) {
-        void window.cortex.voiceCall.hold(true);
-        if (get().phase === 'hearing') set({ phase: 'listening' });
-      } else if (get().phase === 'listening') listen();
+        call.pieces = [];
+        deaf(true);
+        if (over) goOn();
+        if (phase === 'hearing') set({ phase: 'listening' });
+      } else if (phase === 'listening') listen();
+      else if (through) hear();
     },
 
     quiet() {
       if (!call || get().phase !== 'speaking') return;
-      call.hushed = true;
-      call.speaker?.stop();
+      hush();
     },
   };
 });

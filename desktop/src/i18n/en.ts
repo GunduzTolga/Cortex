@@ -951,6 +951,8 @@ export const en = {
   'voice.hint.listening': 'Speak; a short pause sends it to the chat.',
   'voice.hint.muted': 'The microphone is off.',
   'voice.hint.speaking': 'Tap the orb to quiet it.',
+  'voice.hint.through': 'You can cut in: just speak.',
+  'voice.next': 'Heard; I will see to it once this step is done. Say "stop" to drop it now.',
   'voice.hint.asking': 'Answer the card in the chat: steps are approved by hand, never by voice.',
   'voice.orb': 'Pyn: tap to quiet it while it speaks',
   'voice.mute': 'Mute',

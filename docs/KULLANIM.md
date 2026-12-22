@@ -146,11 +146,16 @@ Bağlantı için ağ portu açılmaz. İzin vermediğin program Pyn'e soru soram
 **Yalnız Windows, sesle yazma kurulu olmalı.** Pyn sekmesinde yazma kutusunun yanındaki **Konuş** düğmesine bas: kutunun yerine Pyn'in küresi gelir. Konuş, sustuğunda Pyn yazıya döker, sohbete gönderir ve cevabı sesli okur; sonra yeniden dinler. Konuşma o sohbette sürer: Pyn tarayıcıyı da, notları da, araçlarını da sesle istediğinde kullanır ("uçak bileti bak, en ucuz üçünü söyle").
 
 - **Küre ne yaptığını söyler:**
-  - **Dinliyor:** küre sesinle büyür. Konuşup bir saniye susunca söylediğin gönderilir.
+  - **Dinliyor:** küre sesinle büyür. Sustuğunda söylediğin gönderilir: cümlen bitmiş görünüyorsa 0,7 saniyede, yarım kalmışsa ("… ve", "… için") 1,8 saniyede.
   - **Söylediğini yazıyor:** yerel Whisper söylediğini yazıya döküyor.
   - **Düşünüyor:** cevap bekleniyor (küre döner).
   - **Konuşuyor:** cevap okunuyor (küre nefes alır). Küreye dokunursan susar; cevabın kalanını ekranda okursun.
   - **Seni bekliyor:** Pyn'in bir adımı izin kartında; Pyn bunu bir kez söyler ("Onayın gerekiyor: kart sohbette."). Kartı ekranda elle cevaplarsın; sesle "evet" demek kartı cevaplamaz.
+- **Araya girebilirsin** (Pyn doğal sesiyle konuşuyorsa): konuşmaya başla, Pyn hemen susar ve seni dinler.
+  - Yeni bir şey söylersen önceki cevabı bırakır, yeni söylediğine cevap verir ve nerede kesildiğini bilir.
+  - "Hı hı", "evet" ya da bir öksürük kesmez: Pyn kaldığı yerden sürer.
+  - "Dur", "yeter", "bir dakika" ya da yalnız "Pyn" susturur; başka bir şey gönderilmez.
+  - Pyn o sırada bir iş yapıyorsa (tarayıcıda bir adım, not yazma) söylediğin iş bitince gider. Hemen kesmek için "dur" ya da "hayır" diye başla.
 - **Sessize al** mikrofonu bırakır (küre "Sessizde" der); **Sesi aç** dinlemeye döndürür. **Bitir** sohbeti bitirir ve yazma kutusunu geri getirir. Başka bir sohbete geçmek de bitirir.
 - **Söylediklerin sohbette** "Sesle söylendi" işaretiyle, kendi sözlerinle görünür. Pyn sesli sohbette kısa ve konuşur gibi cevap verir; tablo, kod ya da uzun liste gereken yerde onları sohbete yazar ve "Ayrıntılar ekranda." der. Cevaptaki kod ve tablolar okunmaz.
 - **Ses bilgisayardan çıkmaz.** Duymak yerel Whisper'dır (sesle yazmanın kurduğu, ikinci indirme yok). Okuyan da bilgisayardaki bir sestir: Pyn'in doğal sesi ya da Windows'un sesi. Yazıya dökülen söz, yazdığın her mesaj gibi seçtiğin yapay zeka aracına gider.
@@ -161,8 +166,9 @@ Bağlantı için ağ portu açılmaz. İzin vermediğin program Pyn'e soru soram
 - **Çağrı sürerken** "Hey Pyn" dinleyicisi beklemeye alınır, çağrı bitince kendiliğinden döner.
 - **Bilinen sınırlar:**
   - Windows'un sesleri doğal değil, robotik duyulur; doğal ses ayrıca kurulur (yukarıda).
-  - Bir saniyelik ara gönderir: düşünürken uzun duraklarsan cümlen yarıda gider.
-  - Pyn konuşurken sesle araya giremezsin; susturmak için küreye dokun.
+  - Düşünürken uzun duraklarsan cümlen yarıda gider; sürdürürsen Pyn başladığı cevabı bırakır ve kalanını da alır.
+  - Araya girmek doğal ses ister. Windows'un sesiyle konuşurken Pyn seni duymaz; susturmak için küreye dokun.
+  - Hoparlör çok açıkken alçak sesle söylediğin kısa bir söz duyulmayabilir. Kulaklık en iyi sonucu verir.
   - Her çağrının başında ses modeli belleğe yüklenir; işlemcide birkaç saniye sürer.
   - "Hey Pyn" dinleyicisi çalışıyorsa çağrı süresince bellekte ikinci bir ses modeli durur.
   - Kasadaki Cortex sesli sohbetten eskiyse Konuş düğmesi çıkmaz; Ayarlar → Cortex'ten güncelle.

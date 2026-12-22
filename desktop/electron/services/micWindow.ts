@@ -18,9 +18,15 @@ const PARTITION = 'cortex-mikrofon';
 /** How long the window stays after the helper last wanted sound: the wake listener opens it again within seconds. */
 const IDLE_CLOSE = 60_000;
 
+/** What the window records: the microphone, and whether what the app plays is taken out of its sound (the voice call, mic/preload.ts). */
+interface Recording {
+  microphone: string | null;
+  echo: boolean;
+}
+
 let win: BrowserWindow | null = null;
 let ready = false;
-let pending: { microphone: string | null } | null = null;
+let pending: Recording | null = null;
 let idle: NodeJS.Timeout | null = null;
 let link: MicLink | null = null;
 let sessionHeld = false;
@@ -29,10 +35,10 @@ let sessionHeld = false;
  * (services/voiceCall.ts). The window records while either does, from the microphone the last one asked for, and each
  * is given every piece.
  */
-let linkWants = false;
+let linkWants: Recording | null = null;
 let call: { sound: (samples: Float32Array) => void; trouble: (why: string) => void } | null = null;
-/** The microphone the window was last told to record from; undefined while it records nothing. */
-let recordingFrom: string | null | undefined;
+/** What the window was last told to record; null while it records nothing. */
+let recording: Recording | null = null;
 
 function holdMicSession(): Electron.Session {
   const own = session.fromPartition(PARTITION, { cache: false });
@@ -80,7 +86,7 @@ function make(): BrowserWindow {
     call?.trouble('kayıt penceresi kapandı');
     if (win === made) {
       win = null;
-      recordingFrom = undefined;
+      recording = null;
     }
     if (!made.isDestroyed()) made.destroy();
   });
@@ -101,7 +107,7 @@ function listen(): void {
   ipcMain.on('mic:ready', (event) => {
     if (!fromWindow(event)) return;
     ready = true;
-    if (pending) event.sender.send('mic:start', pending.microphone);
+    if (pending) event.sender.send('mic:start', pending.microphone, pending.echo);
     pending = null;
   });
 
@@ -120,23 +126,23 @@ function listen(): void {
     if (typeof hata === 'string' && hata) {
       link?.word({ hata: hata.slice(0, 200) });
       call?.trouble(hata.slice(0, 200));
-      recordingFrom = undefined;
+      recording = null;
     }
   });
 }
 
-/** The window records from `microphone`: made if it is not, told only if it records from another one or none. */
-function record(microphone: string | null): void {
+/** The window records `wanted`: made if it is not, told only if it records from another microphone, another way, or not at all. */
+function record(wanted: Recording): void {
   if (idle) clearTimeout(idle);
   idle = null;
   if (!win || win.isDestroyed()) {
     win = make();
-    recordingFrom = undefined;
+    recording = null;
   }
-  if (recordingFrom === microphone) return;
-  recordingFrom = microphone;
-  if (ready) win.webContents.send('mic:start', microphone);
-  else pending = { microphone };
+  if (recording?.microphone === wanted.microphone && recording.echo === wanted.echo) return;
+  recording = wanted;
+  if (ready) win.webContents.send('mic:start', wanted.microphone, wanted.echo);
+  else pending = wanted;
 }
 
 /**
@@ -144,9 +150,14 @@ function record(microphone: string | null): void {
  * after (the voice call ended: no wake listener waits on a warm window, and a hidden window left open is a window more).
  */
 function release(now = false): void {
-  if (linkWants || call) return;
+  if (call) return;
+  if (linkWants) {
+    // The helper goes on with the plain sound it was given before the call.
+    record(linkWants);
+    return;
+  }
   pending = null;
-  recordingFrom = undefined;
+  recording = null;
   if (now && !link?.wanted) {
     if (idle) clearTimeout(idle);
     idle = null;
@@ -161,11 +172,12 @@ function release(now = false): void {
 
 const windowCapture: Capture = {
   start(microphone) {
-    linkWants = true;
-    record(microphone);
+    linkWants = { microphone, echo: false };
+    // During a call it hears what the call does: the window records one way at a time.
+    if (!call) record(linkWants);
   },
   stop() {
-    linkWants = false;
+    linkWants = null;
     release();
   },
 };
@@ -175,10 +187,10 @@ const windowCapture: Capture = {
  * call is not tied to it). Its sound goes to the call while it holds the microphone, to the helper too while it wants it.
  */
 export const callMicrophone: CallMicrophone = {
-  start(microphone, sound, trouble) {
+  start(microphone, sound, trouble, echo) {
     listen();
     call = { sound, trouble };
-    record(microphone);
+    record({ microphone, echo });
   },
   stop() {
     if (!call) return;
@@ -227,9 +239,9 @@ export function startMicCapture(): void {
 export function stopMicCapture(): void {
   link?.stop();
   link = null;
-  linkWants = false;
+  linkWants = null;
   call = null;
-  recordingFrom = undefined;
+  recording = null;
   if (idle) clearTimeout(idle);
   idle = null;
   const closing = win;

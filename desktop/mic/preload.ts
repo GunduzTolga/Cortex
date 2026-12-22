@@ -6,7 +6,10 @@ import { ipcRenderer } from 'electron';
  * script; nothing crosses into it.
  *
  * Chromium's echo cancelling, noise suppression and gain are off: Whisper and the wake listener were tuned on the
- * microphone's plain sound, as the helper records it itself.
+ * microphone's plain sound, as the helper records it itself. A voice call that hears the person while Pyn speaks asks
+ * for echo cancelling alone (`echo`): it takes what this app plays, in any of its windows, out of the sound, and
+ * leaves the rest as it is. Measured in a virtual room with Pyn's voice as loud as the person's: Pyn at -24 dB without
+ * it, -90 dB with it, the person's voice the same in both.
  */
 const RATE = 16_000;
 const FRAME = 480;
@@ -88,7 +91,7 @@ function close(): void {
   void open.context.close().catch(() => undefined);
 }
 
-async function start(microphone: string | null): Promise<void> {
+async function start(microphone: string | null, echo: boolean): Promise<void> {
   close();
   const mine = turn;
   let stream: MediaStream | null = null;
@@ -98,7 +101,7 @@ async function start(microphone: string | null): Promise<void> {
       audio: {
         ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
         channelCount: 1,
-        echoCancellation: false,
+        echoCancellation: echo,
         noiseSuppression: false,
         autoGainControl: false,
       },
@@ -128,6 +131,6 @@ async function start(microphone: string | null): Promise<void> {
   }
 }
 
-ipcRenderer.on('mic:start', (_event, microphone: unknown) => void start(typeof microphone === 'string' ? microphone : null));
+ipcRenderer.on('mic:start', (_event, microphone: unknown, echo: unknown) => void start(typeof microphone === 'string' ? microphone : null, echo === true));
 ipcRenderer.on('mic:stop', () => close());
 ipcRenderer.send('mic:ready');

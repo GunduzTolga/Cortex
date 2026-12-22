@@ -6,7 +6,8 @@ import { type CallPhase, useVoiceCall } from './voiceCallStore';
 /**
  * The voice call in place of the message field (src/chat/voiceCallStore.ts holds it): Pyn's orb, what the call is
  * doing, mute and end. The orb moves with the person's voice while it listens, breathes while Pyn speaks, and turns
- * while the words are written or the answer thought; tapped while Pyn speaks, it is quiet.
+ * while the words are written or the answer thought; tapped while Pyn speaks, it is quiet. When the person speaks over
+ * Pyn, the orb is theirs at once.
  */
 
 const PHASE: Record<Exclude<CallPhase, 'off'>, Key> = {
@@ -31,15 +32,17 @@ export function VoiceCallDock({ big = false }: { big?: boolean }) {
   const level = useVoiceCall((s) => s.level);
   const speech = useVoiceCall((s) => s.speech);
   const note = useVoiceCall((s) => s.note);
+  const through = useVoiceCall((s) => s.through);
+  const over = useVoiceCall((s) => s.over);
   const call = useVoiceCall.getState();
   if (phase === 'off') return null;
-  const orb = muted && phase === 'listening' ? 'muted' : phase === 'starting' || phase === 'hearing' || phase === 'thinking' ? 'thinking' : phase;
-  const label = muted && phase === 'listening' ? t('voice.phase.muted') : t(PHASE[phase]);
-  const hintKey = muted && phase === 'listening' ? 'voice.hint.muted' : HINT[phase];
+  const orb = over ? 'listening' : muted && phase === 'listening' ? 'muted' : phase === 'starting' || phase === 'hearing' || phase === 'thinking' ? 'thinking' : phase;
+  const label = over ? t('voice.phase.listening') : muted && phase === 'listening' ? t('voice.phase.muted') : t(PHASE[phase]);
+  const hintKey = over ? undefined : muted && phase === 'listening' ? 'voice.hint.muted' : phase === 'speaking' && through && !muted ? 'voice.hint.through' : HINT[phase];
   // The voice's loudness, from the microphone: the orb grows with it while someone speaks.
   const grow = orb === 'listening' ? 1 + Math.min(0.32, level * (speech ? 0.45 : 0.2)) : 1;
   return (
-    <div className={big ? 'w-full' : 'px-4 pb-4 pt-2'} data-voice-call={phase} data-voice-muted={muted ? 'true' : 'false'}>
+    <div className={big ? 'w-full' : 'px-4 pb-4 pt-2'} data-voice-call={phase} data-voice-over={over ? 'true' : 'false'} data-voice-muted={muted ? 'true' : 'false'}>
       <div className="mx-auto flex w-full max-w-[46rem] flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border border-zinc-200 bg-paper-2 px-4 py-3 shadow-[0_10px_30px_-18px_rgba(27,23,18,0.45)]">
         <button
           type="button"

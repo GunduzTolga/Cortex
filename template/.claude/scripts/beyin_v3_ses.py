@@ -927,6 +927,32 @@ def clean_spoken(text, prompt=None):
     return text.strip()
 
 
+# The voice call (the worker's converse): how long after speech a pause ends what was said. A person
+# waits for an answer as they do of another person, so a sentence that sounds whole goes sooner, and
+# one left hanging ("yarın sabah ve…") is given time. `quick` is a call that hears the person while
+# Pyn answers too: what they add after a short pause is not lost, so a whole sentence goes at once.
+CALL_PAUSE_SN, CALL_WHOLE_SN, CALL_HANGING_SN = 1.0, 0.7, 1.8
+# Words a sentence hardly ends on: whoever paused after one is still speaking. As `words` gives them,
+# in either language, so none that ends a sentence of the other ("saat on", "mesaj at", "şu an").
+HANGING_WORDS = {
+    've', 'veya', 'ya', 'ama', 'fakat', 'ancak', 'cunku', 'yani', 'sey', 'hani', 'mesela', 'ornegin', 'eger', 'ile', 'icin', 'diye',
+    'ki', 'hem', 'bir', 'bu', 'en', 'ayrica', 'ii', 'iii', 'ee', 'eee', 'hmm',
+    'and', 'or', 'but', 'because', 'the', 'to', 'of', 'for', 'with', 'if', 'um', 'uh', 'my', 'your', 'from',
+}
+
+
+def call_pause(text, quick=False):
+    """How long a pause ends what was said in a call, by the words so far (Whisper's draft of them,
+    written while the pause goes on)."""
+    text = (text or '').strip()
+    said = words(text)
+    if said and text[-1] != '?' and (said[-1] in HANGING_WORDS or text.endswith((',', '…', '...', '-', ':', ';'))):
+        return CALL_HANGING_SN
+    if quick and (not said or text[-1] in '.!?'):
+        return CALL_WHOLE_SN
+    return CALL_PAUSE_SN
+
+
 # ------------------------------------------------------------- install --
 def _run(command, timeout=None, run=subprocess.run):
     # Every Python child (the `py` probe, venv, pip) told to write UTF-8 and read as UTF-8. Read
@@ -3438,10 +3464,14 @@ def close_feed(path=None):
         pass
 
 
-# The desktop app's voice call (`--sohbet`, converse): a pause this long after speech ends what was
-# said, shorter than a dictation's (sessizlik_sn), as a person waits for an answer; one who speaks
-# longer than CALL_LONGEST_SN without a pause is written in pieces as they go, the pieces one message.
-CALL_PAUSE_SN, CALL_LONGEST_SN = 1.0, 30.0
+# The desktop app's voice call (`--sohbet`, converse): a pause after speech ends what was said, shorter
+# than a dictation's (sessizlik_sn); how long, the words say (ses.call_pause). They are written while
+# the pause goes on: CALL_DRAFT_SN into it Whisper is given what was said so far, and if nobody speaks
+# on, that is the text; the wait is not the pause and then the writing. Where a draft takes longer
+# than CALL_DRAFT_SLOW_SN (a slow processor) none is made: one still being written when they speak on
+# would hold up the real one. One who speaks longer than CALL_LONGEST_SN without a pause is written in
+# pieces as they go, the pieces one message.
+CALL_DRAFT_SN, CALL_DRAFT_SLOW_SN, CALL_LONGEST_SN = 0.45, 1.5, 30.0
 # The room's silence is kept no longer than this while nobody speaks: a call can stay open an hour.
 CALL_QUIET_SN = 10.0
 # Pyn's own voice in the call (Talker): the most it is given to say at once, the longest piece of
@@ -3767,6 +3797,12 @@ class Recorder:
         with self.guard:
             chunks, start, end = self.chunks, self.voice_from, self.voice_to
             self._sentence(now())
+        return self._speech(chunks, start, end)
+
+    def so_far(self):
+        """The sentence said so far, as `cut` would give it, without taking it."""
+        with self.guard:
+            chunks, start, end = list(self.chunks), self.voice_from, self.voice_to
         return self._speech(chunks, start, end)
 
     def peek(self):
@@ -4402,6 +4438,8 @@ def converse(state, config, lines=None, talker=None, language=None):
     """`--sohbet`: the desktop app's voice call. Commands and sound arrive on stdin (`lines`), a JSON
     object a line: `{"ses": ...}`, a block of what the app's microphone hears (PushFeed); `{"komut":
     "dinle"}`, listen from now, what came before dropped (Pyn's own voice, the room while it answered);
+    with `"hizli": true` the app goes on listening while Pyn answers, so a whole sentence is taken after
+    a shorter pause (ses.call_pause);
     `{"komut": "dur"}`, stop listening (Pyn answers); `{"komut": "kapat"}` or the end of stdin, the
     call is over. Events leave on stdout: `yukleniyor`; `hazir` once Whisper is warm (`mikrofon`, the
     setting's name for the app to record from; `konusur`, the languages Pyn's own voice speaks in);
@@ -4480,19 +4518,30 @@ def converse(state, config, lines=None, talker=None, language=None):
             if job is None:
                 return
             ready.wait()
-            if 'model' not in loaded:
+            draft = job.get('taslak')
+            if 'model' not in loaded or ('turn' not in job and draft['atildi']):
                 continue
             try:
-                text = ses.clean_spoken(transcribe(loaded['model'], job['audio'], config, lock), config.get('ipucu'))
+                text = draft['metin'] if draft is not None else None
+                if text is None:
+                    started = now()
+                    text = ses.clean_spoken(transcribe(loaded['model'], job['audio'], config, lock), config.get('ipucu'))
+                    loaded['sure'] = now() - started
+                if 'turn' not in job:
+                    draft['metin'] = text
+                    continue
                 out(olay='metin', metin=text, tur=job['turn'], devam=job['devam'])
             except Exception as exc:
                 log('sohbet: yazılamadı: %s' % str(exc)[:300])
+                if 'turn' not in job:
+                    continue  # a draft: the sentence itself is tried once it is over
                 out(olay='metin', metin='', tur=job['turn'], devam=job['devam'], hata=str(exc)[:300])
 
     threading.Thread(target=load, daemon=True).start()
     writer = threading.Thread(target=write, daemon=True)
     writer.start()
-    recorder, listening, turn, last_level = Recorder(config), False, 0, 0.0
+    recorder, listening, turn, last_level, quick = Recorder(config), False, 0, 0.0, False
+    draft = None  # what was said up to this pause, being written while it goes on
     try:
         while True:
             try:
@@ -4502,7 +4551,10 @@ def converse(state, config, lines=None, talker=None, language=None):
             name = command.get('komut') if command else None
             if name == 'kapat':
                 break
+            if draft is not None and (name in ('dinle', 'dur') or draft['ses'] != recorder.last_voice):
+                draft['atildi'], draft = True, None  # they spoke on, or it is not listened to
             if name == 'dinle':
+                quick = command.get('hizli') is True
                 if recorder.stream is None:
                     recorder.start()
                 else:
@@ -4519,13 +4571,19 @@ def converse(state, config, lines=None, talker=None, language=None):
             if moment - last_level >= 0.1:
                 last_level = moment
                 out(olay='seviye', deger=loudness(recorder.level), konusma=bool(recorder.spoke))
-            if recorder.spoke and moment - recorder.last_voice > CALL_PAUSE_SN:
+            quiet = moment - recorder.last_voice
+            if recorder.spoke and draft is None and quiet > CALL_DRAFT_SN and loaded.get('sure', 0.0) <= CALL_DRAFT_SLOW_SN:
+                draft = {'ses': recorder.last_voice, 'metin': None, 'atildi': False}
+                jobs.put({'taslak': draft, 'audio': recorder.so_far()})
+            words_so_far = draft['metin'] if draft is not None else None
+            if recorder.spoke and quiet > (ses.CALL_PAUSE_SN if words_so_far is None else ses.call_pause(words_so_far, quick)):
                 turn += 1
-                jobs.put({'turn': turn, 'audio': recorder.cut(), 'devam': False})
+                jobs.put({'turn': turn, 'audio': recorder.cut(), 'devam': False, 'taslak': draft})
+                draft = None
                 out(olay='duydu', tur=turn)
-            elif recorder.spoke and moment - recorder.started > CALL_LONGEST_SN:
+            elif recorder.spoke and draft is None and moment - recorder.started > CALL_LONGEST_SN:
                 jobs.put({'turn': turn + 1, 'audio': recorder.cut(), 'devam': True})
-            elif not recorder.spoke and moment - recorder.started > CALL_QUIET_SN and moment - recorder.last_voice > CALL_PAUSE_SN:
+            elif not recorder.spoke and moment - recorder.started > CALL_QUIET_SN and quiet > ses.CALL_PAUSE_SN:
                 recorder.cut()  # only the room: not kept
     finally:
         if recorder.stream is not None:

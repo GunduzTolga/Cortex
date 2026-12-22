@@ -27,12 +27,14 @@ call". Önceki bir kararı da: "yok ya localde olsun hepsi" (ses bilgisayardan �
 ## Akış
 
 ```
-Konuş ─► [yükleniyor] ─► dinliyor ─► (konuşma + 1 sn sessizlik) ─► yazıyor ─► düşünüyor ─► konuşuyor ─► dinliyor …
-                                                                                   └─► kart bekliyor (elle cevaplanır)
+Konuş ─► [yükleniyor] ─► dinliyor ─► (konuşma + 0,7–1,8 sn ara) ─► yazıyor ─► düşünüyor ─► konuşuyor ─► dinliyor …
+                             ▲                                                      │            │
+                             └──────────── araya giren söz (doğal sesle) ◄──────────┴────────────┘
+                                                                                    └─► kart bekliyor (elle cevaplanır)
 ```
 
-- **Dinliyor:** küre sesle büyüyüp küçülür. Yardımcı 30 ms'lik dilimlerle bakar; konuşma ve ardından 1 saniye
-  sessizlik olunca söyleneni Whisper'a verir (`duydu`). 30 saniyeyi aşan konuşma parça parça yazılır (`devam`). 10
+- **Dinliyor:** küre sesle büyüyüp küçülür. Yardımcı 30 ms'lik dilimlerle bakar; konuşmanın ardından gelen
+  ara yeterince uzunsa söylenen biter (`duydu`). Aranın ne kadar bekleneceği söylenene bağlıdır, aşağıda. 30 saniyeyi aşan konuşma parça parça yazılır (`devam`). 10
   saniye kimse konuşmazsa biriken oda sesi atılır.
 - **Yazıyor → düşünüyor:** yazılan söz sohbete mesaj olarak gider. Mesaj sohbette "Sesle söylendi" işaretiyle,
   kişinin kendi sözleriyle görünür. Araca ayrıca İngilizce bir not eklenir: "sesli bir sohbette söylendi; kısa ve
@@ -45,10 +47,51 @@ Konuş ─► [yükleniyor] ─► dinliyor ─► (konuşma + 1 sn sessizlik) �
   küre "Seni bekliyor" der. Kart sesle cevaplanmaz: ekranda, elle. Cevaplanınca cevap sürer.
 - **Cevap bitince** ve okunması da bitince yeniden dinler.
 
-**Yarı çift yönlü.** Pyn düşünürken ya da konuşurken duyulan hiçbir şey gönderilmez: `speechSynthesis`'in yankı
-giderme özelliği yok, Pyn kendi sesini duyup kendine cevap verirdi. Konuşurken küreye dokunmak Pyn'i susturur;
-cevabın kalanı ekranda okunur. **Sessize al** mikrofonu bırakır (kayıt penceresi kapanır), **Bitir** çağrıyı
-bitirir; başka bir sohbete geçmek de bitirir.
+Konuşurken küreye dokunmak Pyn'i susturur; cevabın kalanı ekranda okunur. **Sessize al** mikrofonu bırakır (kayıt
+penceresi kapanır), **Bitir** çağrıyı bitirir; başka bir sohbete geçmek de bitirir.
+
+## Söz kesme ve hız (22 Aralık 2026)
+
+Geliştiricinin isteği: "sesli konuşma ve sesli cevap işi ChatGPT yada gemini gibi çalışabilirse harika olur".
+
+**Araya girilebilir, Pyn doğal sesiyle konuşuyorsa.** Piper'ın sesini Cortex'in penceresi çalar; mikrofon da
+Chromium'un yankı gidermesiyle (`echoCancellation`) açılır ve Pyn'in sesi kayıttan çıkarılır. Yardımcıya bir kez
+`{"komut": "dinle", "hizli": true}` denir ve cevap boyunca dinlemeyi sürdürür. Windows'un sesi (`speechSynthesis`)
+yankı gidermeye girmez: o seste sıra korunur, Pyn cevap verirken duyulan gönderilmez.
+
+Ölçüm (sanal oda, Electron 43, hoparlörden mikrofona 60 ms gecikme): yankı gidermesiz Pyn'in sesi kayıtta −19…−30 dB,
+gidermeyle −80…−94 dB; aynı anda konuşan kişinin sesi −17…−24 dB'de kalıyor.
+
+Kişi Pyn'in üstüne konuşmaya başladığı anda Pyn'in sesi 30 ms'de kısılıp durur, kaldığı yer saklanır. Sözün yazısı
+gelince karar verilir (`spokenOver`, `shared/voiceCall.ts`):
+
+| Duyulan | Ne olur |
+| --- | --- |
+| Hiçbir söz (öksürük, kapı) | Pyn kaldığı yerden sürer |
+| "Hı hı", "evet", "tamam" | Kaldığı yerden sürer; Pyn bir şey sorduysa bu bir cevaptır, gönderilir |
+| Pyn'in o an söylediklerinin aynısı (yankı) | Kaldığı yerden sürer |
+| "Dur", "yeter", "bir dakika", yalnız "Pyn" | Pyn susar, hiçbir şey gönderilmez, dinler |
+| Başka her söz | Cevap durdurulur, söz yeni mesaj olur |
+
+- **Araç neyin duyulduğunu bilir.** Kesilen cevaptan sonraki mesaja, kişinin son duyduğu cümle eklenir (`heardNote`);
+  yoksa araç, söylenmemiş kısmı söylenmiş sayardı.
+- **Yarım iş kesilmez.** Pyn bir şey yaparken (tarayıcıda bir adım, dosya yazma) söylenen söz işin bitmesini bekler;
+  "dur", "hayır", "yanlış", "vazgeç" ile başlıyorsa hemen keser. Okuma, arama ve düşünme iş sayılmaz.
+- **İzin kartı sesle cevaplanmaz.** Kart ekrandayken söylenen "evet" hiçbir şeyi onaylamaz.
+- **Kendi sesini duyan bir düzende sıraya dönülür.** İki kez yankı ya da art arda iki boş ses kesintisi olursa
+  çağrının kalanı sırayla sürer.
+
+**Daha kısa bekleme.** Yardımcı 0,45 saniyelik bir arada söyleneni taslak olarak yazar; ara sürerken yazı hazırdır.
+Bitmiş görünen bir cümle ("…?", nokta) 0,7 saniyede, belirsiz olan 1,0 saniyede, yarım kalan ("… ve", "… için",
+virgül) 1,8 saniyede biter (`call_pause`). Kişi arada konuşmayı sürdürürse taslak atılır. Son yazma 1,5 saniyeden uzun
+sürdüyse taslak yazılmaz: yavaş işlemci aynı sözü iki kez yazmasın. Düşünürken sürdürülen söz de kaybolmaz: başlayan
+cevap durdurulur, kalan söz gönderilir.
+
+**Adımdan önce söylenir.** Pyn'in bir araç adımından önceki sözü ("Takvimine bakıyorum") adım başlarken okunur; önceden
+adımın bitmesini beklerdi.
+
+**Pencere küçültülünce çağrı sürer.** Chromium gizli pencerenin karelerini durdurur, cevap sohbete kare kare girer;
+çağrı boyunca bu kısıtlama kapatılır.
 
 ## Pyn'in doğal sesi (Piper)
 
@@ -121,13 +164,20 @@ yeniden seçilmeli ya da kendi verisiyle eğitilmeli.
 - **Türkçe doğal ses ticari kullanıma kapalı** (CC BY-NC-SA 4.0).
 - **Piper Windows'ta gerçek bilgisayarda denenmedi.** Motor tarafı burada (Linux) gerçek Piper ve gerçek Türkçe sesle
   denendi; pencerede çalma sahte yardımcıyla ve testteki oynatıcıyla sınandı.
-- **1 saniyelik ara gönderir.** Düşünürken verilen uzun bir ara cümleyi yarıda gönderir; Pyn cevap verirken söylenen
-  duyulmaz.
-- **Sesle araya girilmez** (barge-in yok): susturmak için küreye dokunulur.
+- **Uzun bir ara yine gönderir.** Cümle bitmiş görünüyorsa 0,7 saniye yeter. Sürdürülürse Pyn'in başlayan cevabı durur
+  ve kalan söz gider; iki ayrı mesaj olur.
+- **Araya girmek doğal ses ister.** Windows'un sesiyle sırayla konuşulur; susturmak için küreye dokunulur.
+- **Alçak sesle ve açık hoparlörde söylenen kısa söz duyulmayabilir.** Sanal odada hoparlör sonuna kadar açık, kişi
+  yarı seste iken "hı hı" hiç duyulmadı, uzun söz bir saniye geç kesti.
+- **Kısa söz yanlış yazılabilir.** Whisper `small` "Tamam, yeter"i bir denemede "Umum yeter" yazdı ve mesaj olarak
+  gitti; Pyn yine sustu. Ekran kartındaki büyük model daha iyi yazar.
+- **Aracın düşünme süresi kalır.** Cevabın ilk sözü seçilen modelin hızına bağlıdır; burada kısalan, onun önündeki
+  ve arkasındaki beklemedir.
 - **Model her çağrıda yüklenir:** işlemcide birkaç saniye sürer; ekran kartında daha kısa.
 - **İki Whisper:** yakala'nın dinleyicisi çalışıyorsa çağrı süresince bellekte ikinci bir model durur.
-- **Gerçek mikrofon ve gerçek Whisper'la Windows'ta denenmedi.** Testler yardımcının yerine geçen bir betikle ve
-  Chromium'un sahte mikrofonuyla yapıldı (aşağıda).
+- **Gerçek mikrofonla ve Windows'ta denenmedi.** Linux'ta sanal bir odada gerçek Whisper (`small`, işlemci), gerçek
+  Piper, uygulamanın kayıt penceresi ve çağrının kendi koduyla uçtan uca denendi; sohbetin cevabı hazır metindi.
+  Diğer testler yardımcının yerine geçen bir betikle ve Chromium'un sahte mikrofonuyla yapılır (aşağıda).
 
 ## Test
 
@@ -141,8 +191,14 @@ yeniden seçilmeli ya da kendi verisiyle eğitilmeli.
   işaretlenir ve araca not gider.
 - **e2e ("Talking with Pyn", Windows'ta):** Chromium'un sahte mikrofonu (`--use-fake-device-for-media-stream`) ve
   sahte bir `ses sohbet` ile: Konuş düğmesi çıkar, küre dinler ve yazma kutusu gider, mikrofon sesi yardımcıya
-  ulaşır, söylenen "Sesle söylendi" işaretiyle sohbete düşer ve cevap gelir, yeniden dinler, Sessize al mikrofonu
+  ulaşır, söylenen "Sesle söylendi" işaretiyle sohbete düşer ve cevap gelir, cevap boyunca dinlemeyi sürdürür, Sessize al mikrofonu
   bırakır, Bitir yazma kutusunu geri getirir ve yardımcıyı kapatır.
+- **Hız, motor (`ConverseTest`):** taslak sonuç olur, ikinci kez yazılmaz; taslaktan sonra konuşmayı sürdüren sözü
+  birlikte yazılır; yarım cümle daha uzun beklenir; yavaş işlemcide taslak yazılmaz; `call_pause` tablosu.
+- **Söz kesme, masaüstü (`tests/voiceCallStore.test.ts`):** cevap boyunca dinler; söz Pyn'i durdurur ve duyulanla
+  birlikte gider; öksürük, "hı hı" ve yankı kaldığı yerden sürdürür; "dur" susturur; kısa aradan sonra sürdürülen
+  söz; yarım iş; izin kartı; yankı sürerse sıraya dönüş; sessize alma; Windows'un sesi. `voiceCall.test.ts`: sözün
+  neye sayıldığı, `hizli`, yankısız kayıt. `piperSpeaker.test.ts`: durdurma, sürdürme, neyin duyulduğu.
 - **Doğal ses, motor (`NaturalVoiceTest`, `ConverseTest`):** lisanslar kurulumdan önce bilinir; sesle yazma kurulu
   değilse kurulmaz; kurulum Piper'ı kurar, sesleri indirir, dener ve işaret dosyasını en son yazar; tam dosyalar yeniden
   inmez; deneme başarısızsa `natural_voice_failed`, ağ yoksa `natural_voice_network`, disk doluysa

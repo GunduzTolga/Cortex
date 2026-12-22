@@ -7,8 +7,12 @@ import type { ChatEvent } from './chat';
  * microphone's sound); it becomes a message in the chat in front, sent as a typed one is; the answer is read aloud on
  * this machine only: with Pyn's own voice where it is installed (Piper, `beyin.py ses dogal-ses kur`: the helper writes
  * each sentence's sound and the window plays it, src/chat/speaker.ts), else with the operating system's own voices.
- * The helper keeps listening between sentences and says when someone spoke and paused; while Pyn answers it hears
- * nothing, so it never answers its own voice.
+ * The helper keeps listening between sentences and says when someone spoke and paused.
+ *
+ * With Pyn's own voice it hears on while Pyn answers, so the person speaks over it as over another person: that voice
+ * is played by the window, and Chromium's echo cancelling takes what the window plays out of the microphone's sound
+ * (mic/preload.ts). Pyn is quiet from their first word; what they said decides what follows (spokenOver). Windows' voice
+ * is not the window's to cancel: while it speaks nothing is heard, so Pyn never answers its own voice.
  */
 
 /** The languages the window speaks, and Pyn's voice with it. */
@@ -42,8 +46,8 @@ export type VoiceCallEvent =
 export interface VoiceCallApi {
   /** The helper started and the microphone held for it; refused where there is no voice typing to use. */
   start(): Promise<void>;
-  /** Listen from now: what came before is dropped. */
-  listen(): Promise<void>;
+  /** Listen from now: what came before is dropped. `through`: it goes on while Pyn answers, its voice taken out of the microphone's sound. */
+  listen(through?: boolean): Promise<void>;
   /** Stop listening: nothing heard is sent. While Pyn answers the microphone stays held; `release` (muted), it is let go. */
   hold(release?: boolean): Promise<void>;
   end(): Promise<void>;
@@ -120,26 +124,92 @@ export interface AnswerSoFar {
   ended: boolean;
   /** A step it asks the person about, unanswered (its card in the chat). */
   asking: string | null;
+  /** In the middle of a step that does something (a page, a file, a command), not of words or a look at a note: work the person's next words should not cut off. */
+  working: boolean;
+  /** A step, or a card, came after its last words: those are whole, and are said before it, not once the work is over. */
+  stepped: boolean;
 }
+
+/** Steps that only read: cut off, nothing is left half done. */
+const READING = ['read', 'search', 'fetch', 'think'];
 
 export function answerSince(events: readonly ChatEvent[], from: number): AnswerSoFar {
   let text = '';
   let last: string | null = null;
   let ended = false;
   const asked = new Map<string, true>();
+  const kinds = new Map<string, string>();
+  let working = false;
+  let stepped = false;
   for (let at = Math.max(0, from); at < events.length; at++) {
     const event = events[at];
     if (event.type === 'text') {
       if (last !== null && event.id !== last) text += '\n\n';
       text += event.text;
       last = event.id;
-    } else if (event.type === 'permission') asked.set(event.id, true);
-    else if (event.type === 'answered') asked.delete(event.id);
+      working = stepped = false;
+    } else if (event.type === 'tool') {
+      // A later word on a step names its kind no more: the first one's holds.
+      if (event.kind) kinds.set(event.id, event.kind);
+      working = !READING.includes(kinds.get(event.id) ?? '');
+      stepped = true;
+    } else if (event.type === 'permission') {
+      asked.set(event.id, true);
+      stepped = true;
+    } else if (event.type === 'answered') asked.delete(event.id);
     else if (event.type === 'done' || event.type === 'error') ended = true;
   }
   const asking = [...asked.keys()].pop() ?? null;
-  return { text, ended, asking: ended ? null : asking };
+  return { text, ended, asking: ended ? null : asking, working: working && !ended, stepped };
 }
+
+/**
+ * What the person's words, spoken while Pyn answers, ask of the answer:
+ * - `nothing`: a cough, a door: Whisper wrote nothing. Pyn goes on from where it stopped;
+ * - `echo`: Pyn's own words, heard back past the echo cancelling (a loud speaker). It goes on;
+ * - `nod`: "hı hı", "evet", said to show one listens. It goes on;
+ * - `stop`: "dur", "tamam yeter", "Pyn": quiet, and nothing is sent;
+ * - `words`: anything else, a message of its own.
+ */
+export type SpokenOver = 'nothing' | 'echo' | 'nod' | 'stop' | 'words';
+
+const NAME = '(?:pyn|payn|pine|pin|cortex|korteks)';
+const STOPS =
+  /^(?:(?:tamam|ok|okay|lütfen|artık|please) )*(?:dur|dur dur|dur bir|dur bi|bir dakika|bi dakika|bir saniye|bi saniye|bir dakika dur|dur bir dakika|bekle|bekle bir dakika|sus|yeter|yeterli|bu kadar yeter|bu kadar yeterli|kes|vazgeç|vazgeçtim|iptal|iptal et|boş ver|boşver|stop|stop it|wait|wait a minute|wait a second|hold on|cancel|cancel that|enough|that s enough|be quiet|quiet|never mind)(?: (?:artık|lütfen|tamam|please|now))*$/;
+/** Its name alone: called, it stops and listens. */
+const CALLED = new RegExp(`^${NAME}$`);
+const NODS =
+  /^(?:h[ıiuü]+|h[ıi]+ h[ıi]+|h[ıi]h[ıi]|hm+|mhm|mm+|aha|ha|evet|evet evet|tamam|tamamdır|tamam tamam|aynen|aynen öyle|anladım|peki|doğru|güzel|olur|süper|harika|tabii|yes|yeah|yep|ok|okay|right|sure|i see|got it|uh huh|great)$/;
+/** What a correction or an order to stop begins with: it cuts Pyn's work off even in the middle of a step. */
+const INSISTS = new RegExp(`^(?:${NAME} )?(?:dur|bekle|sus|yeter|kes|hayır|yok|yanlış|vazgeç\\p{L}*|iptal|stop|wait|no|cancel|wrong|hold on)(?: |$)`, 'u');
+
+/** Words as they are compared: lowercase the Turkish way, marks gone; the call's own name for Pyn at either end left out. */
+function plain(text: string): string {
+  const words = text
+    .toLocaleLowerCase('tr')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+  return words.replace(new RegExp(`^${NAME} (?=.)`), '').replace(new RegExp(`(?<=.) ${NAME}$`), '');
+}
+
+/** Fewer words than this are never taken for an echo: "İstanbul" after "İstanbul mu, Ankara mı?" is an answer. */
+const ECHO_WORDS = 3;
+const ECHO_SHARE = 0.8;
+
+/** `said`: what Pyn's voice was given to say in this answer; `asked`: it ended on a question, so "evet" answers it. */
+export function spokenOver(heard: string, said: readonly string[], asked: boolean): SpokenOver {
+  const words = plain(heard);
+  if (!words) return 'nothing';
+  if (STOPS.test(words) || CALLED.test(words)) return 'stop';
+  if (!asked && NODS.test(words)) return 'nod';
+  const mine = words.split(' ');
+  const pyns = new Set(said.flatMap((one) => plain(one).split(' ')));
+  if (mine.length >= ECHO_WORDS && mine.filter((one) => pyns.has(one)).length / mine.length >= ECHO_SHARE) return 'echo';
+  return 'words';
+}
+
+/** Whether words spoken over Pyn cut off even a step it is in the middle of: "dur, onu alma", "hayır öbürü". */
+export const insists = (heard: string): boolean => INSISTS.test(plain(heard));
 
 /** The words a sentence says when what it stood for is on the screen instead: a block of code, a table. */
 export interface SpokenWords {
@@ -336,4 +406,13 @@ export class SpokenAnswer {
 
 /** The note the tool is given with a spoken message, after the person's words (the chat keeps only their words). */
 export const SPOKEN_NOTE =
-  '\n\n(Said aloud in a voice call; your answer is read aloud. Answer briefly and as you would speak, in the language spoken: no tables, code or long lists. Where details are needed, put them in the chat and say they are on the screen. Ask what you need before acting, as in any chat.)';
+  '\n\n(Said aloud in a voice call; your answer is read aloud. Answer briefly and as you would speak, in the language spoken: no tables, code or long lists. Begin with the answer itself, in a short sentence; before a step that takes time, say in one short sentence what you are about to do. Write times, units and abbreviations the way they are said. Where details are needed, put them in the chat and say they are on the screen. Ask what you need before acting, as in any chat.)';
+
+/** How much of Pyn's last words is told back to the tool. */
+const HEARD_MOST = 300;
+
+/** Added where the person spoke over the last answer: what of it they heard, so the tool does not count on the rest. */
+export function heardNote(heard: string): string {
+  const last = heard.replace(/\s+/g, ' ').trim().slice(-HEARD_MOST);
+  return last ? `\n\n(They spoke over your last answer: what they heard of it ended with "${last}". The rest was not said.)` : '\n\n(They spoke before your last answer was said aloud: they heard none of it.)';
+}

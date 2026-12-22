@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import type { ChatEvent } from '../shared/chat';
 import { turkishOf } from '../shared/refusalsTr';
-import { answerSince, callEventOf, saidAs, SpokenAnswer, spokenLine, type VoiceCallEvent } from '../shared/voiceCall';
+import { answerSince, callEventOf, heardNote, insists, saidAs, SpokenAnswer, spokenLine, spokenOver, type VoiceCallEvent } from '../shared/voiceCall';
 import { type CallMicrophone, pcm16, soundLine, startVoiceCall, stopReason, VoiceCall, VoiceCallRefusal } from '../electron/services/voiceCall';
 
 /**
@@ -112,12 +112,47 @@ test('the answer to a spoken message is what came after it: its words, a card wa
     { type: 'done', reason: 'end_turn' },
     { type: 'user', text: 'bilet bak', at: 2, spoken: true },
   ];
-  assert.deepEqual(answerSince(events, 3), { text: '', ended: false, asking: null });
+  assert.deepEqual(answerSince(events, 3), { text: '', ended: false, asking: null, working: false, stepped: false });
   events.push({ type: 'text', id: 'b', text: 'Bakıyorum.' }, { type: 'tool', id: 't', title: 'Tarayıcı: aç' }, { type: 'text', id: 'b', text: ' Sitede.' });
   events.push({ type: 'permission', id: 'p1', title: 'Siparişi tamamla', kind: 'browser', paths: [], options: [] });
-  assert.deepEqual(answerSince(events, 3), { text: 'Bakıyorum. Sitede.', ended: false, asking: 'p1' });
+  assert.deepEqual(answerSince(events, 3), { text: 'Bakıyorum. Sitede.', ended: false, asking: 'p1', working: false, stepped: true });
   events.push({ type: 'answered', id: 'p1', option: 'allow' }, { type: 'text', id: 'c', text: 'Bitti.' }, { type: 'done', reason: 'end_turn' });
-  assert.deepEqual(answerSince(events, 3), { text: 'Bakıyorum. Sitede.\n\nBitti.', ended: true, asking: null });
+  assert.deepEqual(answerSince(events, 3), { text: 'Bakıyorum. Sitede.\n\nBitti.', ended: true, asking: null, working: false, stepped: false });
+});
+
+test('in the middle of a step that does something it is at work; a look at a note is not work, nor are words', () => {
+  const step = (kind?: string): ChatEvent => ({ type: 'tool', id: 't', ...(kind ? { kind } : { status: 'completed' as const }) });
+  const at = (...events: ChatEvent[]) => answerSince(events, 0);
+  assert.equal(at(step('browser')).working, true);
+  assert.equal(at(step('browser'), step()).working, true, 'a later word on the step names no kind: the first one holds');
+  assert.equal(at(step('read'), step()).working, false);
+  assert.equal(at(step('execute'), { type: 'text', id: 'a', text: 'Oldu.' }).working, false);
+  assert.equal(at(step('edit'), { type: 'done', reason: 'end_turn' }).working, false);
+  assert.equal(at({ type: 'text', id: 'a', text: 'Takvimine bakıyorum.' }, step('read')).stepped, true, 'its words are whole: said before the step');
+});
+
+test('what is said over Pyn: a cough, a nod, its echo, an order to stop, or a message', () => {
+  const pyn = ['Yarın iki toplantın var.', 'İlki Payn’in dediği gibi sabah dokuzda, Kemal’le.'];
+  const over = (heard: string, asked = false) => spokenOver(heard, pyn, asked);
+  for (const heard of ['', ' … ', '?']) assert.equal(over(heard), 'nothing', heard);
+  for (const heard of ['Hı hı.', 'Evet.', 'Tamam', 'AYNEN!', 'Hmm...', 'Anladım, Pyn.', 'okay']) assert.equal(over(heard), 'nod', heard);
+  for (const heard of ['Dur!', 'Pyn, dur.', 'Tamam yeter.', 'Bir dakika.', 'Sus', 'Vazgeç.', 'Payn?', 'Yeter artık.', 'Tamam, bu kadar yeter.', 'Lütfen sus.', 'Stop.', 'That’s enough.']) assert.equal(over(heard), 'stop', heard);
+  for (const heard of ['iki toplantın var', 'Sabah dokuzda Kemal’le', 'Yarın iki toplantı var ilki sabah']) assert.equal(over(heard), 'echo', heard);
+  for (const heard of ['Öbür gün ne var?', 'Dokuzda.', 'Kemal kim?', 'Tamam, onu ertele.', 'Dur, onu alma.', 'Evet ama yarın olmaz.', 'On tane yeter.', 'Durum nedir?']) assert.equal(over(heard), 'words', heard);
+  // Pyn asked: the same short words answer it.
+  assert.equal(over('Evet.', true), 'words');
+  assert.equal(over('Dur.', true), 'stop');
+});
+
+test('what cuts off even a step half done begins with a stop or a no', () => {
+  for (const heard of ['Dur, onu alma.', 'Pyn hayır, öbürü.', 'Yanlış kişi!', 'Vazgeçtim, kapat.', 'Wait, not that one.', 'No, the other.']) assert.equal(insists(heard), true, heard);
+  for (const heard of ['Bir de çay al.', 'Durumu yaz.', 'Yokuş aşağı', 'Notlara ekle', 'Kesin olsun']) assert.equal(insists(heard), false, heard);
+});
+
+test('the tool is told what of its last answer was heard', () => {
+  assert.match(heardNote('Yarın iki  toplantın var.'), /what they heard of it ended with "Yarın iki toplantın var\."/);
+  assert.match(heardNote(''), /heard none of it/);
+  assert.ok(heardNote('a'.repeat(5_000)).length < 500);
 });
 
 test('sound goes to the helper as 16-bit samples, one line a piece', () => {
@@ -142,8 +177,8 @@ function microphone() {
   let hear: ((samples: Float32Array) => void) | null = null;
   let fail: ((why: string) => void) | null = null;
   const mic: CallMicrophone = {
-    start(name, sound, trouble) {
-      asked.push(`start ${name}`);
+    start(name, sound, trouble, echo) {
+      asked.push(`start ${name}${echo ? ' yankısız' : ''}`);
       hear = sound;
       fail = trouble;
     },
@@ -205,6 +240,11 @@ test('a call: the helper warm, listening from the microphone it names, what was 
     assert.deepEqual(asked, ['start Kulaklık', 'stop']);
     call.listen();
     assert.deepEqual(asked, ['start Kulaklık', 'stop', 'start Kulaklık']);
+    // Listening through the answers: Pyn's own voice taken out of the sound, and the helper told so.
+    call.hold(true);
+    call.listen(true);
+    await until(() => run.logged().includes('dinle hizli'), 'dinle hizli');
+    assert.equal(asked.at(-1), 'start Kulaklık yankısız');
     call.end();
     await until(() => run.logged().includes('bitti'), 'the helper ended');
     assert.deepEqual(asked.at(-1), 'stop', 'the microphone let go');

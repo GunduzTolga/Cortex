@@ -8,8 +8,8 @@ import { type CallLanguage, callEventOf, type VoiceCallEvent } from '../../share
  * nothing said leaves this computer, and nothing is written to disk.
  *
  * The helper reads a JSON object a line: `{"ses": ...}`, a piece of sound (16-bit samples at 16 kHz, in base64),
- * `{"komut": "dinle" | "dur" | "sus" | "kapat"}`, and `{"soyle": text, "no": n, "dil": "tr"}`, a sentence of the answer
- * to say in Pyn's own voice. It writes its events the same way (callEventOf). Closing its input ends it, wherever the
+ * `{"komut": "dinle" | "dur" | "sus" | "kapat"}` (`dinle` with `"hizli": true` where it listens through the answers),
+ * and `{"soyle": text, "no": n, "dil": "tr"}`, a sentence of the answer to say in Pyn's own voice. It writes its events the same way (callEventOf). Closing its input ends it, wherever the
  * engine that started it is: the app quitting ends it too.
  */
 
@@ -25,8 +25,8 @@ export interface CallLaunch {
 
 /** What records for the call: the hidden recording window (micWindow.ts), or a test's stand-in. */
 export interface CallMicrophone {
-  /** Record from `microphone` (part of a device's name; null, the default), each piece to `sound`. */
-  start(microphone: string | null, sound: (samples: Float32Array) => void, trouble: (why: string) => void): void;
+  /** Record from `microphone` (part of a device's name; null, the default), each piece to `sound`; `echo`: what the app plays taken out of it. */
+  start(microphone: string | null, sound: (samples: Float32Array) => void, trouble: (why: string) => void, echo: boolean): void;
   stop(): void;
 }
 
@@ -110,10 +110,14 @@ export class VoiceCall {
     child.on('exit', (code) => this.finish(code === 0 ? null : stopReason(this.err, this.english())));
   }
 
-  /** Listen from now: the microphone held (once), what it hears sent, what came before dropped by the helper. */
-  listen(): void {
+  /**
+   * Listen from now: the microphone held (once), what it hears sent, what came before dropped by the helper. `through`:
+   * it is not stopped while Pyn answers, so Pyn's voice is taken out of the sound, and the helper takes a whole
+   * sentence after a shorter pause (`hizli`; one before it knows no such word and waits as it did).
+   */
+  listen(through = false): void {
     if (!this.running || !this.ready) return;
-    this.write({ komut: 'dinle' });
+    this.write({ komut: 'dinle', ...(through ? { hizli: true } : {}) });
     this.sending = true;
     if (!this.recording) {
       this.recording = true;
@@ -123,12 +127,13 @@ export class VoiceCall {
           if (this.sending && this.running) this.writeLine(soundLine(samples));
         },
         (why) => this.tell({ type: 'microphone', message: why }),
+        through,
       );
     }
   }
 
   /**
-   * Stop listening. While Pyn answers the microphone stays held (listening again is at once) and nothing is sent;
+   * Stop listening. While Pyn answers in Windows' voice the microphone stays held (listening again is at once) and nothing is sent;
    * `release`, the person muted it: the microphone is let go too.
    */
   hold(release = false): void {
@@ -241,8 +246,8 @@ export function startVoiceCall(launch: CallLaunch | null, microphone: CallMicrop
   call.start();
 }
 
-export function listenVoiceCall(): void {
-  current?.listen();
+export function listenVoiceCall(through = false): void {
+  current?.listen(through);
 }
 
 export function holdVoiceCall(release: boolean): void {

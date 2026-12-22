@@ -2,7 +2,8 @@
 // template/.claude/scripts/beyin_v3_ses.py), for the voice call's tests. It speaks the helper's lines: `yukleniyor`,
 // then `hazir` with the microphone the voice setting names (FAKE_VOICE_MIC); on `dinle`, `dinliyor`; once sound has
 // come while it listens, `seviye`, then `duydu` and `metin` with FAKE_VOICE_SAID ("Merhaba Pyn" when unset). Each
-// thing it is sent is written to FAKE_VOICE_LOG, when set: a command by name, sound as `ses <samples>`.
+// thing it is sent is written to FAKE_VOICE_LOG, when set: a command by name (`dinle hizli` where it is to listen
+// through the answers), sound as `ses <samples>`.
 // FAKE_VOICE_FAIL=model says the model would not load and ends; FAKE_VOICE_FAIL=old answers as an engine before the
 // call does (argparse's refusal, exit 2). FAKE_VOICE_SPEAKS names the languages Pyn's own voice speaks in (`tr,en`):
 // a sentence it is given to say (`soyle`, logged as `soyle <no> <dil> <text>`) comes back as one piece of sound
@@ -60,7 +61,7 @@ lines.on('line', (line) => {
     }
     return;
   }
-  log(said.komut);
+  log(said.hizli ? `${said.komut} hizli` : said.komut);
   if (said.komut === 'dinle') {
     listening = true;
     heard = 0;
