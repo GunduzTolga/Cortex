@@ -12,6 +12,7 @@ Cortex'in her parçasının ayrıntılı anlatımı: masaüstü uygulaması, Not
 - [Yakala: tek tuşla beyne at](#yakala-tek-tuşla-beyne-at)
 - [Telegram: telefondan gelen kutusuna](#telegram-telefondan-gelen-kutusuna)
 - [Kasayı eşitlemek](#kasayı-eşitlemek)
+- [Günlük işler](#günlük-işler)
 - [Günlük kullanım ve komutlar](#günlük-kullanım-ve-komutlar)
 - [Gizlilik ve güvenlik](#gizlilik-ve-güvenlik)
 - [Terminalden kurulum (macOS, Linux, geliştiriciler)](#terminalden-kurulum-macos-linux-geliştiriciler)
@@ -219,6 +220,21 @@ Aynı kasayı birkaç bilgisayarda ve telefonda kullanıyorsan, masaüstü uygul
 - **Telefonda:** görevler bitirilir, ertelenir ve iptal edilir, hızlı not eklenir. Not metinleri bilgisayarda düzenlenir.
 - Hangi dosyaların eşitlenip hangilerinin her makinede ayrı kaldığı: [Birden çok makine](v3/MULTI-MACHINE.md).
 
+## Günlük işler
+
+Cortex açıkken gelen kutunu ayıklayabilir, biten haftayı özetleyebilir ve sabah işlerini gösterebilir. Sunucu gerekmez. Üçü de kapalı gelir; **Ayarlar › Günlük işler**'den açarsın.
+
+- **Gelen kutusunu ayıkla:** kaydettiğin her kart okunur; bilgi olan nota, iş olan göreve çevrilir. Kart silinmez, çıkan nota bağlanır. Video, ses ve fotoğraf gibi yazıya dönmemiş kartlar sana kalır.
+- **Haftalık özet yaz:** pazartesiden sonra, biten haftanın kayıtlarını `knowledge/haftalik/` altında tek notta toplar. O hafta çok az kayıt varsa not yazılmaz.
+- **Sabah özeti:** geciken, bugünkü ve yaklaşan işler Pyn'in ilk ekranında durur. Geciken ya da bugün biten iş varsa günde bir bildirim gelir. Yapay zekâ kullanmaz.
+- **Okuyan:** LM Studio ve Ollama'da hiçbir şey bilgisayarından çıkmaz. Claude Code metni Anthropic'e gönderir ve biraz kota harcar.
+- **Özel kartları da ayıkla:** pano, mail, dosya ve bu bilgisayarda yazdığın notlar yalnız bunu açarsan okunur. Çıkan not ve görev de özel kalır.
+- **Ne zaman:** açılıştan biraz sonra ve yarım saatte bir, her seferinde en çok 5 kart, günde en çok 40 soru. **Şimdi yap** hemen başlatır.
+
+Okuyan modelin elinde araç yoktur: bir sayfada ona yazılmış bir komut olsa bile dosyalarına dokunamaz. Bir kart üç denemede de okunamazsa bırakılır ve sana kalan kartlar arasında sayılır.
+
+Sunucundaki bir ajan da gelen kutunu ayıklıyorsa ikisinden birini kapat; yoksa aynı kart iki yerde birden işlenebilir.
+
 ## Günlük kullanım ve komutlar
 
 Notunu yaz, asistanına ne istediğini söyle. Kaynaklar oturum açılışında ve konuşmanın uygun noktalarında yeniden indekslenir. Önemli iş sonuçları kısa, kaynak bağlantılı kayıtlarla tutulur. Sohbetin tamamı kendiliğinden kalıcı bilgiye dönüşmez; kalıcı olmasını istediğin karar ve bilgiyi nota yazdır. Bir şey ters giderse asistanına **"beyin-doktor ile kontrol et"** de.
@@ -275,6 +291,7 @@ Bunun dışındaki her istek senin açtığın bir şeyden gelir: Yakala'nın sa
 - **Ayrı kasa:** sağlık ya da finans gibi notlar için Cortex'i kurmadığın ayrı bir kasa en temiz yoldur.
 - **Sır süzgeci:** `preferences --secret-filter on`, asistanın yazdığı notlarda, makbuzlarda ve görevlerde API anahtarı ve parola gibi sırları maskeler. Varsayılan kapalıdır.
 - **Ofis'in canlı konuşmaları:** Claude Code'la açarsan son notlarının başlıkları ve kısa parçaları ona gider; LM Studio ya da Ollama'da bilgisayardan çıkmaz. Varsayılan kapalıdır.
+- **Günlük işler:** varsayılan kapalıdır. Gelen kutusunu ya da haftalık özeti açıp Claude Code'u seçersen kartların metni, benzer notların başlıkları ve o haftanın iş kayıtları sormadan ona gider; LM Studio ya da Ollama'da bilgisayardan çıkmaz. Özel kartlar yalnız ayrı anahtarı açarsan okunur. API anahtarı ve parola gibi sırlar gönderilmeden önce maskelenir. Sabah özeti hiçbir şey göndermez. [Ayrıntılar](#günlük-işler)
 - **Yakalanan içerik:** dışarıdan gelen metin veri olarak, güvenilmeyen kaynak işaretiyle tutulur; yalnız herkese açık `http(s)` adresleri getirilir, yerel ve özel ağ adresleri reddedilir. Mail, pano ve dosya kartları `visibility: private` olarak yazılır. [Ayrıntılar](v3/YAKALA.md#güvenlik)
 - **Telegram:** isteğe bağlıdır. Bota gönderdiğin mesajlar Telegram'ın sunucularından geçer (bot sohbetleri uçtan uca şifreli değildir); Cortex kasandan hiçbir şeyi Telegram'a göndermez, sesli notları bu bilgisayarda yazıya çevirir. Uygulamada bot anahtarı Windows'un şifreli deposunda durur; terminalden `telegram kur --token` ile verilirse yalnız senin hesabının okuyabildiği bir dosyada, şifresiz durur. [Ayrıntılar](v3/TELEGRAM.md#gizlilik)
 - **Masaüstü uygulaması:** pencerenin istediği izinler (kamera, konum…) reddedilir, yazım denetimi sözlükleri indirilmez.

@@ -21,6 +21,7 @@ import { installFailedKey, toolName } from './AuthDialog';
 import { useChat, waitingChats } from './chatStore';
 import { closeMemoryNote, memoryNoteClosed, memoryOff } from './memoryNote';
 import { Composer } from './Composer';
+import { MorningCard } from './MorningCard';
 import { spendWords } from './spend';
 import { SidePane } from './SidePane';
 import { Transcript } from './Transcript';
@@ -422,6 +423,7 @@ export function ChatView({ visible }: { visible: boolean }) {
                       </button>
                     ))}
                   </div>
+                  <MorningCard />
                 </>
               ) : (
                 <div className="rounded-xl border border-zinc-200 bg-paper-2 px-4 py-3 text-[13px] leading-relaxed text-zinc-600" data-chat-no-cli>

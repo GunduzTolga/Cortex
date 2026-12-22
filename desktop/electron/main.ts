@@ -11,6 +11,7 @@ import { asksForBrowserLink, leaveWatch, secondLaunchShows, startedHidden } from
 import { readSettings } from './services/settings';
 import { settleVault, setupBusy, whenSetupIdle } from './services/setup';
 import { startTelegram } from './services/telegram';
+import { onDailyNotice, startDailyWork } from './services/dailyWork';
 import { startVaultSync, syncBeforeQuit } from './services/vaultSync';
 import { startTailnet } from './services/tailnet';
 import { startMicrophoneWord, stopMicrophoneWord } from './services/microphone';
@@ -635,6 +636,9 @@ if (!app.requestSingleInstanceLock()) {
         moveYakala(true);
         // Kept in step with its git remote, where the switch is on (services/vaultSync.ts).
         startVaultSync();
+        // What a server's timers did (services/dailyWork.ts), where the person switched it on.
+        onDailyNotice(trayNotice);
+        startDailyWork();
       });
     }
 

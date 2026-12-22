@@ -148,8 +148,13 @@ const lmStudio = http.createServer((request, response) => {
       response.end(JSON.stringify({ data: [{ id: 'qwen-e2e', type: 'llm', state: 'loaded', loaded_context_length: 16384 }] }));
     } else if (request.url === '/v1/chat/completions' && JSON.parse(body).stream === false) {
       // The office's live conversation: asked once, not streamed (electron/services/officeTalk.ts).
-      lmBodies.push(JSON.parse(body));
       response.writeHead(200, { 'content-type': 'application/json' });
+      // A card of the inbox (electron/services/dailyWork.ts) is answered with a word the stand-in engine writes down.
+      if (JSON.parse(body).messages[0].content === 'e2e kuralları') {
+        response.end(JSON.stringify({ choices: [{ message: { content: 'e2e cevabı' } }] }));
+        return;
+      }
+      lmBodies.push(JSON.parse(body));
       response.end(JSON.stringify({ choices: [{ message: { content: '{"lines":[{"who":"defne","text":"«Plan» notuna dipnot lazım."},{"who":"pyn","text":"Hmm."}]}' } }] }));
     } else if (request.url === '/v1/chat/completions') {
       lmBodies.push(JSON.parse(body));
@@ -469,7 +474,7 @@ const windowAlone = await page.evaluate(async () => {
   });
   return { node: typeof require + typeof process, bridge: Object.keys(window.cortex).sort(), fetched, image, opened: window.open('https://example.com/') === null };
 });
-check('the page has no node in it, and only the bridge', windowAlone.node === 'undefinedundefined' && windowAlone.bridge.join(',') === 'bootstrap,browserLink,browserPanel,chat,github,hermes,mcp,notes,office,on,settings,setup,tailnet,telegram,update,vault,vaultSync,voiceCall');
+check('the page has no node in it, and only the bridge', windowAlone.node === 'undefinedundefined' && windowAlone.bridge.join(',') === 'bootstrap,browserLink,browserPanel,chat,dailyWork,github,hermes,mcp,notes,office,on,settings,setup,tailnet,telegram,update,vault,vaultSync,voiceCall');
 check('it reaches nothing on the network: no request, no image', windowAlone.fetched === 'blocked' && windowAlone.image === 'blocked');
 check('and opens no window of its own', windowAlone.opened && app.windows().length === 1);
 
@@ -1048,6 +1053,68 @@ if ((await page.evaluate(() => window.cortex.setup.status())).python) {
     (await shownSoon(mcpSection.locator('[data-mcp-note="this"]'), 20_000)) && (await mcpSection.locator('[data-mcp-claude-add]').count()) === 0,
   );
   await page.keyboard.press('Escape');
+  fs.rmSync(vaultNote('beyin.py'));
+  fs.rmSync(vaultNote('.beyin-version'));
+}
+/*
+  Pyn's daily work (Settings › Günlük işler, src/chat/MorningCard.tsx): off at first; switched on, the inbox read by
+  LM Studio's stand-in, one card one question, its answer given back to the vault's engine - stood in for by a beyin.py
+  that answers as `gunluk` does - and what came of it, with the day's tasks, on Pyn's first screen.
+*/
+if ((await page.evaluate(() => window.cortex.setup.status())).python) {
+  const dailyLog = path.join(userData, 'gunluk-e2e.txt');
+  fs.writeFileSync(
+    vaultNote('beyin.py'),
+    `import datetime, json, os, sys
+a = [x for x in sys.argv[1:] if x != '--json']
+if a[:1] != ['gunluk']: sys.exit(1)
+day = datetime.date.today().isoformat()
+log = ${JSON.stringify(dailyLog)}
+done = os.path.exists(log)
+if a[1] == 'ozet': out = {'status': 'tamam', 'tarih': day, 'geciken': [{'path': 'Notes/Plan.md', 'baslik': 'Kira e2e', 'son_tarih': '2026-01-01', 'gun': -3}], 'geciken_sayi': 1, 'bugun': [], 'yakin': [], 'bekleyen_kart': 0 if done else 1, 'ozel_kart': 2}
+elif a[1] == 'sirada': out = {'status': 'tamam', 'kartlar': [] if done else [{'id': 'kart-1', 'sistem': 'e2e kuralları', 'istem': 'KART'}]}
+elif a[1] == 'uygula':
+    open(log, 'w', encoding='utf-8').write(a[2] + '|' + sys.stdin.read())
+    out = {'status': 'islendi', 'id': a[2], 'baslik': 'Isı pompası e2e', 'ozet': 'Soğukta verimi düşer.', 'not': 'Notes/Ideas.md', 'gorev': None, 'ozel': False}
+else: sys.exit(1)
+print(json.dumps(out, ensure_ascii=False))
+`,
+  );
+  fs.writeFileSync(vaultNote('.beyin-version'), '1.0.71\n');
+  await page.keyboard.press('Control+,');
+  const daily = page.locator('[data-settings-section="daily"]');
+  check(
+    'the daily work is off at first, and asks for no reader',
+    (await shownSoon(daily)) && (await daily.locator('[aria-checked="true"]').count()) === 0 && (await daily.locator('[data-daily-reader]').count()) === 0,
+  );
+  await daily.locator('[data-daily-brief]').click();
+  await daily.locator('[data-daily-inbox]').click();
+  check('the inbox asks who reads it', await shownSoon(daily.locator('[data-daily-note="pick"]')));
+  await daily.locator('[data-daily-tool="lmstudio"]').click();
+  await daily.locator('[data-daily-tool="lmstudio"][aria-pressed="true"]').waitFor();
+  await daily.locator('[data-daily-now]').click();
+  check(
+    'asked to do it now, the model reads the card and its answer goes back to the engine',
+    (await shownSoon(daily.locator('[data-daily-last]', { hasText: /1 kart|1 card/ }), 30_000)) && fs.readFileSync(dailyLog, 'utf8') === 'kart-1|e2e cevabı',
+  );
+  await daily.locator('[data-daily-now]').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  await shoot('07h-daily-work.png');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-app-view="pyn"]').click();
+  const morning = page.locator('[data-morning-card]');
+  check(
+    'and Pyn’s first screen shows what is late and what was sorted',
+    (await shownSoon(morning.locator('[data-daily-task="Notes/Plan.md"]', { hasText: 'Kira e2e' }))) && (await shownSoon(morning.locator('[data-daily-sorted="Notes/Ideas.md"]', { hasText: 'Isı pompası e2e' }))),
+  );
+  await shoot('07i-morning-card.png');
+  // Off again, and nothing of it stays: the checks below look at Pyn's first screen as it was.
+  await page.keyboard.press('Control+,');
+  await daily.locator('[data-daily-inbox]').click();
+  await daily.locator('[data-daily-brief]').click();
+  await page.keyboard.press('Escape');
+  check('switched off, the card is gone', await morning.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false));
+  await page.locator('[data-app-view="notes"]').click();
   fs.rmSync(vaultNote('beyin.py'));
   fs.rmSync(vaultNote('.beyin-version'));
 }

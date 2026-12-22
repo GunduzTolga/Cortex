@@ -1,15 +1,8 @@
-import { spawn } from 'node:child_process';
-import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
-import { app } from 'electron';
 import { CORE_SCHEMA, load } from 'js-yaml';
 import { splitProperties } from '../../core/vaultNotes';
 import { TALK_TOOLS, type TalkLine, type TalkPerson, type TalkRequest, type TalkTool } from '../../shared/office';
-import { childEnv } from './acp';
-import { programOf } from './clis';
-import { keyEnv } from './keys';
-import { baseOf, findLocal } from './localModels';
+import { askOnce, CLAUDE_MODELS, modelsOf } from './askOnce';
 import { readSettings } from './settings';
 import { readVaultNote, vaultIndex } from './vaultNotes';
 
@@ -22,16 +15,12 @@ import { readVaultNote, vaultIndex } from './vaultNotes';
  * the engine marks private or from a source it does not trust: a clipboard, a mail, a forwarded
  * Telegram message caught there. A model server on this
  * machine keeps it on the machine; Claude Code sends it to Anthropic, as any of its turns does.
- * Claude Code runs in a folder of the app's own, not in the vault, so no hook or file of the
- * vault is in its reach. Programs are started without a shell.
+ * It is asked once, with no tools (services/askOnce.ts).
  */
 
 const NOTES = 6;
 const PIECE = 220;
 const LINE = 120;
-const TIMEOUT = { local: 120_000, claude: 150_000 };
-/** Claude Code's models, the quickest first: a scene of six lines needs no more. */
-const CLAUDE_MODELS = ['haiku', 'sonnet', 'opus'];
 
 let writing = false;
 
@@ -40,9 +29,8 @@ const say = (tr: string, en: string) => (readSettings().language === 'en' ? en :
 export async function talkModels(tool: unknown): Promise<{ models: string[]; loaded: string[] }> {
   if (!TALK_TOOLS.includes(tool as TalkTool)) throw new Error(say('Ofis bu araçla konuşma yazamaz.', 'Not a tool the office talks through.'));
   if (tool === 'claude') return { models: CLAUDE_MODELS, loaded: [] };
-  const found = await findLocal(tool as 'lmstudio' | 'ollama');
-  const loaded = found.loaded.filter((one) => found.models.includes(one));
-  return { models: [...loaded, ...found.models.filter((one) => !loaded.includes(one))], loaded };
+  const { models, loaded } = await modelsOf(tool as TalkTool);
+  return { models, loaded };
 }
 
 /** A note's body as a short plain piece: no properties block, no Markdown marks, one line. */
@@ -234,104 +222,6 @@ export function linesOf(answer: string, cast: TalkPerson[]): TalkLine[] {
   return lines.slice(0, 8);
 }
 
-/** What a model server answered: the text, and what it thought before it, apart (LM Studio's `reasoning_content`). */
-interface LocalAnswer {
-  content: string;
-  thought: string;
-}
-
-/**
- * A model server asked once, not streamed: its OpenAI-compatible chat endpoint. `think: false` asks
- * a thinking model (Qwen 3.5, GLM) to answer at once: a short scene needs no thinking, and a
- * thinking model otherwise spends its whole budget on it and writes nothing (seen with
- * qwen3.5-9b: 700 tokens of thought, an empty answer). A server that does not know the option
- * ignores it, and gets room to think and still answer.
- */
-function askLocal(tool: 'lmstudio' | 'ollama', model: string, system: string, user: string, think: boolean): Promise<LocalAnswer> {
-  const url = new URL('/v1/chat/completions', baseOf(tool));
-  const body = JSON.stringify({
-    model,
-    messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-    temperature: 0.8,
-    stream: false,
-    ...(think ? { max_tokens: 3000 } : { max_tokens: 700, reasoning_effort: 'none' }),
-  });
-  return new Promise((resolve, reject) => {
-    const request = http.request(
-      url,
-      { method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }, timeout: TIMEOUT.local },
-      (response) => {
-        let data = '';
-        response.setEncoding('utf8');
-        response.on('data', (chunk: string) => (data += chunk));
-        response.on('end', () => {
-          try {
-            const value = JSON.parse(data) as {
-              choices?: Array<{ message?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown } }>;
-              error?: { message?: unknown } | string;
-            };
-            const message = value.choices?.[0]?.message;
-            const content = message?.content;
-            const thought = typeof message?.reasoning_content === 'string' ? message.reasoning_content : typeof message?.reasoning === 'string' ? message.reasoning : '';
-            if (typeof content === 'string') return resolve({ content, thought });
-            const said = typeof value.error === 'string' ? value.error : value.error?.message;
-            reject(new Error(typeof said === 'string' ? said : say('Model boş cevap verdi.', 'The model answered nothing.')));
-          } catch {
-            reject(new Error(say('Model anlaşılır bir cevap vermedi.', 'The model did not answer in a way that could be read.')));
-          }
-        });
-      },
-    );
-    request.on('timeout', () => request.destroy(new Error(say('Model zamanında cevap vermedi.', 'The model did not answer in time.'))));
-    request.on('error', (err) =>
-      reject(
-        (err as NodeJS.ErrnoException).code === 'ECONNREFUSED'
-          ? new Error(say('Sunucu kapalı: uygulamasını açıp bir model yükle.', 'The server is not running: open its app and load a model.'))
-          : // Closed while it answered (the app quit): Node's own "socket hang up" was the sentence (29 October).
-            (err as NodeJS.ErrnoException).code === 'ECONNRESET' || /socket hang up/i.test(String((err as Error).message))
-            ? new Error(say('Sunucu cevabın ortasında kapandı. Uygulamasının açık olduğuna bak ve yeniden dene.', 'The server closed while it answered. Check that its app is open and try again.'))
-            : err,
-      ),
-    );
-    request.end(body);
-  });
-}
-
-/** Claude Code asked once, its answer as text, from a folder of the app's own (no vault, no hooks). */
-function askClaude(model: string, system: string, user: string): Promise<string> {
-  const program = programOf('claude');
-  if (!program) return Promise.reject(new Error(say('Claude Code bulunamadı.', 'Claude Code was not found.')));
-  const folder = path.join(app.getPath('userData'), 'office');
-  fs.mkdirSync(folder, { recursive: true });
-  return new Promise((resolve, reject) => {
-    const child = spawn(program.command, [...program.args, '-p', '--output-format', 'text', '--model', model], {
-      cwd: folder,
-      env: childEnv({ ...(program.env ?? {}), ...keyEnv('claude') }),
-      stdio: ['pipe', 'pipe', 'pipe'],
-      windowsHide: true,
-      shell: false,
-    });
-    let out = '';
-    let errors = '';
-    const timer = setTimeout(() => child.kill(), TIMEOUT.claude);
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (chunk: string) => (out += chunk));
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (chunk: string) => (errors = (errors + chunk).slice(-2000)));
-    child.on('error', (err) => {
-      clearTimeout(timer);
-      reject(err);
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      if (code === 0 && out.trim()) resolve(out);
-      else reject(new Error(errors.trim().split(/\r?\n/).pop() || say('Claude Code cevap vermedi.', 'Claude Code did not answer.')));
-    });
-    child.stdin.on('error', () => undefined);
-    child.stdin.end(`${system}\n\n${user}`);
-  });
-}
-
 export async function officeTalk(request: unknown): Promise<TalkLine[]> {
   const asked = (request && typeof request === 'object' ? request : {}) as Partial<TalkRequest>;
   if (!TALK_TOOLS.includes(asked.tool as TalkTool)) throw new Error(say('Ofis bu araçla konuşma yazamaz.', 'Not a tool the office talks through.'));
@@ -345,24 +235,7 @@ export async function officeTalk(request: unknown): Promise<TalkLine[]> {
   try {
     const language = asked.language === 'en' ? 'en' : 'tr';
     const { system, user } = scenePrompt(cast, await recentNotes(), readSettings().userName, language);
-    let answer: string;
-    if (asked.tool === 'claude') {
-      answer = await askClaude(CLAUDE_MODELS.includes(String(asked.model)) ? String(asked.model) : 'haiku', system, user);
-    } else {
-      const tool = asked.tool as 'lmstudio' | 'ollama';
-      const { models, loaded } = await talkModels(tool);
-      const model = typeof asked.model === 'string' && models.includes(asked.model) ? asked.model : (loaded[0] ?? models[0]);
-      // No model listed is a server not running as often as one with none: said as both, where "no model" alone sent the
-      // person looking for a model on a server that was closed (29 October).
-      if (!model) throw new Error(say('Sunucu kapalı ya da yüklü bir modeli yok: uygulamasını açıp bir model yükle.', 'The server is not running, or has no model: open its app and load a model.'));
-      let said = await askLocal(tool, model, system, user, false);
-      // It thought all the same (a server that ignores "no thinking"): once more, with room to think and answer.
-      if (!said.content.trim() && said.thought) said = await askLocal(tool, model, system, user, true);
-      if (!said.content.trim() && said.thought) {
-        throw new Error(say('Model yalnız düşündü, bir şey yazmadı; düşünmeyen bir model seç ya da yeniden dene.', 'The model only thought and wrote nothing; pick a model that does not think, or try again.'));
-      }
-      answer = said.content;
-    }
+    const answer = await askOnce({ tool: asked.tool as TalkTool, model: typeof asked.model === 'string' ? asked.model : null, system, user });
     const lines = linesOf(answer, cast);
     if (!lines.length) throw new Error(say('Model bir konuşma yazmadı; başka bir model dene.', 'The model wrote no conversation; try another model.'));
     return lines;

@@ -20,6 +20,7 @@ import * as mcp from './services/mcp';
 import * as officeTalk from './services/officeTalk';
 import * as setup from './services/setup';
 import * as telegram from './services/telegram';
+import * as dailyWork from './services/dailyWork';
 import * as vaultSync from './services/vaultSync';
 import * as vaultNotes from './services/vaultNotes';
 import { installUpdate, onUpdateTrouble, pendingUpdate, quietFile, startUpdates, updatesSwitchedOn, updatesWanted } from './services/updater';
@@ -234,6 +235,7 @@ export function registerIpc(): void {
     if (changed) void settled.then(() => telegram.restartTelegram());
     // Kept in step from the vault opened now, where it is a git repository and the switch is on (services/vaultSync.ts).
     if (changed) void settled.then(() => vaultSync.startVaultSync());
+    if (changed) void settled.then(() => dailyWork.startDailyWork());
     // Yakala - the key, "Pyn, not al", Send To - kept writing into the vault left (yakala-3): it follows, once bound.
     // Chosen again, the same vault tries again where moving it failed; where it is this vault's already, nothing runs.
     void settled.then(() => moveYakala());
@@ -256,6 +258,7 @@ export function registerIpc(): void {
   const vaultTouched = () => {
     broadcast('notes:changed', null);
     vaultSync.vaultFilesChanged();
+    dailyWork.dailyFilesChanged();
   };
   handle('notes:index', (whole) => {
     vaultNotes.watchVault(vaultTouched);
@@ -515,6 +518,12 @@ export function registerIpc(): void {
   handle('github:disconnect', () => github.disconnectGithub());
   github.onGithub((status) => broadcast('github:status', status));
 
+  // Pyn's daily work without a server (services/dailyWork.ts, Settings › Günlük işler): what is switched on, now, how it stands.
+  handle('dailyWork:status', () => dailyWork.dailyStatus());
+  handle('dailyWork:set', (patch) => dailyWork.setDailyWork(patch));
+  handle('dailyWork:now', () => dailyWork.dailyNow());
+  dailyWork.onDailyWork((status) => broadcast('dailyWork:status', status));
+
   // The vault kept in step with its git remote (services/vaultSync.ts, Settings › Eşitleme): a switch, a status, now.
   handle('vaultSync:status', () => vaultSync.vaultSyncStatus());
   handle('vaultSync:setOn', (on) => vaultSync.setVaultSync(on));
@@ -550,6 +559,7 @@ export function registerIpc(): void {
 
 export function stopWatching(): void {
   vaultNotes.stopWatchingVault();
+  dailyWork.stopDailyWork();
   // No CLI outlives the app, nor the Telegram listener. A turn still answering is stopped, not failed.
   chat.shutdownChats(true);
   void telegram.stopTelegram();

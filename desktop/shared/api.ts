@@ -2,6 +2,7 @@ import type { BrowserLinkApi, BrowserLinkStatus } from './browserLink';
 import type { BrowserPanelApi, PanelState } from './browserPanel';
 import type { VoiceCallApi, VoiceCallEvent } from './voiceCall';
 import type { ChatApi, ChatPush, CliId } from './chat';
+import type { DailyStatus, DailyWorkApi } from './dailyWork';
 import type { GithubApi, GithubStatus } from './github';
 import type { HermesApi } from './hermes';
 import type { TailnetApi, TailnetStatus } from './pairing';
@@ -138,6 +139,8 @@ export interface CortexApi {
   telegram: TelegramApi;
   /** The vault kept in step with its git remote (shared/vaultSync.ts, Settings › Sunucu). */
   vaultSync: VaultSyncApi;
+  /** Pyn's daily work without a server: the inbox, last week's note, the morning summary (shared/dailyWork.ts, Settings › Günlük işler). */
+  dailyWork: DailyWorkApi;
   /** The vault kept on GitHub: signed in with a code, a repository made or picked (shared/github.ts, Settings › Sunucu). */
   github: GithubApi;
   /** A Hermes Agent on another machine as a chat engine: its address, profile and key (shared/hermes.ts). */
@@ -164,6 +167,8 @@ export interface CortexApi {
     notesChanged(handler: () => void): () => void;
     /** The vault's sync with its git remote: every change of its status. */
     vaultSync(handler: (status: SyncStatus) => void): () => void;
+    /** The daily work: started, a card sorted, ended, the day read again. */
+    dailyWork(handler: (status: DailyStatus) => void): () => void;
     github(handler: (status: GithubStatus) => void): () => void;
     /** The pairing's connection: every change of its state. */
     tailnet(handler: (status: TailnetStatus) => void): () => void;

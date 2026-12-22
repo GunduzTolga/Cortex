@@ -25,7 +25,7 @@ import time
 STATE_FILE = 'gunluk.json'
 WEEK_FOLDER = 'knowledge/haftalik'
 NOTE_FOLDER = 'knowledge/concepts'
-SOURCE_CHARS = 12_000  # of a card's text, as much as a small local model reads well
+SOURCE_CHARS = 12_000  # of a card's text; a local model loaded with a small context is given less (--metin)
 WHY_CHARS = 1_000
 TRIES = 3
 RETRY_AFTER = 6 * 3600  # a page that could not be fetched: this computer may have been offline
@@ -266,7 +266,7 @@ def _saved_day(meta):
         return None
 
 
-def _prompt(card, text, why, related, language, today, state):
+def _prompt(card, text, why, related, language, today, state, chars):
     meta, turkish = card['meta'], language != 'en'
     text, why = masked(text, state), masked(why, state)
     mark = secrets.token_hex(8)
@@ -285,15 +285,15 @@ def _prompt(card, text, why, related, language, today, state):
     if related:
         lines.append('İlgili notlar:' if turkish else 'Related notes:')
         lines += [str(number) + '. ' + one['baslik'] for number, one in enumerate(related, 1)]
-    cut = len(text) > SOURCE_CHARS
+    cut = len(text) > chars
     lines += ['', 'KAYNAK ' + mark + (' başlıyor' if turkish else ' begins'),
-              ('Başlık: ' if turkish else 'Title: ') + masked(str(meta.get('baslik') or ''), state), text[:SOURCE_CHARS],
+              ('Başlık: ' if turkish else 'Title: ') + masked(str(meta.get('baslik') or ''), state), text[:chars],
               *(['[metnin devamı kesildi]' if turkish else '[the rest of the text was cut]'] if cut else []),
               'KAYNAK ' + mark + (' bitti' if turkish else ' ends')]
     return '\n'.join(lines)
 
 
-def queue(vault, state, limit=5, private=False, language='tr', now=None, engine=None):
+def queue(vault, state, limit=5, private=False, language='tr', now=None, engine=None, chars=SOURCE_CHARS):
     """The next cards, each with the prompt for the model; the text of those still waiting is fetched first."""
     import beyin_v3_yakala as yakala
     now, today = time.time() if now is None else now, date.today()
@@ -330,7 +330,7 @@ def queue(vault, state, limit=5, private=False, language='tr', now=None, engine=
         memory['denemeler'].setdefault(card['id'], {'n': 0, 'son': 0})['ilgili'] = [one['path'] for one in related]
         cards.append({'id': card['id'], 'baslik': masked(plain(str(meta.get('baslik') or ''), 160), state), 'kaynak_turu': meta.get('kaynak_turu'),
                       'ozel': _private(meta), 'sistem': SORT_SYSTEM['en' if language == 'en' else 'tr'],
-                      'istem': _prompt(card, text, why, related, language, today, state)})
+                      'istem': _prompt(card, text, why, related, language, today, state, chars)})
     _remember(state, memory)
     return {'status': 'tamam', 'kartlar': cards, 'kalan': len(ready) - taken, **aside}
 
@@ -465,7 +465,10 @@ def apply(vault, state, card_id, raw, now=None, engine=None):
     memory['denemeler'].pop(card_id, None)
     memory['yazilan'].pop(card_id, None)
     _remember(state, memory)
-    return {'status': 'islendi', 'id': card_id, 'baslik': masked(plain(str(meta.get('baslik') or ''), 160), state), 'ozet': checked['ozet'],
+    # By the name of what came of it: a card typed on this computer is titled with its own first words, cut short.
+    made = checked['not'] or checked['gorev']
+    title = made['baslik'] if made else masked(plain(str(meta.get('baslik') or ''), 160), state)
+    return {'status': 'islendi', 'id': card_id, 'baslik': title, 'ozet': checked['ozet'],
             'not': done.get('not'), 'gorev': done.get('gorev'), 'ozel': visibility == 'private'}
 
 
@@ -582,7 +585,7 @@ def _receipts(vault, engine, monday, sunday):
     return list(reversed(found['items']))  # in the order they happened
 
 
-def week(vault, state, language='tr', today=None, engine=None):
+def week(vault, state, language='tr', today=None, engine=None, chars=SOURCE_CHARS):
     """The prompt for last week's note; `gerekmez` when it is there already, `az` when the week holds too little."""
     vault = Path(vault)
     name, monday, sunday = _weeks(today or date.today())
@@ -598,9 +601,8 @@ def week(vault, state, language='tr', today=None, engine=None):
         return {'status': 'az', 'hafta': name, 'kayit': len(items)}
     turkish, mark = language != 'en', secrets.token_hex(8)
     lines = [('Hafta: ' if turkish else 'Week: ') + monday.isoformat() + ' – ' + sunday.isoformat(), '', 'KAYITLAR ' + mark]
-    room = SOURCE_CHARS * 2
     for number, item in enumerate(items, 1):
-        summary = masked(re.sub(r'\s+', ' ', item['summary']).strip(), state)[:max(200, min(1200, room // len(items)))]
+        summary = masked(re.sub(r'\s+', ' ', item['summary']).strip(), state)[:max(80, min(1200, chars * 2 // len(items)))]
         lines.append(str(number) + '. [' + str(item.get('day') or item['created_at'][:10]) + '] ' + summary)
     lines.append('KAYITLAR ' + mark + (' bitti' if turkish else ' end'))
     memory = _memory(state)
@@ -701,6 +703,9 @@ def main(argv=None, vault=None, state=None) -> int:
     write.add_argument('--file', default='-', help='Modelin cevabı; - için stdin')
     for one in (waiting, last, write):
         one.add_argument('--dil', choices=('tr', 'en'), default='tr')
+    for one in (waiting, last):
+        one.add_argument('--metin', type=int, default=SOURCE_CHARS, choices=range(1000, SOURCE_CHARS + 1), metavar='1000-12000',
+                         help='Modele bir seferde gidecek en çok metin (karakter)')
     for one in (waiting, use, morning, last, write):
         one.add_argument('--json', action='store_true', default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     args = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
@@ -709,13 +714,13 @@ def main(argv=None, vault=None, state=None) -> int:
         raise SystemExit('Kasa bilinmiyor; beyin.py gunluk ile çalıştırın.')
     vault, state = Path(vault).resolve(), Path(state)
     if args.command == 'sirada':
-        result = queue(vault, state, args.limit, args.ozel, args.dil)
+        result = queue(vault, state, args.limit, args.ozel, args.dil, chars=args.metin)
     elif args.command == 'uygula':
         result = apply(vault, state, args.id, _read(args.file))
     elif args.command == 'ozet':
         result = brief(vault, state, args.ozel)
     elif args.command == 'hafta':
-        result = week(vault, state, args.dil)
+        result = week(vault, state, args.dil, chars=args.metin)
     else:
         result = write_week(vault, state, args.hafta, _read(args.file), args.dil)
     print(json.dumps(result, ensure_ascii=False) if args.json else human(result, args.command), flush=True)

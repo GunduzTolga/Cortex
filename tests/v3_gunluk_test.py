@@ -253,6 +253,12 @@ class Sorting(Base):
         self.assertEqual(result['not'], 'knowledge/concepts/isi-pompasi-verimi.md')
         self.assertEqual(len(list((self.vault / 'knowledge/concepts').glob('*.md'))), 1)
 
+    def test_a_long_page_is_cut_to_what_the_model_can_read(self):
+        self.page('x' * 5000 + 'SON')
+        prompt = self.queue(chars=1000)['kartlar'][0]['istem']
+        self.assertLess(len(prompt), 1600)
+        self.assertIn('[metnin devamı kesildi]', prompt)
+
     def test_five_at_a_time_and_the_rest_counted(self):
         for number in range(7):
             self.note('Not ' + str(number))
