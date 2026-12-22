@@ -74,21 +74,31 @@ temadaysa uygulama da koyu açılır. Uygulama ikonu Android'in temalı ikonlar�
 
 ### Güncelleme
 
-CI'ın APK'sı her koşunun kendi hata ayıklama anahtarıyla imzalanır. Bu yüzden yeni APK eskisinin üstüne
+CI'ın hata ayıklama APK'sı (`…-debug.apk`) her koşunun kendi anahtarıyla imzalanır. Bu yüzden yenisi eskisinin üstüne
 kurulmaz: önce uygulamayı kaldır, sonra yenisini kur. Giriş ve ilk eşitleme yeniden yapılır; kasaya bir şey olmaz.
 
-Depoya şu dört sır eklenirse CI imzalı bir sürüm APK'sı da yapar. Bunlar birbirinin üstüne kurulur:
+Kendi imza anahtarını bir kez eklersen CI imzalı bir APK da yapar (adında `debug` geçmez) ve bunlar birbirinin üstüne
+kurulur. Ücretsizdir ve Java istemez. Windows'ta:
+
+1. Başlat'a **PowerShell** yaz, aç ve şunu yapıştır:
+   `irm https://raw.githubusercontent.com/GunduzTolga/Cortex/main/mobile/scripts/imza-anahtari.ps1 | iex`
+2. Betik anahtarı yapar ve parolasını gösterir: parolayı parola yöneticine kaydet.
+3. GitHub'ın sır sayfası açılır. Betik önce adı, sonra değeri panoya koyar: Name'e yapıştır, Enter'a bas, Secret'a
+   yapıştır, **Add secret**'a bas. İki sır için aynısını yap.
+4. Actions → **mobile** → **Run workflow** ile (ya da bir sonraki değişiklikte kendiliğinden) imzalı APK çıkar.
+5. Telefondaki uygulamayı son bir kez kaldırıp bunu kur.
 
 | Sır | İçerik |
 | --- | --- |
-| `CORTEX_KEYSTORE_BASE64` | Anahtar deposu (`.jks`), base64 |
-| `CORTEX_KEYSTORE_PASSWORD` | Anahtar deposunun parolası |
-| `CORTEX_KEY_ALIAS` | Anahtarın takma adı |
-| `CORTEX_KEY_PASSWORD` | Anahtarın parolası |
+| `CORTEX_KEYSTORE_BASE64` | Anahtar dosyası (`.pfx`, `.p12` ya da `.jks`), base64 |
+| `CORTEX_KEYSTORE_PASSWORD` | Dosyanın parolası |
+| `CORTEX_KEY_ALIAS`, `CORTEX_KEY_PASSWORD` | Gerekmez. Dosyada birden çok anahtar varsa ya da anahtarın parolası ayrıysa |
 
-Anahtar deposu bir kez, kendi bilgisayarında yapılır:
-`keytool -genkeypair -v -keystore cortex.jks -alias cortex -keyalg RSA -keysize 4096 -validity 10000`.
-Depo herkese açık olduğu için anahtar hiçbir zaman depoya konmaz.
+- Anahtar `Belgeler\Cortex-imza\cortex-imza.pfx` dosyasındadır. Dosyayı ve parolayı yedekle. Kaybolursa yeni bir anahtar
+  yapılır ve uygulama bir kez daha kaldırılıp kurulur.
+- Betiği yeniden çalıştırmak yeni anahtar yapmaz; parolayı sorar ve aynı iki sırrı yeniden verir.
+- Depo herkese açık olduğu için anahtar hiçbir zaman depoya konmaz. Pull request koşuları sırları görmez.
+- `Belgeler` OneDrive ile eşitleniyorsa dosya oraya da gider; parola olmadan açılmaz.
 
 ## Geliştirme
 

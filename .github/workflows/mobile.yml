@@ -3,9 +3,10 @@ name: mobile
 # Cortex on the phone (mobile/): the Android app, built as an APK and kept for two weeks as the run's artifact
 # (cortex-telefon-apk). Type check and tests first, then the web app, then Capacitor's Android project with Gradle.
 # The APK is a debug build signed with the runner's own debug key, so a newer one installs over an older one only
-# after an uninstall; with the four CORTEX_* repository secrets a signed release APK is built as well, and those
-# install over each other. Not a release: nothing is published. On a push to any branch, as tailnet-helper.yml: an
-# APK of a branch is there to be tried on the phone before it is merged.
+# after an uninstall; with the person's own key in two repository secrets (scripts/imza-anahtari.ps1 makes it and hands
+# them over) a signed release APK is built as well, and those install over each other. Not a release: nothing is
+# published. On a push to any branch, as tailnet-helper.yml: an APK of a branch is there to be tried on the phone
+# before it is merged.
 on:
   push:
     paths:
@@ -67,6 +68,10 @@ jobs:
       - name: Testler
         run: npm test
 
+      - name: Imza adimi testi
+        working-directory: .
+        run: python3 -m unittest discover -s mobile/tests -p "*_test.py" -v
+
       - name: Uygulama
         run: npm run build
 
@@ -100,15 +105,25 @@ jobs:
         if: env.HAS_KEY == 'true' && github.event_name != 'pull_request'
         working-directory: mobile/android
         env:
-          KEYSTORE_BASE64: ${{ secrets.CORTEX_KEYSTORE_BASE64 }}
+          CORTEX_KEYSTORE_BASE64: ${{ secrets.CORTEX_KEYSTORE_BASE64 }}
           CORTEX_KEYSTORE_PASSWORD: ${{ secrets.CORTEX_KEYSTORE_PASSWORD }}
+          # Neither is needed: the key's name is read from its file, and its password is the file's.
           CORTEX_KEY_ALIAS: ${{ secrets.CORTEX_KEY_ALIAS }}
           CORTEX_KEY_PASSWORD: ${{ secrets.CORTEX_KEY_PASSWORD }}
+        run: ../scripts/imzali-apk.sh assembleRelease -PcortexVersionCode=${{ github.run_number }} -PcortexVersionName=$CORTEX_VERSION
+
+      # Until there is a key, the same step with one made for this run and thrown away: that the signed APK can be built
+      # is known before the person adds theirs. Not kept: nothing would install over it.
+      - name: Imzali APK denemesi (gecici anahtar)
+        if: env.HAS_KEY != 'true' && github.event_name != 'pull_request'
+        working-directory: mobile/android
         run: |
-          export CORTEX_KEYSTORE="$RUNNER_TEMP/cortex.jks"
-          echo "$KEYSTORE_BASE64" | base64 -d > "$CORTEX_KEYSTORE"
-          ../scripts/gradle-ci.sh assembleRelease -PcortexVersionCode=${{ github.run_number }} -PcortexVersionName=$CORTEX_VERSION
-          rm -f "$CORTEX_KEYSTORE"
+          keytool -genkeypair -storetype PKCS12 -keystore "$RUNNER_TEMP/deneme.pfx" -storepass gecici-anahtar -alias te-deneme -keyalg RSA -keysize 2048 -dname CN=Deneme
+          CORTEX_KEYSTORE_BASE64="$(base64 -w0 "$RUNNER_TEMP/deneme.pfx")" CORTEX_KEYSTORE_PASSWORD=gecici-anahtar \
+            ../scripts/imzali-apk.sh assembleRelease -PcortexVersionCode=${{ github.run_number }} -PcortexVersionName=$CORTEX_VERSION
+          signer="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          "$signer" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep "CN=Deneme"
+          rm -f app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/deneme.pfx"
 
       - name: Dosya adlari
         run: |
@@ -125,3 +140,15 @@ jobs:
           path: mobile/apk/
           retention-days: 14
           if-no-files-found: error
+
+  # The script the person runs on their own Windows to make the signing key, run for real: PowerShell 5.1, the
+  # certificate store and a JDK to open what it made.
+  imza-anahtari:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Imza anahtari betigi
+        run: python -m unittest discover -s mobile/tests -p "*_test.py" -v
