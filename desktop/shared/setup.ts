@@ -34,6 +34,38 @@ export interface VoiceStatus {
   cpuModel?: CpuModel | null;
   /** The card writes with an earlier version's larger model file (the full large-v3-turbo): setting voice typing up again fetches the lighter one. */
   earlierModel?: boolean;
+  /** The engine holds a voice call with the desktop app (`ses sohbet`); false from one before it. */
+  calls?: boolean;
+  /** Pyn's own voice in that call (`ses dogal-ses`); null from an engine before it. */
+  natural?: NaturalVoiceStatus | null;
+}
+
+/** A language the call speaks, and Pyn's voice with it. */
+export type NaturalLanguage = 'tr' | 'en';
+
+/** The voices Pyn can answer a call in (`ses ayar --pyn-sesi`): a woman's, a man's. */
+export type PynVoice = 'kadin' | 'erkek';
+export const PYN_VOICES: readonly PynVoice[] = ['kadin', 'erkek'];
+
+/**
+ * Pyn's own voice in the voice call: Supertonic 3, on this computer, installed into voice typing's environment by
+ * `beyin.py ses dogal-ses kur`; until it is, the call speaks with Windows' voice.
+ */
+export interface NaturalVoiceStatus {
+  installed: boolean;
+  /** The languages it speaks in now. */
+  languages: NaturalLanguage[];
+  /** About how much installing it downloads, in MB. */
+  downloadMb: number;
+  /** What it is, whose, and its license (`OpenRAIL-M`), said before anything is downloaded. */
+  name: string;
+  source: string;
+  license: string;
+  /** Where that license is read; empty where the engine names no web address. */
+  licenseUrl: string;
+  /** The voice chosen, and the ones there are to choose from. */
+  voice: PynVoice | null;
+  voices: PynVoice[];
 }
 
 /** The wake phrases there are: Pyn's name first, or last, or either of the two ('ikisi'). */
@@ -79,9 +111,11 @@ export interface VoicePatch {
   defaultCommands?: boolean;
   wakePhrase?: WakePhrase;
   cpuModel?: CpuModel;
+  /** The voice Pyn answers the next call in. */
+  pynVoice?: PynVoice;
 }
 
-export type SetupJob = 'python' | 'engine' | 'voice';
+export type SetupJob = 'python' | 'engine' | 'voice' | 'naturalVoice';
 
 export interface SetupStatus {
   /** A Python the engine can run on was found - one that runs, 3.11 or newer; without one nothing below can run. */
@@ -220,5 +254,9 @@ export interface SetupApi {
   installEngine(): Promise<SetupStatus>;
   /** Voice typing set up: its own environment, its models, the engine fit for the graphics card. */
   installVoice(): Promise<SetupStatus>;
+  /** Pyn's own voice for the voice call (Supertonic 3), into voice typing's environment. */
+  installNaturalVoice(): Promise<SetupStatus>;
+  /** Pyn's own voice taken away; voice typing stays. */
+  removeNaturalVoice(): Promise<SetupStatus>;
   voice(patch: VoicePatch): Promise<SetupStatus>;
 }

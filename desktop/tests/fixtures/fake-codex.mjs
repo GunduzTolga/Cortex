@@ -81,6 +81,16 @@ async function turn(threadId, turnId, text) {
     item('item/completed', { ...change, status: answer.decision === 'decline' ? 'declined' : 'completed' });
     said += `dosya: ${answer.decision}. `;
   }
+  if (text.includes('gezinti')) {
+    // Pyn's browser tool, called as the app server calls a client's own (`item/tool/call`), and one it does not have.
+    const call = { type: 'dynamicToolCall', id: 'dyn-1', namespace: null, tool: 'browser_read', arguments: {}, status: 'inProgress', contentItems: null, success: null };
+    item('item/started', call);
+    const answer = await ask('item/tool/call', { threadId, turnId, callId: 'dyn-1', namespace: null, tool: 'browser_read', arguments: {} });
+    item('item/completed', { ...call, status: answer.success ? 'completed' : 'failed', contentItems: answer.contentItems, success: answer.success });
+    const words = answer.contentItems.map((one) => one.text ?? '').join('\n');
+    const other = await ask('item/tool/call', { threadId, turnId, callId: 'dyn-2', namespace: null, tool: 'rm_rf', arguments: {} });
+    said += `gezinti: ${answer.success ? 'tamam' : 'hata'} ${/\[Browser page [0-9a-f]+: begins\]/.test(words) ? 'çitli' : 'çitsiz'} ${words.includes('Bugün: 1520') ? '1520' : '-'}; başka araç: ${other.success ? 'tamam' : 'hata'}. `;
+  }
   if (text.includes('yavaş')) {
     notify('item/agentMessage/delta', { threadId, turnId, itemId: 'msg_c', delta: ' Uzun sürecek…' });
     while (!interrupted.has(turnId)) await sleep(20);
@@ -128,6 +138,11 @@ process.stdin.on('data', (chunk) => {
     else if (method === 'initialized') continue;
     else if (method === 'model/list') send({ id, result: { data: models, nextCursor: null } });
     else if (method === 'thread/start') {
+      // A server older than client tools refuses the field it does not know, as serde does.
+      if (process.env.FAKE_CODEX_NO_TOOLS && params.dynamicTools) {
+        send({ id, error: { code: -32602, message: 'Invalid request: unknown field `dynamicTools`' } });
+        continue;
+      }
       const threadId = `thr-${process.pid}-${threads.size + 1}`;
       threads.add(threadId);
       send({ id, result: { thread: { id: threadId }, model: 'gpt-5.5', cwd } });

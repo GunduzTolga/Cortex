@@ -3,6 +3,9 @@
  * a first line `---` and the next `---`, one `key: value` a line. Values are kept as written, unquoted when quoted;
  * a JSON value (the engine writes its cards' values with json.dumps) is read as JSON; `[a, b]` and a following `- item`
  * list become arrays. Anything this reader does not understand is skipped, never guessed.
+ *
+ * The block may also be one JSON object (`{"status": "done", …}`): the engine writes its tasks, receipts and most of
+ * its own notes so. One that cannot be read leaves the note private: who may see it is not known.
  */
 
 export type FrontValue = string | number | boolean | null | FrontValue[];
@@ -37,12 +40,57 @@ const scalar = (raw: string): FrontValue => {
   return text;
 };
 
+/** A JSON value as a note's property: what is nested inside is kept as its text. */
+const flat = (value: unknown): FrontValue => {
+  if (Array.isArray(value)) return value.map(flat);
+  if (value !== null && typeof value === 'object') return JSON.stringify(value);
+  return value as FrontValue;
+};
+
+/**
+ * A JSON header's keys and values in order, a key written twice kept twice (JSON.parse keeps only the last, and two
+ * visibilities that disagree must be seen to); null when it is not one JSON object.
+ */
+function jsonFront(header: string): Front | null {
+  try {
+    const whole: unknown = JSON.parse(header);
+    if (whole === null || typeof whole !== 'object' || Array.isArray(whole)) return null;
+  } catch {
+    return null;
+  }
+  const front: Front = [];
+  let depth = 0;
+  let quoted = false;
+  let from = 1;
+  for (let at = 0; at < header.length; at += 1) {
+    const char = header[at];
+    if (quoted) {
+      if (char === '\\') at += 1;
+      else if (char === '"') quoted = false;
+      continue;
+    }
+    if (char === '"') quoted = true;
+    else if (char === '{' || char === '[') depth += 1;
+    else if (char === '}' || char === ']') depth -= 1;
+    if (depth === 0 || (depth === 1 && char === ',')) {
+      const member = header.slice(from, at).trim();
+      if (member) front.push(...Object.entries(JSON.parse(`{${member}}`) as Record<string, unknown>).map(([key, value]): [string, FrontValue] => [key, flat(value)]));
+      from = at + 1;
+      if (depth === 0) break;
+    }
+  }
+  return front;
+}
+
 export function parseNote(text: string): ParsedNote {
   const clean = text.replace(/^﻿/, '');
   const lines = clean.split(/\r?\n/);
   if (lines[0]?.trim() !== '---') return { front: [], body: clean };
   const end = lines.findIndex((line, index) => index > 0 && line.trim() === '---');
   if (end < 0) return { front: [], body: clean };
+  const body = lines.slice(end + 1).join('\n').replace(/^\n+/, '');
+  const header = lines.slice(1, end).join('\n').trim();
+  if (header.startsWith('{')) return { front: jsonFront(header) ?? [['visibility', null]], body };
   const front: Front = [];
   for (let at = 1; at < end; at += 1) {
     const line = lines[at];
@@ -62,7 +110,7 @@ export function parseNote(text: string): ParsedNote {
     }
     front.push([key, scalar(rest)]);
   }
-  return { front, body: lines.slice(end + 1).join('\n').replace(/^\n+/, '') };
+  return { front, body };
 }
 
 /** The first value of a key, its case folded (Title, title, TITLE). */

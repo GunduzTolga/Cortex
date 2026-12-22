@@ -28,10 +28,10 @@ const shots = path.resolve('e2e/screenshots');
 fs.mkdirSync(shots, { recursive: true });
 
 const failures = [];
-const check = (label, condition) => {
+const check = (label, condition, detail) => {
   if (condition) console.log(`  ok   ${label}`);
   else {
-    console.log(`  FAIL ${label}`);
+    console.log(`  FAIL ${label}${detail ? `\n       ${detail}` : ''}`);
     failures.push(label);
   }
 };
@@ -252,7 +252,8 @@ const obsidianBefore = fs.readFileSync(vaultNote('.obsidian/workspace.json'), 'u
 const software = process.platform === 'linux' || process.env.CORTEX_SOFTWARE === '1';
 // CORTEX_HEADLESS=1: Chromium's own headless platform, for a Linux machine with neither a display nor Xvfb (a server).
 // There no keyring is unlocked, so the run stops at "Pyn on a server" (its key is not saved): the checks before it hold.
-const launchArgs = ['.', `--user-data-dir=${userData}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...(process.env.CORTEX_HEADLESS === '1' ? ['--ozone-platform=headless'] : []), ...(software ? ['--disable-gpu'] : [])];
+// Chromium's own stand-in microphone, a tone, for the voice call's recording window (it asks for nothing on screen).
+const launchArgs = ['.', `--user-data-dir=${userData}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...(process.env.CORTEX_HEADLESS === '1' ? ['--ozone-platform=headless'] : []), ...(software ? ['--disable-gpu'] : [])];
 const launchEnv = {
   ...process.env,
   // Electron refuses to be Electron with this set, and Playwright waits out its timeout on a launch that technically succeeded.
@@ -294,7 +295,9 @@ let app = await launch();
 async function shoot(name) {
   try {
     const png = await app.evaluate(async ({ BrowserWindow }) => {
-      const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage();
+      // The app's window, not the hidden one that records for a voice call (services/micWindow.ts).
+      const windows = BrowserWindow.getAllWindows();
+      const image = await (windows.find((one) => one.webContents.getURL().endsWith('/dist/index.html')) ?? windows[0]).webContents.capturePage();
       return image.toPNG().toString('base64');
     });
     fs.writeFileSync(path.join(shots, name), Buffer.from(png, 'base64'));
@@ -335,11 +338,22 @@ async function soon(test, timeout = 8_000) {
   }
   return false;
 }
-/** The vault's engine stood in for, for voice typing: installed, its commands kept in `folder`, what it is asked logged there. */
+/**
+ * The vault's engine stood in for, for voice typing: installed, its commands kept in `folder`, what it is asked logged
+ * there. Pyn's own voice (`ses dogal-ses kur`) is installed there by a marker file (`dogal-ses.json`); with it, the call
+ * says a sentence it is given (`soyle`, logged as `soyle <dil> <text>`) as a tenth of a second of sound, then `soylendi`.
+ */
 const voiceStandIn = (folder) => String.raw`
-import json, os, sys
+import json, os, sys, time
 folder = ${JSON.stringify(folder)}
 args = sys.argv[1:]
+natural = os.path.join(folder, 'dogal-ses.json')
+pyn_voice = os.path.join(folder, 'pyn-sesi.txt')
+def natural_status():
+    on = os.path.exists(natural)
+    return {'kurulu': on, 'diller': ['tr', 'en'] if on else [], 'indirme_mb': 415, 'ad': 'Supertonic 3', 'kaynak': 'Supertone Inc.',
+            'lisans': 'OpenRAIL-M', 'lisans_adresi': 'https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE',
+            'ses': open(pyn_voice, encoding='utf-8').read() if os.path.exists(pyn_voice) else 'kadin', 'sesler': ['kadin', 'erkek']}
 with open(os.path.join(folder, 'istenen.log'), 'a', encoding='utf-8') as log:
     log.write(' '.join(args) + '\n')
 kept = os.path.join(folder, 'komutlar.json')
@@ -352,12 +366,71 @@ if args[:2] == ['ses', 'ayar'] and '--komutlar' in args:
 said = os.path.join(folder, 'soz.txt')
 if args[:2] == ['ses', 'ayar'] and '--uyandirma-sozu' in args:
     open(said, 'w', encoding='utf-8').write(args[args.index('--uyandirma-sozu') + 1])
+if args[:2] == ['ses', 'ayar'] and '--pyn-sesi' in args:
+    open(pyn_voice, 'w', encoding='utf-8').write(args[args.index('--pyn-sesi') + 1])
 phrase = open(said, encoding='utf-8').read() if os.path.exists(said) else 'pyn not al'
 if args[:2] == ['yakala', 'durum']:
     print(json.dumps({'status': 'tamam', 'kurulu': True}))
+elif args[:3] == ['ses', 'dogal-ses', 'kur']:
+    for step in ['İnternet bağlantısı denetleniyor…', 'Supertonic 3 sesi indiriliyor (yaklaşık 399 MB)…', 'Ses deneniyor…',
+                 '  tr: 1,6 saniyelik söz 0,05 saniyede hazırlandı']:
+        print(json.dumps({'adim': step.strip()}, ensure_ascii=False), flush=True)
+        time.sleep(0.4)
+    open(natural, 'w', encoding='utf-8').write('{"tamam": true}')
+    print(json.dumps({'status': 'kuruldu', 'klasor': folder, 'diller': ['tr', 'en']}, ensure_ascii=False))
+elif args[:3] == ['ses', 'dogal-ses', 'kaldir']:
+    there = os.path.exists(natural)
+    if there:
+        os.remove(natural)
+    print(json.dumps({'status': 'kaldirildi' if there else 'zaten-yok'}))
+elif args[:2] == ['ses', 'sohbet']:
+    # The voice call (the helper's converse): warm at once; once a second of the app's sound has come while it
+    # listens, it says it heard "merhaba sesli". What it is sent is logged in sohbet.log: commands, and the sound.
+    def say(**event):
+        sys.stdout.write(json.dumps(event, ensure_ascii=False) + '\n')
+        sys.stdout.flush()
+    talk = open(os.path.join(folder, 'sohbet.log'), 'a', encoding='utf-8')
+    say(olay='yukleniyor')
+    say(olay='hazir', aciklama='small (işlemci)', mikrofon=None, **({'konusur': ['tr', 'en']} if os.path.exists(natural) else {}))
+    listening, heard, told = False, 0, False
+    for line in sys.stdin:
+        try:
+            word = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(word.get('soyle'), str):
+            talk.write('soyle %s %s\n' % (word.get('dil'), word['soyle']))
+            talk.flush()
+            say(olay='ses_parcasi', no=word.get('no'), hz=44100, ses='AAAA' * 2940)
+            say(olay='soylendi', no=word.get('no'))
+            continue
+        if 'ses' in word:
+            if listening:
+                heard += 1
+                if heard == 1:
+                    talk.write('ses\n')
+                    talk.flush()
+                if heard >= 33 and not told:
+                    told = True
+                    say(olay='seviye', deger=0.5, konusma=True)
+                    say(olay='duydu', tur=1)
+                    say(olay='metin', metin='merhaba sesli', tur=1, devam=False)
+            continue
+        talk.write(str(word.get('komut')) + '\n')
+        talk.flush()
+        if word.get('komut') == 'dinle':
+            listening, heard = True, 0
+            say(olay='dinliyor')
+        elif word.get('komut') == 'dur':
+            listening = False
+        elif word.get('komut') == 'kapat':
+            break
+    talk.write('bitti\n')
+    talk.close()
 elif args[:1] == ['ses']:
     print(json.dumps({'kurulu': True, 'acik': True, 'uyandirma': False, 'otomatik_dinle': True, 'motor': 'vulkan',
-                      'model': 'large-v3-turbo (ekran kartı, Vulkan)', 'komutlar': commands, 'adla_kaydet': ['gönder', 'tamam'], 'uyandirma_sozu': phrase}, ensure_ascii=False))
+                      'model': 'large-v3-turbo (ekran kartı, Vulkan)', 'komutlar': commands, 'adla_kaydet': ['gönder', 'tamam'], 'uyandirma_sozu': phrase,
+                      'sohbet': True, 'dogal_ses': natural_status()}, ensure_ascii=False))
 else:
     print('bilinmeyen komut', file=sys.stderr)
     sys.exit(2)
@@ -396,7 +469,7 @@ const windowAlone = await page.evaluate(async () => {
   });
   return { node: typeof require + typeof process, bridge: Object.keys(window.cortex).sort(), fetched, image, opened: window.open('https://example.com/') === null };
 });
-check('the page has no node in it, and only the bridge', windowAlone.node === 'undefinedundefined' && windowAlone.bridge.join(',') === 'bootstrap,browserLink,chat,github,hermes,mcp,notes,office,on,settings,setup,tailnet,telegram,update,vault,vaultSync');
+check('the page has no node in it, and only the bridge', windowAlone.node === 'undefinedundefined' && windowAlone.bridge.join(',') === 'bootstrap,browserLink,browserPanel,chat,github,hermes,mcp,notes,office,on,settings,setup,tailnet,telegram,update,vault,vaultSync,voiceCall');
 check('it reaches nothing on the network: no request, no image', windowAlone.fetched === 'blocked' && windowAlone.image === 'blocked');
 check('and opens no window of its own', windowAlone.opened && app.windows().length === 1);
 
@@ -900,7 +973,7 @@ check(
 );
 await page.keyboard.press('Control+,');
 check('Ctrl+, opens them too', await shownSoon(page.locator('[data-settings]')));
-// Settings › Sunucu (src/ui/ServerSection.tsx): a vault that is no git repository is not offered the sync switch; GitHub's
+// Settings › Eşitleme (src/ui/ServerSection.tsx): a vault that is no git repository is not offered the sync switch; GitHub's
 // button is, which makes it one (src/ui/GithubConnect.tsx). Not pressed: nothing reaches GitHub from a run.
 check(
   'the server section offers no switch for a vault that is no git repository, and offers to connect it to GitHub',
@@ -1041,6 +1114,37 @@ if (process.platform === 'win32' && (await page.evaluate(() => window.cortex.set
     'allowed, it is turned on with the engine’s own setting, and the leave is kept',
     (await soon(() => fs.readFileSync(askedLog, 'utf8').includes('ses ayar --uyandirma ac'))) &&
       (await page.waitForFunction(async () => (await window.cortex.bootstrap()).settings.wakeConsent === true, null, { timeout: 5_000 }).then(() => true, () => false)),
+  );
+  // Pyn's own voice: named with its license, installed by the engine's own job, a man's voice chosen, and taken away.
+  const natural = page.locator('[data-setup-natural]');
+  await natural.scrollIntoViewIfNeeded();
+  check(
+    'Pyn’s own voice is offered where the engine holds a voice call, whose it is and its license said first; no voice to choose before it is there',
+    (await natural.getAttribute('data-setup-natural')) === 'none' &&
+      ((await page.locator('[data-setup-natural-license]').textContent()) ?? '').includes('Supertone Inc.') &&
+      ((await page.locator('[data-setup-natural-license] a').textContent()) ?? '').includes('OpenRAIL-M') &&
+      (await page.locator('[data-setup-natural-voice]').count()) === 0,
+  );
+  await shoot('07g-natural-voice.png');
+  await page.locator('[data-setup-natural-install]').click();
+  check(
+    'installed by the engine’s own job, its steps shown as they come',
+    (await soon(() => fs.readFileSync(askedLog, 'utf8').includes('ses dogal-ses kur'))) &&
+      (await shownSoon(page.locator('[data-setup-progress="naturalVoice"]', { hasText: 'Supertonic 3' }), 5_000)) &&
+      (await page.waitForFunction(() => document.querySelector('[data-setup-natural]')?.getAttribute('data-setup-natural') === 'installed', null, { timeout: 15_000 }).then(() => true, () => false)),
+  );
+  await page.locator('[data-setup-natural-voice="erkek"]').click();
+  check(
+    'a woman’s voice to begin with, a man’s chosen: kept by the engine’s own setting',
+    (await soon(() => fs.readFileSync(askedLog, 'utf8').includes('ses ayar --pyn-sesi erkek'))) &&
+      (await page.waitForFunction(() => document.querySelector('[data-setup-natural-voice="erkek"]')?.getAttribute('aria-pressed') === 'true', null, { timeout: 5_000 }).then(() => true, () => false)),
+  );
+  await shoot('07h-natural-voice-installed.png');
+  await page.locator('[data-setup-natural-remove]').click();
+  check(
+    'and taken away by the engine’s own command',
+    (await soon(() => fs.readFileSync(askedLog, 'utf8').includes('ses dogal-ses kaldir'))) &&
+      (await page.waitForFunction(() => document.querySelector('[data-setup-natural]')?.getAttribute('data-setup-natural') === 'none', null, { timeout: 10_000 }).then(() => true, () => false)),
   );
   await page.keyboard.press('Escape');
   fs.rmSync(vaultNote('beyin.py'));
@@ -1305,6 +1409,384 @@ await page.locator('[data-chat-input]').fill('');
 await shoot('13b-lmstudio.png');
 
 /*
+  The browser beside the chat (electron/services/browserPanel.ts, src/chat/BrowserPane.tsx): a page of this run's,
+  opened in the pane on the chat's left, in a session of its own; only web addresses are followed, a new window opens
+  in the pane, and the page is added to the next message by the person's button - its text goes to the tool, the chat
+  shows its name. A dialog over the pane hides the page, which is drawn above the window's own.
+*/
+console.log('\nThe browser beside the chat');
+const siteAgents = [];
+const site = http.createServer((request, response) => {
+  siteAgents.push(String(request.headers['user-agent'] ?? ''));
+  response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': 'oturum=e2e; Path=/' });
+  if (request.url === '/ikinci') response.end('<!doctype html><title>İkinci sayfa</title><p>Burası ikinci.</p>');
+  else
+    response.end(
+      '<!doctype html><title>Sipariş 4711</title><h1>Sipariş 4711</h1><p>Teslim: E2E-PANEL-24-ARALIK</p>' +
+        '<a id="dosya" href="file:///etc/hosts">dosya</a> <a id="yeni" href="/ikinci" target="_blank">yeni pencere</a>',
+    );
+});
+await new Promise((done) => site.listen(0, '127.0.0.1', done));
+const sitePort = site.address().port;
+const siteBase = `http://127.0.0.1:${sitePort}`;
+// The pane's page as the main process has it: the view on the window, its session, where it is drawn.
+const panelSeen = () =>
+  setInMain(({ BrowserWindow, session }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    const own = session.fromPartition('persist:pyn-tarayici');
+    const view = win.contentView.children.find((one) => one.webContents && one.webContents.session === own);
+    if (!view) return { windows: BrowserWindow.getAllWindows().length, view: false };
+    const contents = view.webContents;
+    return {
+      windows: BrowserWindow.getAllWindows().length,
+      view: true,
+      url: contents.getURL(),
+      title: contents.getTitle(),
+      visible: view.getVisible(),
+      bounds: view.getBounds(),
+      notDefault: contents.session !== session.defaultSession,
+    };
+  });
+const panelSoon = async (test, timeout = 15_000) => {
+  for (const end = Date.now() + timeout; Date.now() < end; await new Promise((done) => setTimeout(done, 150))) {
+    const seen = await panelSeen();
+    if (test(seen)) return seen;
+  }
+  return null;
+};
+await page.locator('[data-browser-toggle]').click();
+check(
+  'the browser opens beside the chat, on its left, and asks for an address: no page is loaded unasked',
+  (await shownSoon(page.locator('[data-browser-pane] [data-browser-start]'))) &&
+    (await page.locator('[data-chat-composer]').isVisible()) &&
+    (await page.locator('[data-chat-list]').count()) === 0 &&
+    siteAgents.length === 0,
+);
+await page.locator('[data-browser-address]').fill(`127.0.0.1:${sitePort}`);
+await page.keyboard.press('Enter');
+const opened = await panelSoon((seen) => seen.view && seen.title === 'Sipariş 4711' && seen.visible);
+const paneBox = await page.locator('[data-browser-slot]').boundingBox();
+const composerBox = await page.locator('[data-chat-composer]').boundingBox();
+check(
+  'a local address written bare is opened over http, in a session of its own, drawn in the pane left of the chat',
+  opened !== null &&
+    opened.url === `${siteBase}/` &&
+    opened.notDefault &&
+    paneBox !== null &&
+    composerBox !== null &&
+    Math.abs(opened.bounds.x - Math.round(paneBox.x)) <= 2 &&
+    opened.bounds.width > 200 &&
+    opened.bounds.x + opened.bounds.width <= composerBox.x + 2,
+);
+check('the page is told a browser, never Cortex or Electron', siteAgents.length > 0 && siteAgents.every((agent) => !/Electron|cortex/i.test(agent)));
+await shoot('13c-tarayici.png');
+// A link to a file is not followed; a link asking for a new window opens here, in the pane.
+await setInMain(({ BrowserWindow, session }) => {
+  const own = session.fromPartition('persist:pyn-tarayici');
+  const view = BrowserWindow.getAllWindows()[0].contentView.children.find((one) => one.webContents && one.webContents.session === own);
+  return view.webContents.executeJavaScript('document.getElementById("dosya").click()', true);
+});
+await new Promise((done) => setTimeout(done, 600));
+const afterFile = await panelSeen();
+check('a link to a file on this computer is not followed', afterFile.url === `${siteBase}/` && afterFile.windows === 1);
+await setInMain(({ BrowserWindow, session }) => {
+  const own = session.fromPartition('persist:pyn-tarayici');
+  const view = BrowserWindow.getAllWindows()[0].contentView.children.find((one) => one.webContents && one.webContents.session === own);
+  return view.webContents.executeJavaScript('document.getElementById("yeni").click()', true);
+});
+const second = await panelSoon((seen) => seen.title === 'İkinci sayfa');
+check('a link asking for a new window opens in the pane, and no window is made', second !== null && second.url === `${siteBase}/ikinci` && second.windows === 1);
+await page.locator('[data-browser-back]').click();
+check('Back goes to the page before', (await panelSoon((seen) => seen.title === 'Sipariş 4711')) !== null);
+// Added by the person's button, sent with the next message: the tool reads it in its block, the chat shows its name.
+await page.locator('[data-browser-add]').click();
+check(
+  'Add the page puts it on the next message by its name; its text stays out of the window',
+  (await shownSoon(page.locator('[data-chat-page]', { hasText: 'Sipariş 4711' }))) &&
+    (await page.locator('[data-chat-page]').getAttribute('title')) === `${siteBase}/` &&
+    !((await page.locator('body').textContent()) ?? '').includes('E2E-PANEL-24-ARALIK'),
+);
+const askedBeforePage = lmBodies.length;
+await page.locator('[data-chat-input]').fill('bu siparişi özetle');
+await page.keyboard.press('Enter');
+await soon(() => lmBodies.length > askedBeforePage, 15_000);
+const pageAsked = String(lmBodies.at(-1)?.messages?.at(-1)?.content ?? '');
+check(
+  'sent, the tool is told the person’s words and then the page, fenced as a page’s',
+  lmBodies.length === askedBeforePage + 1 && pageAsked.startsWith('bu siparişi özetle') && pageAsked.includes('E2E-PANEL-24-ARALIK') && pageAsked.includes(`${siteBase}/`),
+);
+check(
+  'the chat shows the message with the page’s name, never its text, and the next message has no page',
+  (await shownSoon(page.locator('[data-chat-user-page]', { hasText: 'Sipariş 4711' }))) &&
+    !((await page.locator('[data-chat-transcript]').textContent()) ?? '').includes('E2E-PANEL-24-ARALIK') &&
+    (await page.locator('[data-chat-page]').count()) === 0,
+);
+// To a tool Cortex cannot hold to asking once a page is added (an ACP tool: the run's stand-in), the page goes only when
+// the person, warned, says so. The chat list is where a new chat begins: the pane is closed for it, and kept its page.
+await page.locator('[data-browser-close]').click();
+await page.locator('[data-chat-new]').click();
+await page.locator('[data-chat-chip="cli"]').click();
+await page.locator('[data-chat-choice="test"]').click();
+await page.locator('[data-browser-toggle]').click();
+check('opened again, the pane has the page it had', (await panelSoon((seen) => seen.title === 'Sipariş 4711' && seen.visible)) !== null);
+await page.locator('[data-browser-add]').click();
+await shownSoon(page.locator('[data-chat-page]'));
+await page.locator('[data-chat-input]').fill('bunu özetle');
+await page.keyboard.press('Enter');
+check(
+  'to a tool not held to asking after a page, nothing is sent before the person is warned',
+  (await shownSoon(page.locator('[data-note-confirm]', { hasText: 'Send it all the same' }))) && (await page.locator('[data-chat-user]', { hasText: 'bunu özetle' }).count()) === 0,
+);
+await page.keyboard.press('Escape');
+check(
+  'said no, nothing is sent: the words and the page stay on the message',
+  (await page.locator('[data-note-confirm]').waitFor({ state: 'detached' }).then(() => true, () => false)) &&
+    (await page.locator('[data-chat-page]').count()) === 1 &&
+    (await page.locator('[data-chat-input]').inputValue()) === 'bunu özetle' &&
+    (await page.locator('[data-chat-user]', { hasText: 'bunu özetle' }).count()) === 0,
+);
+await page.keyboard.press('Enter');
+await page.locator('[data-note-confirm]').click();
+check(
+  'said yes, it is sent, the page shown by its name',
+  (await shownSoon(page.locator('[data-chat-user]', { hasText: 'bunu özetle' }))) && (await shownSoon(page.locator('[data-chat-user-page]', { hasText: 'Sipariş 4711' }))) && (await page.locator('[data-chat-page]').count()) === 0,
+);
+await shownSoon(page.locator('[data-chat-text]', { hasText: 'Merhaba dünya' }));
+// A dialog over the pane: the page, drawn above the window's own, is taken away while it is up.
+await page.locator('[data-browser-forget]').click();
+await shownSoon(page.locator('[data-note-confirm]'));
+check('a dialog over the pane hides the page while it is up', (await panelSoon((seen) => seen.visible === false)) !== null);
+await page.locator('[data-note-confirm]').click();
+const cookiesLeft = async () =>
+  setInMain(async ({ session }) => (await session.fromPartition('persist:pyn-tarayici').cookies.get({})).length);
+check(
+  'Delete browser data forgets the pages, their history and their cookies, and the pane asks for an address again',
+  (await shownSoon(page.locator('[data-browser-start]'))) && (await cookiesLeft()) === 0 && !(await page.locator('[data-browser-back]').isEnabled()),
+);
+await page.locator('[data-browser-close]').click();
+check('closed, the chat is as it was, with its list and the browser button', (await shownSoon(page.locator('[data-chat-list]'))) && (await page.locator('[data-browser-toggle]').count()) === 1);
+site.close();
+
+/*
+  Pyn driving the browser (electron/services/browserAgent.ts): Claude Code's stand-in calls Pyn's browser tools on its
+  own control channel, against a shop of this run's. The pane comes forward by itself and says what Pyn does; Pyn's
+  script reads the page in a world of its own and the input is a person's (the DevTools protocol); a password field
+  and the button that sends the order are asked on the chat's card, and the order refused is never sent; files land in
+  Downloads/Pyn, a program never does.
+*/
+console.log('\nPyn drives the browser');
+const shopHits = [];
+const shopMessages = [];
+const picture = Buffer.from(
+  await setInMain(({ nativeImage }) => nativeImage.createFromBitmap(Buffer.alloc(120 * 120 * 4, 0x90), { width: 120, height: 120 }).toPNG().toString('base64')),
+  'base64',
+);
+const shop = http.createServer((request, response) => {
+  shopHits.push(`${request.method} ${request.url}`);
+  const html = (body) => {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end(`<!doctype html><meta charset="utf-8">${body}`);
+  };
+  const url = new URL(request.url ?? '/', 'http://x');
+  if (request.method === 'POST' && url.pathname === '/gonder') {
+    let body = '';
+    request.setEncoding('utf8');
+    request.on('data', (chunk) => (body += chunk));
+    request.on('end', () => {
+      shopMessages.push(body);
+      response.end('ok');
+    });
+    return;
+  }
+  if (url.pathname === '/resim1.png' || url.pathname === '/resim2.png') {
+    response.writeHead(200, { 'content-type': 'image/png' });
+    response.end(picture);
+  } else if (url.pathname === '/kurulum.exe') {
+    response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="kurulum.exe"' });
+    response.end('MZ');
+  } else if (url.pathname === '/ara') html(`<title>Arama</title><h1>Sonuçlar: ${url.searchParams.get('q') ?? ''}</h1>`);
+  else if (url.pathname === '/sepet')
+    html('<title>Sepet</title><h1>Sepet</h1><form method="post" action="/odeme"><label>Şifre <input type="password" name="sifre"></label> <button>Siparişi tamamla</button></form>');
+  else if (url.pathname === '/odeme') html('<title>Ödendi</title><p>Ödendi</p>');
+  else if (url.pathname === '/mesaj')
+    // A chat as Telegram Web has one: no form; an editable box where Enter sends, and a send button named by its label.
+    html(
+      '<title>Mesajlar</title><h1>Ayşe ile sohbet</h1><ul id="m"></ul>' +
+        '<div id="k" contenteditable="true" role="textbox" aria-label="Mesaj" style="border:1px solid #888;min-height:2em"></div>' +
+        '<button id="g" aria-label="Gönder">➤</button><script>' +
+        'const k = document.getElementById("k");' +
+        'const send = () => { const t = k.innerText.trim(); if (!t) return; fetch("/gonder", { method: "POST", body: t });' +
+        ' const li = document.createElement("li"); li.textContent = t; document.getElementById("m").append(li); k.textContent = ""; };' +
+        'k.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });' +
+        'document.getElementById("g").addEventListener("click", send);</script>',
+    );
+  else
+    html(
+      '<title>Kitapçı</title><h1>Kitapçı</h1><form action="/ara"><input type="search" name="q" aria-label="Ara"></form>' +
+        '<label>Ülke <select name="ulke"><option>Almanya</option><option>Türkiye</option></select></label>' +
+        '<p><img src="/resim1.png" alt="Kapak bir" width="120" height="120"> <img src="/resim2.png" alt="Kapak iki" width="120" height="120"></p>' +
+        '<p><a href="/sepet">Sepet</a></p>',
+    );
+});
+await new Promise((done) => shop.listen(0, '127.0.0.1', done));
+const shopBase = `http://127.0.0.1:${shop.address().port}`;
+const pynDownloads = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-e2e-indirilenler-'));
+await setInMain(({ app }, folder) => app.setPath('downloads', folder), pynDownloads);
+const pynFolder = path.join(pynDownloads, 'Pyn');
+await page.locator('[data-chat-new]').click();
+await page.locator('[data-chat-chip="cli"]').click();
+await page.locator('[data-chat-choice="test-claude"]').click();
+check('before Pyn works in it, the browser is not beside the chat', (await page.locator('[data-browser-pane]').count()) === 0);
+await page.locator('[data-chat-input]').fill(`gezgin ${shopBase}/`);
+await page.keyboard.press('Enter');
+const secretCard = page.locator('[data-chat-permission]', { hasText: 'secret field' });
+check(
+  'Pyn working in the browser brings it beside the chat, and the pane says what it does, with a Stop',
+  (await shownSoon(page.locator('[data-browser-pane] [data-browser-agent="driving"]'), 20_000)) && (await page.locator('[data-browser-agent-stop]').isVisible()),
+);
+const lastSaid = async () => ((await page.locator('[data-chat-text]').last().textContent({ timeout: 2_000 }).catch(() => '')) ?? '').slice(0, 600);
+check(
+  'typing into a password field is asked on the chat’s card, which says the length and never the password',
+  (await shownSoon(secretCard, 30_000)) &&
+    ((await secretCard.locator('[data-chat-permission-title]').textContent()) ?? '').includes('“Şifre”') &&
+    ((await secretCard.locator('[data-chat-permission-title]').textContent()) ?? '').includes('(8 characters)') &&
+    !((await secretCard.textContent()) ?? '').includes('Gizli123') &&
+    (await secretCard.locator('[data-chat-answer-option="allow_always"]').count()) === 0,
+  await lastSaid(),
+);
+check(
+  'while it asks, the pane says Pyn is asking in the chat',
+  ((await page.locator('[data-browser-agent-step]').textContent({ timeout: 5_000 }).catch(() => '')) ?? '').includes('Asking you in the chat'),
+);
+await shoot('13c-tarayici-pyn.png');
+await secretCard.locator('[data-chat-answer-option="allow_once"]').click();
+const orderCard = page.locator('[data-chat-permission]', { hasText: 'Siparişi tamamla' });
+check(
+  'the button that sends the order is asked too, and says it sends the page’s form',
+  (await shownSoon(orderCard, 20_000)) && ((await orderCard.textContent()) ?? '').includes('This sends the page') && ((await orderCard.textContent()) ?? '').includes(`${shopBase}/sepet`),
+);
+// While the order is asked, the basket is still in the pane, with the password typed in its field.
+const typedPassword = await setInMain(({ BrowserWindow, session }) => {
+  const own = session.fromPartition('persist:pyn-tarayici');
+  const view = BrowserWindow.getAllWindows()[0].contentView.children.find((one) => one.webContents && one.webContents.session === own);
+  return view.webContents.executeJavaScript('document.querySelector("input[type=password]")?.value ?? null', true);
+});
+check('the password allowed is in its field, typed as a person types', typedPassword === 'Gizli123', String(typedPassword));
+await orderCard.locator('[data-chat-answer-option="reject_once"]').click();
+const messageCard = page.locator('[data-chat-permission]', { hasText: 'To be sent: «Geçici şifren: Kx7-29»' });
+check(
+  'a message sent by Enter in a chat’s box, with no form, is asked, and the card says the whole message and the page',
+  (await shownSoon(messageCard, 20_000)) && ((await messageCard.textContent()) ?? '').includes('(Mesajlar)'),
+  await lastSaid(),
+);
+await shoot('13c-tarayici-mesaj.png');
+await messageCard.locator('[data-chat-answer-option="allow_once"]').click();
+const sendCard = page.locator('[data-chat-permission]', { hasText: 'In the message box (Mesajlar): «İkinci mesaj»' });
+check('the chat’s send button is asked too, with what is in the box', await shownSoon(sendCard, 20_000), await lastSaid());
+await sendCard.locator('[data-chat-answer-option="reject_once"]').click();
+const driven = page.locator('[data-chat-text]', { hasText: 'gezgin:' });
+await shownSoon(driven, 60_000);
+const drivenText = (await driven.textContent()) ?? '';
+check(
+  'each step was done on the real page: opened, searched, back, chosen, pictures listed and one downloaded, a program refused, looked at, the basket opened, the password typed, the order refused, a message sent, another refused',
+  drivenText.includes(
+    'aç:tamam ara:tamam sonuç geri:tamam seç:tamam resimler:tamam indir:tamam program:hata resim:1 sepet:tamam şifre:tamam sipariş:hata sohbet:tamam mesaj:tamam yaz:tamam gönder:hata',
+  ),
+  drivenText,
+);
+check(
+  'the search went through the page’s own form; the refused order was never sent; of the two messages, the one allowed went',
+  shopHits.includes('GET /ara?q=kitap') && !shopHits.includes('POST /odeme') && shopMessages.join('|') === 'Geçici şifren: Kx7-29',
+  `${shopHits.filter((hit) => hit.startsWith('POST')).join(', ')} · ${shopMessages.join('|')}`,
+);
+check(
+  'files land in Downloads/Pyn: the picture, the page as a PDF, the table as Excel, the report; the program does not',
+  drivenText.includes('pdf:tamam tablo:tamam rapor:tamam') &&
+    fs.existsSync(path.join(pynFolder, 'kapak.png')) &&
+    fs.readFileSync(path.join(pynFolder, 'kapak.png')).subarray(1, 4).toString() === 'PNG' &&
+    fs.readFileSync(path.join(pynFolder, 'sepet.pdf')).subarray(0, 5).toString() === '%PDF-' &&
+    fs.readFileSync(path.join(pynFolder, 'ziyaretler.xlsx')).subarray(0, 2).toString() === 'PK' &&
+    fs.readFileSync(path.join(pynFolder, 'rapor.pdf')).subarray(0, 5).toString() === '%PDF-' &&
+    !fs.readdirSync(pynFolder).some((name) => name.endsWith('.exe')),
+  fs.existsSync(pynFolder) ? fs.readdirSync(pynFolder).join(', ') : 'no folder',
+);
+check(
+  'the last file saved is said over the page, with its folder a click away',
+  ((await page.locator('[data-browser-download="saved"]').textContent({ timeout: 5_000 }).catch(() => '')) ?? '').includes('rapor.pdf') &&
+    (await page.locator('[data-browser-download-folder]').count()) === 1,
+);
+check('its turn over, the pane no longer says Pyn works', await page.locator('[data-browser-agent]').waitFor({ state: 'detached', timeout: 10_000 }).then(() => true, () => false));
+check('the report window is gone: the app has its one window', (await setInMain(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)) === 1);
+await page.locator('[data-browser-close]').click();
+shop.close();
+fs.rmSync(pynDownloads, { recursive: true, force: true });
+
+/*
+  Talking with Pyn (shared/voiceCall.ts): a chat offers a voice call where the vault engine's voice typing holds one.
+  The engine is stood in for (voiceStandIn's `ses sohbet`); the microphone is Chromium's stand-in, a tone, recorded by
+  the hidden recording window as a real one is. What the helper says was heard goes to the chat as a spoken message,
+  the tool is asked for an answer that reads well aloud, and once the answer is over the call listens again. Muted, the
+  helper is told to stop listening; ended, its input is closed and it ends. Pyn's own voice is installed there, so the
+  answer is said by the helper (its stand-in) and played in the window, and the helper hears on through it (what is
+  said over Pyn: tests/voiceCallStore.test.ts). Windows only, as voice typing is.
+*/
+if (process.platform === 'win32' && (await page.evaluate(() => window.cortex.setup.status())).python) {
+  console.log('\nTalking with Pyn');
+  const talkDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-e2e-sesli-'));
+  const talkLog = () => (fs.existsSync(path.join(talkDir, 'sohbet.log')) ? fs.readFileSync(path.join(talkDir, 'sohbet.log'), 'utf8').trim().split(/\r?\n/) : []);
+  fs.writeFileSync(vaultNote('beyin.py'), voiceStandIn(talkDir));
+  fs.writeFileSync(vaultNote('.beyin-version'), '1.99.0\n');
+  // Pyn's own voice installed: the answer is said by the helper (`soyle`) and its sound played in the window.
+  fs.writeFileSync(path.join(talkDir, 'dogal-ses.json'), '{"tamam": true}');
+  // The settings read the voice status anew.
+  await page.keyboard.press('Control+,');
+  await page.waitForTimeout(1_500);
+  await page.keyboard.press('Escape');
+  await page.locator('[data-chat-new]').click();
+  await page.locator('[data-chat-chip="cli"]').click();
+  await page.locator('[data-chat-choice="test-claude"]').click();
+  const talk = page.locator('[data-voice-start]');
+  check('a chat offers a voice call where the engine’s voice typing holds one', await shownSoon(talk, 15_000));
+  await talk.click();
+  const listening = await shownSoon(page.locator('[data-voice-call="listening"]'), 20_000);
+  check('the call takes the message field’s place, Pyn’s orb listening once the helper is warm', listening && (await page.locator('[data-chat-input]').count()) === 0, talkLog().join(' '));
+  await shoot('13f-sesli-sohbet.png');
+  check('the microphone is held for it and its sound reaches the helper', await soon(() => talkLog().includes('ses'), 15_000), talkLog().join(' '));
+  check(
+    'what was said goes to the chat as a spoken message, and the tool is asked for an answer to be read aloud',
+    (await shownSoon(page.locator('[data-chat-user]', { hasText: 'merhaba sesli' }), 15_000)) &&
+      (await page.locator('[data-chat-user-spoken]').count()) === 1 &&
+      (await shownSoon(page.locator('[data-chat-text]', { hasText: 'sesli: evet.' }))),
+  );
+  check(
+    'the answer is said in Pyn’s own voice: each sentence given to the helper in the window’s language',
+    await soon(() => talkLog().some((one) => /^soyle en .*evet/.test(one)), 15_000),
+    talkLog().join(' '),
+  );
+  check(
+    'once the answer is over it listens again; with Pyn’s own voice the helper heard all along, told once',
+    (await shownSoon(page.locator('[data-voice-call="listening"]'), 40_000)) && talkLog().filter((one) => one === 'dinle').length === 1 && !talkLog().includes('dur'),
+    talkLog().join(' '),
+  );
+  await shoot('13f-sesli-sohbet-cevap.png');
+  await page.locator('[data-voice-mute]').click();
+  check(
+    'muted, the helper is told to stop listening and the orb says so',
+    (await page.locator('[data-voice-mute]').getAttribute('aria-pressed')) === 'true' && (await soon(() => talkLog().includes('dur'), 5_000)),
+    talkLog().join(' '),
+  );
+  await page.locator('[data-voice-end]').click();
+  check(
+    'ended, the message field is back and the helper’s input is closed: it ends',
+    (await shownSoon(page.locator('[data-chat-input]'))) && (await page.locator('[data-voice-call]').count()) === 0 && (await soon(() => talkLog().includes('bitti'), 10_000)),
+    talkLog().join(' '),
+  );
+  fs.rmSync(vaultNote('beyin.py'));
+  fs.rmSync(vaultNote('.beyin-version'));
+  fs.rmSync(talkDir, { recursive: true, force: true });
+}
+
+/*
   Cortex Browser's link (electron/services/browserLink.ts, shared/browser-link-contract.json): a browser on this
   computer, stood in for by a socket of this run's, finds Cortex by the meeting file in the app's data, is let in once
   by the person on a card, and has its question answered by the tool last written to in Cortex - here Claude Code's
@@ -1338,6 +1820,7 @@ await setInMain(({ app: electronApp }) => {
     globalThis.cortexSecond = argv;
   });
 });
+// Counted as windows, not as Playwright's pages: the browser pane's page, made earlier in the run, is one of those.
 const secondExit = await new Promise((done) => {
   const second = spawn(electronBinary, [...launchArgs, '--gizli', '--tarayici'], { env: launchEnv, stdio: 'ignore' });
   second.on('exit', (code) => done(code));
@@ -1347,7 +1830,7 @@ let secondArgv = null;
 for (const end = Date.now() + 20_000; Date.now() < end && !secondArgv; await new Promise((done) => setTimeout(done, 100))) secondArgv = await app.evaluate(() => globalThis.cortexSecond);
 check(
   'started a second time with --gizli, Cortex stays as it was: the launch is heard, and no window comes to the front',
-  secondExit !== -1 && Array.isArray(secondArgv) && secondArgv.includes('--gizli') && (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())) === shownBefore && app.windows().length === 1,
+  secondExit !== -1 && Array.isArray(secondArgv) && secondArgv.includes('--gizli') && (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())) === shownBefore && (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)) === 1,
 );
 check(
   'and with --tarayici it opens the link: the meeting file names a pipe now, and the link is kept on',
@@ -1424,6 +1907,7 @@ check(
     firstAnswer.at(-1)?.kind === 'done' &&
     firstAnswer.at(-1)?.cancelled === false &&
     !JSON.stringify(browserHeard).includes('Düşünüyorum'),
+  JSON.stringify(firstAnswer).slice(0, 800),
 );
 const browserChatItem = page.locator('[data-chat-item]', { has: page.locator('[data-chat-origin="browser"]', { hasText: /^(Tarayıcı|Browser)$/ }) });
 check('the conversation is in Cortex’s chat list, marked as the browser’s', (await shownSoon(browserChatItem)) && (await browserChatItem.count()) === 1);

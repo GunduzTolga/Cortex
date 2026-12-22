@@ -37,8 +37,9 @@ android {
     buildTypes {
         release {
             if (System.getenv('CORTEX_KEYSTORE')) signingConfig signingConfigs.release
-            minifyEnabled true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // Not shrunk: the APK that is tried on the phone is the debug one, and this is to differ from it in its key
+            // alone. Shrinking would change the native code, and saves little of an app that is mostly web files.
+            minifyEnabled false
         }
     }
 }

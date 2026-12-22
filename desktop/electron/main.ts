@@ -4,6 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { moveYakala, registerIpc, startAppUpdates, stopWatching, trustPagesWhere } from './ipc';
 import { learnSystemProxy } from './services/acp';
+import { isPanelContents, panelHost } from './services/browserPanel';
 import { onBrowsersThere, onPairingAsked, openBrowserLinkForBrowser, startBrowserLink, stopBrowserLink } from './services/browserLink';
 import { chatsRunning } from './services/chat';
 import { asksForBrowserLink, leaveWatch, secondLaunchShows, startedHidden } from './services/quietStart';
@@ -14,6 +15,7 @@ import { startVaultSync, syncBeforeQuit } from './services/vaultSync';
 import { startTailnet } from './services/tailnet';
 import { startMicrophoneWord, stopMicrophoneWord } from './services/microphone';
 import { startMicCapture, stopMicCapture } from './services/micWindow';
+import { endVoiceCall } from './services/voiceCall';
 import { keepStartWithWindows, listeningNow, startTray, trayNotice } from './services/tray';
 import { WINDOW_DEFAULT, WINDOW_MIN, keepWindowState, readWindowState, windowSizesFor } from './services/windowState';
 import { SHOW_ANYWAY_MS, failedLoadStep } from './services/pageLoad';
@@ -344,6 +346,8 @@ function createWindow(showNow = true): void {
   const contents = window.webContents;
   contents.on('render-process-gone', (_event, details) => void pageGone(contents, details));
   const made = window;
+  // The browser beside the chat is drawn in this window (services/browserPanel.ts); one made for an earlier window moves here.
+  panelHost(made);
   loadFailures = 0;
   loadFailedUnseen = false;
   contents.on('did-finish-load', () => {
@@ -525,7 +529,15 @@ function buildMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-app.on('web-contents-created', (_event, contents) => holdContents(contents));
+/*
+  Every page is held to the app's rules as it is made, but the browser beside Pyn's chat (services/browserPanel.ts):
+  its pages are the web's, in a session of their own, and held to that file's rules instead (web addresses only, no
+  window of their own, no permission). Left under these, every link in it went to the system's browser.
+*/
+app.on('web-contents-created', (_event, contents) => {
+  if (isPanelContents(contents)) return;
+  holdContents(contents);
+});
 
 /*
   Cortex Browser's link (services/browserLink.ts). A browser that connects for the first time is asked about in the
@@ -648,6 +660,7 @@ app.on('before-quit', (event) => {
   // A browser connected is told Cortex is closing, before the chats are stopped.
   stopBrowserLink();
   stopMicrophoneWord();
+  endVoiceCall();
   stopMicCapture();
   stopWatching();
 });

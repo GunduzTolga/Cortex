@@ -938,7 +938,7 @@ def('credenza', 48, 24, { solid: [0, 8, 48, 14] }, (b) => {
 });
 
 // ═════════════ SUNUCU ODASI ═════════════
-// sunucu: araç değil, masaüstünün sunucudaki Pyn'e bağlantısı (Ayarlar › Sunucu); 3 Kasım'da Qwen rafının yerine geldi.
+// sunucu: araç değil, masaüstünün sunucudaki Pyn'e bağlantısı (Ayarlar › Eşitleme); 3 Kasım'da Qwen rafının yerine geldi.
 export const TOOL_COLORS = { claude: '#c97b5a', codex: '#9aa4b4', opencode: '#5fbfa8', gemini: '#6f8fe0', sunucu: '#e3b341' };
 /** LED durum renkleri: pal.led olarak verilir. */
 export const LED = { ok: '#6fe08a', wait: '#f2c85a', off: '#39353f' };

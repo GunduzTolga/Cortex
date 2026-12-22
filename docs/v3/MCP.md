@@ -92,6 +92,36 @@ Projedeki `opencode.json` dosyasına ya da `~/.config/opencode/opencode.json` do
 
 Stdio MCP sunucusu başlatabilen her araç bağlanabilir: komut `<python>`, argümanlar `<kasa>/beyin.py` ve `mcp`.
 
+### Bulutta: Claude Code oturumundan kasayı okumak ve yazmak (`cortex-bulut`)
+
+Bulutta çalışan bir Claude Code oturumu (claude.ai/code ya da Claude uygulamasındaki Code) kasada değil, bu depoda
+çalışır. Bu depodaki `.mcp.json`, oturum açılırken `scripts/cortex_bulut_mcp.py`'ı `cortex-bulut` adıyla başlatır.
+Bu sunucu, ortak kasanın GitHub deposu üzerinde buradaki dört aracı verir: `search`, `context`, `capture` ve
+`note_create`. Adlar, şemalar ve kurallar aynıdır (aşağıda).
+
+- **Okuma.** Sunucu kasanın sığ bir kopyasını, her deponun dışında (`~/.cache/cortex-bulut`, ya da
+  `CORTEX_BULUT_CACHE`) GitHub'dan alır. Dizini motorun kendi eşitlemesiyle kurar. Kopya bir dakikadan eskiyse ya da
+  bu oturum bir not yazdıysa, sonraki okumadan önce yenilenir. Arama ve bağlam motorun kendisidir: `visibility:
+  private` notlar hiç dönmez, bilinen sır biçimleri maskelenir, dışarıdan gelen içerik güvenilmez diye işaretlenir.
+  Kopya deponun tamamını, gizli notlar dahil, bu makinenin diskinde tutar; bulutta oturum bitince makineyle birlikte
+  gider.
+- **Yazma.** Yeni not aynı kopyada, GitHub'daki en son hâlin üstüne yeni bir dosya olarak eklenir. Commit'lenir ve
+  hemen gönderilir (`git push`), telefonun not eklemesi gibi. Masaüstü ve sunucu notu bir sonraki eşitlemede alır.
+  Bulut oturumunun ağı GitHub'ın dosya API'sine yazmaya izin vermez, `git push`'a verir; bu yüzden yazma git ile
+  olur. O arada başka biri gönderdiyse yazma yeni hâlin üstünde yeniden denenir. Gönderim reddedilirse not kopyadan da
+  atılır: kopyada GitHub'da olmayan hiçbir şey kalmaz. Var olan bir notun üzerine yazılmaz.
+- **Hangi depo.** `CORTEX_VAULT_REPO` ortam değişkeni (`sahip/ad`). O yoksa bu deponun sahibinin `Cortex-Vault`
+  deposu.
+- **Ne gerekir.** Oturuma kasa deposu yazma izniyle eklenmiş olmalı ve `git` hazır olmalı; bulut oturumu ikisini de
+  kendisi verir. Bilgisayarda git'in kendi GitHub girişi kullanılır. Depo görülemiyorsa ya da yazma izni yoksa araç
+  bunu tek cümleyle söyler, başka bir şey denemez.
+- **Ne zaman geçerli olur.** `.mcp.json` oturum açılırken, oturumun başladığı daldan okunur. Bu yüzden ana dala
+  girmeden yeni oturumlarda görünmez.
+- **Onay.** Claude Code `mcp__cortex-bulut__capture` ve `mcp__cortex-bulut__note_create` için her seferinde sorar.
+  Bunlara kalıcı izin verme; okuyan ikisine verebilirsin.
+- **Claude uygulamasındaki sohbetler** bu dosyayı okumaz. Oradan kasaya ulaşmak için her zaman açık bir HTTPS
+  sunucusu ve oturum açma (claude.ai bağlayıcısı) gerekir; bu yapılmadı.
+
 ## Yazma ve onay
 
 Kasaya yazan iki araç (`capture`, `note_create`) her çağrıda sana sorulmalıdır: "bu sayfayı gelen kutuna kaydedeyim

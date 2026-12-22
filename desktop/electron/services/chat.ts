@@ -7,6 +7,7 @@ import { ATTACHING_CLIS } from '../../shared/chat';
 import { type LinkPage, type ToolPermission, longerThan } from '../../shared/browserLink';
 import { heldAttachments, type HeldAttachment } from './attachments';
 import { acpBackend } from './acpChat';
+import { agentTurnEnded, setAgentHooks } from './browserAgent';
 import { PAGE_TEXT_MAX, pageBlock, pageShown } from './browserPage';
 import { type Backend, type Between, type Card, ChatRefusal, type Turn, failureEvent, scrubberFor } from './chatKit';
 import { claudeBackend } from './claudeChat';
@@ -18,6 +19,7 @@ import { LOCAL_IDS, type Protocol, isServer, launchFor, listClis, protocolOf, re
 import { findLocal } from './localModels';
 import { CHAT_TOOLS, readSettings } from './settings';
 import { vaultSettled } from './setup';
+import { heardNote, SPOKEN_NOTE } from '../../shared/voiceCall';
 
 export { ChatRefusal } from './chatKit';
 export { scrubberFor, shownPath } from './chatKit';
@@ -366,6 +368,33 @@ async function askPerson(chat: Live, card: Card): Promise<string | null> {
 /** Whether the chat is still one of the chats: a chat deleted while it answered is not written back. */
 const kept = (chat: Live) => live.get(chat.stored.id) === chat;
 
+/*
+  What Pyn's browser tools (services/browserAgent.ts) borrow of a chat: its cards, asked only while its turn runs; the
+  mark that it holds a web page's content, set the moment a page is read into it - kept with the chat, as "add this
+  page" keeps it, so each step after is asked (Turn.holdsPage, askPerson) and its next start is held (heldToAsking);
+  and its Stop.
+*/
+setAgentHooks({
+  ask: (chatId, card) => {
+    const chat = live.get(chatId);
+    return chat?.running && chat.stop && !chat.stop.signal.aborted ? askPerson(chat, card) : Promise.resolve(null);
+  },
+  pageRead: (chatId) => {
+    const chat = live.get(chatId);
+    if (!chat || chat.stored.page) return;
+    chat.stored.page = true;
+    if (kept(chat)) saveIndexQuietly();
+  },
+  // A chat not known here is taken to hold one: the stricter answer.
+  holdsPage: (chatId) => {
+    const chat = live.get(chatId);
+    return chat ? chat.stored.page === true : true;
+  },
+  stop: (chatId) => {
+    if (live.get(chatId)?.running) cancelChat(chatId);
+  },
+});
+
 /**
  * The modes of the engines whose modes Cortex knows (claudeChat.ts PERMISSION_MODES, codexChat.ts MODES; both name the
  * setting `mode`). `asks`: those in which the engine asks before a step, as the person is told of the tool
@@ -455,6 +484,7 @@ function turnOf(chat: Live, signal: AbortSignal, attachments: readonly HeldAttac
     // After Stop nothing more is asked: a step that a CLI which does not stop asks leave for is refused, unshown.
     ask: (card) => (chat.running && !signal.aborted ? askPerson(chat, card) : Promise.resolve(null)),
     ...(stored.page ? { afterPage: true } : {}),
+    holdsPage: () => stored.page === true,
     sent: () => {
       if (chat.running && !signal.aborted) tapped({ chatId: stored.id, sent: true });
     },
@@ -482,6 +512,8 @@ async function run(chat: Live, message: string, files: readonly HeldAttachment[]
     emit(chat, stop.signal.aborted ? { type: 'done', reason: 'cancelled' } : failureEvent(err, scrubberFor(chat.stored.vault), !isServer(chat.stored.cli)));
   } finally {
     if (chat.stop === stop) chat.stop = null;
+    // Pyn's steps in the browser beside the chat end with the turn: the pane stops saying it works.
+    agentTurnEnded(chat.stored.id);
     for (const answer of chat.permissions.values()) answer(null);
     chat.permissions.clear();
     setState(chat, { running: false });
@@ -637,13 +669,25 @@ export function browserChat(conversation: unknown): string | null {
  * A message to a chat, or to a new chat with that CLI. Answered at once with the chat's id; the answer itself comes as pushes.
  * `browser`, given only by Cortex Browser's link and never by the window (electron/ipc.ts hands on four arguments): a
  * new chat is marked as the browser's, and a page added to the question goes to the tool in its block while the chat
- * shows its title and address.
+ * shows its title and address. `panelPage`: a page added from the browser beside the chat (services/browserPanel.ts),
+ * read and kept in the main process and named by the window only by its id; it goes the same way, and the chat is not
+ * marked as Cortex Browser's. `unguarded`: the person, warned, said to send such a page to a tool not held to asking.
+ * `spoken`: said in a voice call (shared/voiceCall.ts): the chat marks it, and the tool is asked, after the person's
+ * words, for an answer that reads well aloud. `heard`: it was said over the last answer, and this is what was heard of
+ * it; the tool is told, so it does not count on words that were never said.
  */
-export function sendChat(id: unknown, cli: unknown, message: unknown, attachments?: unknown, browser?: FromBrowser): { id: string } {
+export function sendChat(id: unknown, cli: unknown, message: unknown, attachments?: unknown, browser?: FromBrowser, panelPage?: LinkPage, unguarded = false, spoken = false, heard?: string): { id: string } {
   const files = heldAttachments(attachments);
   if (typeof message !== 'string' || (!message.trim() && !files.length)) throw new ChatRefusal('An empty message is not sent.');
+  const added = browser?.page ?? panelPage ?? null;
   // Counted in characters as Unicode has them, as Cortex Browser's contract counts (shared/browserLink.ts).
-  if (longerThan(message, MESSAGE_MAX) || (browser?.page && longerThan(browser.page.text, PAGE_TEXT_MAX))) throw new ChatRefusal('That message is too long to send.');
+  if (longerThan(message, MESSAGE_MAX) || (added && longerThan(added.text, PAGE_TEXT_MAX))) throw new ChatRefusal('That message is too long to send.');
+  // The browser beside the chat's page, to a tool Cortex cannot hold to asking after it: only when the person, warned,
+  // said to send it all the same - as Cortex Browser's page_ack (browserLink.ts). Asked before a new chat is made.
+  if (panelPage && !browser && !unguarded) {
+    const tool = id === null ? cli : liveOf(id).stored.cli;
+    if (!CLI_IDS.includes(tool as CliId) || !toolPermission(tool as CliId).can_ask) throw new ChatRefusal('This tool may go on unasked once a page is added.');
+  }
   const vault = currentVault();
   let chat: Live;
   if (id === null) {
@@ -669,17 +713,17 @@ export function sendChat(id: unknown, cli: unknown, message: unknown, attachment
   if (chat.running) throw new ChatRefusal('Wait for the answer, or stop it, before writing again.');
   if (files.length && !ATTACHING_CLIS.includes(chat.stored.cli)) throw new ChatRefusal('This tool does not take attachments.');
   chat.turn += 1;
-  const page = browser?.page ?? null;
+  const page = added;
   // Kept with the chat before its turn begins: every card from here on is one asked after a page.
   if (page) chat.stored.page = true;
-  emit(chat, { type: 'user', text: message, at: Date.now(), ...(files.length ? { attachments: files.map((one) => ({ name: one.name, kind: one.kind })) } : {}), ...(page ? { page: pageShown(page) } : {}) });
+  emit(chat, { type: 'user', text: message, at: Date.now(), ...(files.length ? { attachments: files.map((one) => ({ name: one.name, kind: one.kind })) } : {}), ...(page ? { page: pageShown(page) } : {}), ...(spoken ? { spoken: true as const } : {}) });
   if (!chat.stored.title) chat.stored.title = (message.trim() || files[0]?.name || '').replace(/\s+/g, ' ').slice(0, TITLE_MAX);
   chat.stored.updatedAt = Date.now();
   saveIndex();
   push({ chatId: chat.stored.id, summary: summaryOf(chat.stored) });
   setState(chat, { running: true });
   // The tool is told the page too, in its block; the chat keeps the person's words and the page's name (services/browserPage.ts).
-  void run(chat, page ? `${message}${pageBlock(page)}` : message, files);
+  void run(chat, `${message}${page ? pageBlock(page) : ''}${spoken ? `${heard === undefined ? '' : heardNote(heard)}${SPOKEN_NOTE}` : ''}`, files);
   return { id: chat.stored.id };
 }
 

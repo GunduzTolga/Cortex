@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "cortex-bulut": {
+      "command": "python3",
+      "args": ["${CLAUDE_PROJECT_DIR:-.}/scripts/cortex_bulut_mcp.py"],
+      "env": { "TZ": "${TZ:-Europe/Istanbul}" }
+    }
+  }
+}

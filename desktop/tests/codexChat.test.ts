@@ -6,7 +6,9 @@ import test from 'node:test';
 import type { ChatEvent, ChatPush } from '../shared/chat';
 import { answerChat, cancelChat, forgetChats, onChatPush, openChat, restartIdleChats, sendChat, setChatOption, shutdownChats } from '../electron/services/chat';
 import { STOP_GRACE } from '../electron/services/chatKit';
-import { codexOptions, sentenceOf, inputOf } from '../electron/services/codexChat';
+import { CODEX_TOOLS, codexOptions, codexToolAnswer, sentenceOf, inputOf } from '../electron/services/codexChat';
+import { panelPages } from 'electron';
+import { openPanel, panelHost } from '../electron/services/browserPanel';
 import { updateSettings } from '../electron/services/settings';
 
 /**
@@ -105,7 +107,9 @@ test('a message to Codex gets its thinking, its words as they come and its final
   assert.equal(started.params.approvalPolicy, 'on-request');
   assert.equal((started.params.sandboxPolicy as { type: string }).type, 'workspaceWrite');
   assert.equal(started.params.effort, undefined, 'the model’s own effort, unless one is chosen');
-  assert.deepEqual(sent(log).find((one) => one.method === 'thread/start')?.params, { cwd: vault, approvalPolicy: 'on-request', sandbox: 'workspace-write' });
+  // Pyn's browser tools go with the thread, as the app server's own client tools, with the experimental API asked for.
+  assert.deepEqual(sent(log).find((one) => one.method === 'thread/start')?.params, { cwd: vault, approvalPolicy: 'on-request', sandbox: 'workspace-write', dynamicTools: CODEX_TOOLS });
+  assert.deepEqual((sent(log).find((one) => one.method === 'initialize')?.params as { capabilities: unknown }).capabilities, { experimentalApi: true });
   assert.ok(sent(log).every((one) => one.cwd === vault));
   assert.ok(sent(log).some((one) => one.method === 'initialized'), 'told it is initialized, as its protocol asks');
 });
@@ -373,4 +377,47 @@ test('Codex is given an attached picture as a local image and an attached file b
     { type: 'localImage', path: '/ekler/a__grafik.png' },
   ]);
   assert.deepEqual(inputOf('', [held[0]]), [{ type: 'localImage', path: '/ekler/a__grafik.png' }], 'a picture alone, no empty words');
+});
+
+test('Pyn’s browser tools are Codex’s own client tools: a call is carried out for the chat, its page fenced; a tool Pyn has not is refused', async () => {
+  const { log } = useVault();
+  panelHost({ contentView: { addChildView: () => undefined }, on: () => undefined, isDestroyed: () => false, webContents: { getZoomFactor: () => 1 } } as never);
+  const address = 'https://panel.example/codex';
+  panelPages.set(address, {
+    title: 'İstatistik',
+    agent: (op: { op: string; read?: number }) => (op.op === 'read' ? { text: `# Ziyaretler\nBugün: 1520\n[${op.read}.0] link "Ayrıntı"`, total: 40, controls: 1 } : {}),
+  });
+  openPanel(address);
+  const { id } = sendChat(null, 'test-codex', 'gezinti yap');
+  assert.deepEqual(await doneOf(id), { type: 'done', reason: 'end_turn' });
+  assert.match(lastText(id), /gezinti: tamam çitli 1520; başka araç: hata\./);
+  const steps = eventsOf(id).filter((one): one is Extract<ChatEvent, { type: 'tool' }> => one.type === 'tool' && one.id === 'dyn-1');
+  assert.deepEqual(steps[0], { type: 'tool', id: 'dyn-1', title: 'Browser: read', kind: 'browser', status: 'in_progress' });
+  assert.equal(steps[1]?.status, 'completed');
+  assert.ok(sent(log).some((one) => one.method === 'thread/start'));
+});
+
+test('a Codex that does not take client tools starts the thread without them, and answers as before', async () => {
+  process.env.FAKE_CODEX_NO_TOOLS = '1';
+  try {
+    const { log } = useVault();
+    const { id } = sendChat(null, 'test-codex', 'merhaba');
+    assert.deepEqual(await doneOf(id), { type: 'done', reason: 'end_turn' });
+    assert.match(lastText(id), /Merhaba dünya/);
+    const starts = sent(log).filter((one) => one.method === 'thread/start');
+    assert.deepEqual(starts.map((one) => 'dynamicTools' in one.params), [true, false]);
+  } finally {
+    delete process.env.FAKE_CODEX_NO_TOOLS;
+  }
+});
+
+test('what a browser tool returned reaches Codex as its words, a screenshot as a picture', () => {
+  assert.deepEqual(codexToolAnswer({ content: [{ type: 'text', text: 'Clicked.' }, { type: 'image', data: 'AAAA', mimeType: 'image/png' }] }), {
+    contentItems: [
+      { type: 'inputText', text: 'Clicked.' },
+      { type: 'inputImage', imageUrl: 'data:image/png;base64,AAAA' },
+    ],
+    success: true,
+  });
+  assert.equal(codexToolAnswer({ content: [{ type: 'text', text: 'No.' }], isError: true }).success, false);
 });

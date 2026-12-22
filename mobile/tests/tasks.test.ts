@@ -32,7 +32,9 @@ test('open tasks with their fields; closed ones left out', () => {
     priority: 'high',
     next: 'Ara',
     project: 'Cortex',
+    owner: null,
   });
+  assert.equal(taskFrom('tasks/h.md', '---\nsahip: Codex\n---\n')?.owner, 'Codex');
   assert.equal(taskFrom('tasks/b.md', '---\nstatus: done\n---\n'), null);
   assert.equal(taskFrom('tasks/c.md', '---\ndurum: iptal\n---\n'), null);
   assert.equal(taskFrom('notes/d.md', '---\nstatus: open\n---\n'), null);
@@ -42,7 +44,7 @@ test('open tasks with their fields; closed ones left out', () => {
   assert.equal(taskFrom('tasks/g.md', '---\ndue: 2028-02-29T09:00+0300\n---\n')?.due, '2028-02-29T09:00+0300');
 });
 
-const task = (title: string, due: string | null): Task => ({ path: title, title, status: 'open', due, priority: null, next: null, project: null });
+const task = (title: string, due: string | null): Task => ({ path: title, title, status: 'open', due, priority: null, next: null, project: null, owner: null });
 
 test('dated first, by date; then the rest by title', () => {
   assert.deepEqual(
@@ -66,4 +68,17 @@ test('a reminder at 09.00 on the due day, future ones only, soonest first', () =
 test('at most 40 reminders', () => {
   const many = Array.from({ length: 50 }, (_, index) => task(String(index), `2027-01-${String((index % 28) + 1).padStart(2, '0')}`));
   assert.equal(reminders(many, new Date(2026, 11, 10)).length, 40);
+});
+
+test('a task the engine wrote (its header is JSON): the finished one is not open, the open one keeps its date', () => {
+  const read = (json: string) => {
+    const parsed = parseNote(`---\n${json}\n---\nmetin`);
+    return taskOf('tasks/is.md', 'is', parsed.front, parsed.body);
+  };
+  assert.equal(read('{"status": "done", "owner": "claude-code"}'), null);
+  assert.equal(read('{"status": "cancelled"}'), null);
+  const open = read('{"status": "waiting", "due_at": "2026-12-12", "next_action": "Dene"}');
+  assert.equal(open?.status, 'waiting');
+  assert.equal(open?.due, '2026-12-12');
+  assert.equal(open?.next, 'Dene');
 });

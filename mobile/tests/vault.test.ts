@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TreeEntry } from '../src/lib/github';
-import { NOTE_LIMIT, plan, wanted } from '../src/lib/vaultPlan';
+import { keptOf, NOTE_LIMIT, plan, reread, wanted } from '../src/lib/vaultPlan';
 
 const entry = (path: string, sha = 's', size = 10): TreeEntry => ({ path, sha, size }) as TreeEntry;
 
@@ -26,4 +26,22 @@ test('fetches the new and changed notes, drops the gone ones', () => {
     ['b.md', 'new.md'],
   );
   assert.deepEqual(result.drop, ['gone.md']);
+});
+
+test('notes an earlier version read are read again: a private one goes, a title is found, a missing text is fetched anew', async () => {
+  const old = (title: string, hidden = false) => ({ sha: 's', private: hidden, title, untrusted: false });
+  const texts: Record<string, string> = {
+    'notes/ozel.md': '---\n{"title": "Özel", "visibility": "private"}\n---\nmetin',
+    'tasks/is.md': '---\n{"title": "Bir iş", "status": "done"}\n---\nmetin',
+  };
+  const { notes, hide } = await reread(
+    { 'notes/ozel.md': old('ozel'), 'tasks/is.md': old('is'), 'notes/eski.md': old('', true), 'notes/yok.md': old('yok') },
+    (path) => Promise.resolve(texts[path]),
+  );
+  assert.deepEqual(hide, ['notes/ozel.md']);
+  assert.deepEqual(notes['notes/ozel.md'], { sha: 's', private: true, title: '', untrusted: false });
+  assert.equal(notes['tasks/is.md'].title, 'Bir iş');
+  assert.equal(notes['notes/eski.md'].private, true);
+  assert.equal('notes/yok.md' in notes, false);
+  assert.deepEqual(keptOf('a.md', '1', 'metin'), { sha: '1', private: false, title: 'a', untrusted: false });
 });

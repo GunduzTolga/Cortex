@@ -1,3 +1,4 @@
+import { isPrivate, isUntrusted, parseNote, titleOf } from './frontmatter';
 import type { TreeEntry } from './github';
 
 /**
@@ -11,6 +12,42 @@ export interface Kept {
   private: boolean;
   title: string;
   untrusted: boolean;
+}
+
+/**
+ * How notes' headers are read; a new number has the notes already on the phone read again (`reread`). 2: a header
+ * written as JSON (22 December: every finished task had shown as open, and a private note written so was kept).
+ */
+export const READER = 2;
+
+/** What the phone keeps of a note besides its text. */
+export function keptOf(path: string, sha: string, text: string): Kept {
+  const parsed = parseNote(text);
+  if (isPrivate(parsed.front)) return { sha, private: true, title: '', untrusted: false };
+  return { sha, private: false, title: titleOf(path, parsed), untrusted: isUntrusted(path, parsed.front) };
+}
+
+/**
+ * The notes an earlier reader kept, read again from their text on the phone: `hide` names the private ones among
+ * them, whose text must go. A note whose text is missing is left out, so the next sync fetches it.
+ */
+export async function reread(
+  kept: Record<string, Kept>,
+  textOf: (path: string) => Promise<string | undefined>,
+): Promise<{ notes: Record<string, Kept>; hide: string[] }> {
+  const notes: Record<string, Kept> = {};
+  const hide: string[] = [];
+  for (const [path, meta] of Object.entries(kept)) {
+    if (meta.private) {
+      notes[path] = meta;
+      continue;
+    }
+    const text = await textOf(path);
+    if (text === undefined) continue;
+    notes[path] = keptOf(path, meta.sha, text);
+    if (notes[path].private) hide.push(path);
+  }
+  return { notes, hide };
 }
 
 export const NOTE_LIMIT = 1024 * 1024;

@@ -55,7 +55,7 @@ Cortex'le birlikte bir düşünme ortağı gelir: ananas **Pyn**. Seni tanır, f
 | **Not al ve sesle yazma** | Her uygulamanın üstünde `Ctrl+Alt+C` ile açılan pencere; Windows'ta "Pyn, not al" ya da "Hey Pyn" demek de açar. Ses yerel Whisper ile yazıya dökülür, bilgisayardan çıkmaz. |
 | **Yakala** | Tarayıcıdaki sayfa, video, makale, ekran görüntüsü ya da dosya tek tuşla kasaya; asistan metni çıkarıp derslerini notlara bağlar. |
 | **Telegram** | Telefondan kendi botuna gönderdiğin yazı, bağlantı, fotoğraf, dosya ya da sesli not gelen kutusuna düşer. |
-| **Birden çok cihaz** | Kasa bağlı olduğu git deposuyla (örneğin GitHub) eşitlenir: bir bilgisayarda yazılan not sunucuya ve öbür cihazlara gider. Ayarlar › Sunucu'da tek anahtar; sır taraması ve çakışmada üstüne yazmama. |
+| **Birden çok cihaz** | Kasa bağlı olduğu git deposuyla (örneğin GitHub) eşitlenir: bir bilgisayarda yazılan not telefona ve öbür cihazlara gider; sunucu gerekmez. Ayarlar › Eşitleme'de tek anahtar; sır taraması ve çakışmada üstüne yazmama. |
 | **Gizlilik** | Notlar ve arama indeksi senin bilgisayarında. Özel işaretli notlar ve hassas adlı klasörler otomatik bağlama girmez. |
 
 ## Görüntüler
@@ -158,7 +158,7 @@ Hafızayı model değil istemci taşır; ücretsiz, uygun fiyatlı ya da yerel m
 
 **Tam hafıza:** hook'lar hafızayı her oturum açılışında ve her mesajda bağlama ekler. Kurulum bu dosyalardaki diğer ayarlarına dokunmaz.
 
-**MCP:** Hook'ların yanında asistan kasada kendisi de arayabilir: `claude mcp add cortex -- <python> <kasa>/beyin.py mcp` (Codex, OpenCode ve diğerleri aynı komutu kendi ayarlarına yazar). Masaüstü uygulamasında Ayarlar › Yapay zeka araçlarına bağla bu satırları kasanın kendi yoluyla hazır verir ve Claude Code'a tek düğmeyle ekler. Okur; sen onaylarsan gelen kutusuna ya da `notes/`, `knowledge/` altına yeni not da yazar, var olan notu değiştirmez. Gizli notlar hiç dönmez. [Ayrıntılar](docs/v3/MCP.md)
+**MCP:** Hook'ların yanında asistan kasada kendisi de arayabilir: `claude mcp add cortex -- <python> <kasa>/beyin.py mcp` (Codex, OpenCode ve diğerleri aynı komutu kendi ayarlarına yazar). Masaüstü uygulamasında Ayarlar › Yapay zeka araçlarına bağla bu satırları kasanın kendi yoluyla hazır verir ve Claude Code'a tek düğmeyle ekler. Okur; sen onaylarsan gelen kutusuna ya da `notes/`, `knowledge/` altına yeni not da yazar, var olan notu değiştirmez. Gizli notlar hiç dönmez. Buluttaki Claude Code oturumları bu depodaki `.mcp.json` ile `cortex-bulut`'u alır: aynı dört araç, kasanın GitHub deposunun bir kopyası üzerinde; yeni not commit'lenip hemen depoya gönderilir. [Ayrıntılar](docs/v3/MCP.md)
 
 ## Gizlilik
 

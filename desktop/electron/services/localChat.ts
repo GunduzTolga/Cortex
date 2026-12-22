@@ -3,8 +3,11 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { app } from 'electron';
+import { AGENT_INSTRUCTIONS, AGENT_TOOLS, AGENT_TOOL_NAMES } from '../../shared/browserAgent';
 import type { ConfigOption } from '../../shared/chat';
 import { childEnv } from './acp';
+import { callAgentTool } from './browserAgent';
+import { browserBeside } from './browserPanel';
 import { type Backend, Stopped, type Turn, TurnFailure, scrubberFor, unlessStopped } from './chatKit';
 import { onPathFile, onPathFiles } from './clis';
 import { writeWhole } from './fileWrite';
@@ -35,6 +38,11 @@ import { readSettings } from './settings';
  * conversation is kept in the app's data folder under the chat's own id, so it
  * goes on after the app is closed, and goes with the chat when it is deleted;
  * the tool's own exchange is not kept, only the answer it led to.
+ *
+ * While the browser is beside the chat, the model is given Pyn's browser tools too (services/browserAgent.ts), the
+ * same as Claude Code's, carried out here and asked on the same cards; not the two that need it to see a picture,
+ * which a tool's answer cannot carry to these servers. Only then: their words take room a model of this machine has
+ * little of.
  */
 
 interface Message {
@@ -50,12 +58,18 @@ export interface ToolCall {
 }
 
 /** What goes to the server within one turn: the conversation, and the tool's exchange while it lasts. */
-type Wire = Message | { role: 'assistant'; content: string | null; tool_calls: ToolCall[] } | { role: 'tool'; tool_call_id: string; content: string };
+export type Wire = Message | { role: 'assistant'; content: string | null; tool_calls: ToolCall[] } | { role: 'tool'; tool_call_id: string; content: string };
 
 export const SAVE_TOOL = 'save_to_inbox';
 
+/** A tool as the OpenAI-compatible endpoint takes it. */
+export interface ToolSpec {
+  type: 'function';
+  function: { name: string; description: string; parameters: object };
+}
+
 /** The one tool, as the OpenAI-compatible endpoint takes it. */
-export const TOOLS = [
+export const TOOLS: ToolSpec[] = [
   {
     type: 'function',
     function: {
@@ -76,8 +90,35 @@ export const TOOLS = [
   },
 ];
 
+/** Pyn's browser tools a model of this machine is given: all but the two that need it to see a screenshot. */
+const SEEING = new Set(['browser_screenshot', 'browser_click_point']);
+export const BROWSER_TOOLS: ToolSpec[] = AGENT_TOOLS.filter((one) => !SEEING.has(one.name)).map((one) => ({
+  type: 'function',
+  function: { name: one.name, description: one.description, parameters: one.inputSchema },
+}));
+
 /** Rounds of tool calls in one turn; after them the model answers without the tool. */
 const TOOL_ROUNDS = 3;
+/** Rounds of the browser's: a page's work is many steps (open, read, type, click, read again…). */
+const BROWSER_ROUNDS = 40;
+/** Tool answers kept whole in what is sent; the older ones cut to their start, the pages they read gone stale anyway. */
+const ANSWERS_WHOLE = 3;
+const ANSWER_CUT = 300;
+
+/**
+ * The turn's tool exchange as it is sent: a browser's work reads a page at every step, and forty pages would not fit
+ * a model of this machine. The last answers go whole; an older one keeps its start, which says what the step did.
+ */
+export function shortened(exchange: Wire[]): Wire[] {
+  const answers = exchange.filter((one) => one.role === 'tool').length;
+  let seen = 0;
+  return exchange.map((one) => {
+    if (one.role !== 'tool') return one;
+    seen += 1;
+    if (answers - seen < ANSWERS_WHOLE || one.content.length <= ANSWER_CUT) return one;
+    return { ...one, content: `${one.content.slice(0, ANSWER_CUT)}… [older answer, cut]` };
+  });
+}
 /** A server's word that the model takes no tools (Ollama: "… does not support tools"). */
 const NO_TOOLS = /does not support tools|tools? (?:are |is )?not supported|unsupported.*tool/i;
 /** Models their server said take no tools, by server and model: asked without the tool from then on. */
@@ -363,9 +404,12 @@ export function argumentsOf(call: ToolCall): Record<string, unknown> {
 }
 
 /** One tool call carried out, told to the window as a step; what the model is told back. */
-async function runTool(call: ToolCall, turn: Turn, stepId: string): Promise<Record<string, unknown>> {
+async function runTool(call: ToolCall, turn: Turn, stepId: string, offered: ToolSpec[], signal: AbortSignal): Promise<Record<string, unknown> | string> {
   const english = readSettings().language === 'en';
-  if (call.function.name !== SAVE_TOOL) return { ok: false, error: `There is no tool named ${call.function.name}.` };
+  const name = call.function.name;
+  // Only a tool offered in this round: a model naming another (the inbox's once a page is in the chat) is told so.
+  if (!offered.some((one) => one.function.name === name)) return { ok: false, error: `There is no tool named ${name} now.` };
+  if (AGENT_TOOL_NAMES.has(name)) return browserStep(call, turn, stepId, signal);
   turn.emit({ type: 'tool', id: stepId, title: english ? 'Adding to the inbox' : 'Gelen kutusuna ekleniyor', kind: 'edit', status: 'in_progress' });
   try {
     const saved = await captureToInbox(argumentsOf(call), 'pyn');
@@ -376,6 +420,18 @@ async function runTool(call: ToolCall, turn: Turn, stepId: string): Promise<Reco
     turn.emit({ type: 'tool', id: stepId, title: english ? 'Not added to the inbox' : 'Gelen kutusuna eklenemedi', kind: 'edit', status: 'failed', output: message });
     return { ok: false, error: message };
   }
+}
+
+/** A step in the browser, told to the window as one; the model is told back what it returned, as text. */
+async function browserStep(call: ToolCall, turn: Turn, stepId: string, signal: AbortSignal): Promise<string> {
+  const english = readSettings().language === 'en';
+  const name = call.function.name;
+  const title = `${english ? 'Browser' : 'Tarayıcı'}: ${name.replace(/^browser_/, '').replace(/_/g, ' ')}`;
+  turn.emit({ type: 'tool', id: stepId, title, kind: 'browser', status: 'in_progress' });
+  const result = await callAgentTool(turn.chatId, name, argumentsOf(call), signal);
+  const text = result.content.map((one) => (one.type === 'text' ? one.text : english ? '[A picture this model cannot see.]' : '[Bu modelin göremediği bir resim.]')).join('\n');
+  turn.emit({ type: 'tool', id: stepId, title, kind: 'browser', status: result.isError ? 'failed' : 'completed', output: text.slice(0, 600) });
+  return result.isError ? `Error: ${text}` : text;
 }
 
 /** The model's chip: the server's models, the loaded ones first and said so. */
@@ -453,7 +509,7 @@ function complete(
   signal: AbortSignal,
   onText: (text: string) => void,
   onThought: (text: string) => void,
-  tools?: typeof TOOLS,
+  tools?: ToolSpec[],
 ): Promise<{ text: string; used: number | null; calls: ToolCall[] }> {
   const url = new URL(`${baseOf(id)}/v1/chat/completions`);
   const body = JSON.stringify({ model, messages, stream: true, stream_options: { include_usage: true }, ...(tools ? { tools } : {}) });
@@ -579,15 +635,25 @@ async function answer(turn: Turn, message: string, session: Session, found: Loca
     let answer = '';
     let used: number | null = null;
     turn.sent?.();
+    // The browser's tools while it is beside the chat as the turn starts (services/browserPanel.ts, browserBeside).
+    const browsing = browserBeside();
     for (let round = 0; ; round += 1) {
-      // Its one tool saves a card unasked: not offered in a chat that holds a web page's content (Turn.afterPage).
-      const tools = round < TOOL_ROUNDS && !toolless.has(key) && !turn.afterPage ? TOOLS : undefined;
+      // Its one tool saves a card unasked: not offered in a chat that holds a web page's content (Turn.afterPage), nor
+      // once the browser's tools have read one into it in this turn (Turn.holdsPage).
+      const saving = round < TOOL_ROUNDS && !turn.afterPage && !turn.holdsPage?.();
+      const driving = browsing && round < BROWSER_ROUNDS;
+      const offered = toolless.has(key) ? [] : [...(saving ? TOOLS : []), ...(driving ? BROWSER_TOOLS : [])];
+      const tools = offered.length ? offered : undefined;
+      // What the browser's tools are for, with the instructions of the session (not kept: only while they are offered).
+      const conversation = fitted(session.messages, found.contexts[model]).map((one) =>
+        driving && one.role === 'system' ? { ...one, content: `${one.content}\n\n${AGENT_INSTRUCTIONS}` } : one,
+      );
       let result: { text: string; used: number | null; calls: ToolCall[] };
       try {
         result = await complete(
           id,
           model,
-          [...fitted(session.messages, found.contexts[model]), ...exchange],
+          [...conversation, ...shortened(exchange)],
           signal,
           (piece) => turn.emit({ type: 'text', id: round ? `${answerId}:${round}` : answerId, text: scrub(piece) }),
           (piece) => turn.emit({ type: 'thought', id: `${answerId}:thought`, text: scrub(piece) }),
@@ -607,8 +673,9 @@ async function answer(turn: Turn, message: string, session: Session, found: Loca
       if (!result.calls.length || signal.aborted) break;
       exchange.push({ role: 'assistant', content: result.text || null, tool_calls: result.calls });
       for (const [at, call] of result.calls.entries()) {
-        const outcome = await runTool(call, turn, `${answerId}:tool:${round}:${at}`);
-        exchange.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(outcome) });
+        if (signal.aborted) break;
+        const outcome = await runTool(call, turn, `${answerId}:tool:${round}:${at}`, offered, signal);
+        exchange.push({ role: 'tool', tool_call_id: call.id, content: typeof outcome === 'string' ? outcome : JSON.stringify(outcome) });
       }
     }
     if (answer) session.messages.push({ role: 'assistant', content: answer });

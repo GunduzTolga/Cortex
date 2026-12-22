@@ -10,8 +10,8 @@ import { Section } from './settingsParts';
 import { Button, Spinner, Switch, inputClass } from './ui';
 
 /**
- * The vault kept in step with its git remote, and Pyn on a server (Settings › Sunucu): the one place for what lives on
- * another machine. On, what is written here goes to the remote and on to the other devices, and theirs comes here
+ * The vault kept in step with its git remote (Settings › Eşitleme), which needs no server, and under it Pyn on a server,
+ * for those who have one: the one place for what lives on another machine. On, what is written here goes to the remote and on to the other devices, and theirs comes here
  * (electron/services/vaultSync.ts); off, nothing leaves the computer. The switch is offered only where it can work: a
  * vault that is a git repository whose branch follows a remote one, with git on this computer.
  */
@@ -143,6 +143,10 @@ export function ServerSection({ open, onClose }: { open: boolean; onClose: () =>
           ) : null}
         </>
       )}
+      <div className="mt-3 border-t border-zinc-100 pt-3" data-server-remote>
+        <p className="px-3 text-[12px] font-semibold text-darkDelegation">{t('server.remote.title')}</p>
+        <p className="px-3 text-[11.5px] leading-relaxed text-zinc-500">{t('server.remote.hint')}</p>
+      </div>
       <PairBlock open={open} />
       {/* Pyn on the server is set where the other AI tools are; its door is here too, beside the vault it shares. */}
       <div className="mt-2 px-3">
@@ -211,7 +215,7 @@ function PairBlock({ open }: { open: boolean }) {
   const state = status?.state ?? 'kapali';
   const paired = state !== 'kapali';
   return (
-    <div className="mt-3 border-t border-zinc-100 pt-3" data-server-pair>
+    <div className="mt-2.5" data-server-pair>
       <p className="px-3 text-[12px] font-semibold text-darkDelegation">{t('server.pair.title')}</p>
       <p className="mb-1.5 px-3 text-[11.5px] leading-relaxed text-zinc-500">{t('server.pair.hint')}</p>
       <div className="space-y-1" data-pair-state={state}>

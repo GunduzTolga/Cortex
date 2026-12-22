@@ -54,7 +54,7 @@ export interface Settings {
   hermesUrl: string | null;
   /** The Hermes profile served under `/p/<profile>/` on that address; null for the server's own. */
   hermesProfile: string | null;
-  /** The vault kept in step with its git remote (services/vaultSync.ts, Settings › Sunucu); off by default. */
+  /** The vault kept in step with its git remote (services/vaultSync.ts, Settings › Eşitleme); off by default. */
   vaultSync: boolean;
   /**
    * The AI tools offered in the chat: those the person signed in to, installed or gave a key to from Cortex

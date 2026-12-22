@@ -1,41 +1,54 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as Native } from '@capacitor/app';
-import { ListChecks, MessageCircle, NotebookText, Plus, Settings as Gear } from 'lucide-react';
+import { Inbox, NotebookText, Plus, Settings as Gear } from 'lucide-react';
 import { DEFAULT_BASE, DEFAULT_MODEL, KEY_NAME, type Model, type VaultTools } from './lib/chat';
 import { GithubError, type Repo, signOut, signedIn } from './lib/github';
 import { scheduleReminders } from './lib/notify';
 import { CORE, EMPTY_MEMORY, LAST_SESSION, type Memory, RULES, THREADS, memoryFrom } from './lib/companion';
+import { findProject, forgetProjects, listProjects, projectStatus } from './lib/projects';
 import { type Searchable, search } from './lib/search';
 import { getSecret, getSetting, setSetting } from './lib/storage';
-import { type Task, sortTasks } from './lib/tasks';
-import { type SyncProgress, captureNote, forgetVault, loadVault, noteText, openTasks, searchable, syncVault, vaultState } from './lib/vault';
+import type { TaskChange } from './lib/taskEdit';
+import { type Task, dayOf, isMine, sortTasks } from './lib/tasks';
+import { type SyncProgress, TaskMoved, captureNote, changeTask, forgetVault, inboxCards, loadVault, noteText, openTasks, searchable, syncVault, vaultState } from './lib/vault';
+import { INBOX } from './lib/capture';
+import { type InboxCard, PYN_ORIGIN } from './lib/waiting';
 import { Capture } from './ui/Capture';
 import { Chat } from './ui/Chat';
 import { Banner, Button, Spinner } from './ui/kit';
 import { NoteView } from './ui/NoteView';
 import { Notes } from './ui/Notes';
+import { Projects } from './ui/Projects';
 import { Settings } from './ui/Settings';
 import { Setup } from './ui/Setup';
-import { Tasks } from './ui/Tasks';
+import { PynOrb } from './ui/Orb';
+import { Waiting } from './ui/Waiting';
 import { PynFace } from './ui/icons';
 import { parentOf } from './lib/folders';
 
 /**
  * Cortex on the phone: a thin window on the vault's GitHub repository. The notes are read from GitHub into the phone
  * (never a private one), searched and read here; a capture is written back as a new inbox card; Pyn answers with the
- * person's own OpenCode Go key. Nothing here edits or deletes a note.
+ * person's own OpenCode Go key. Nothing here edits or deletes a note. The person's other repositories are followed
+ * read only under Kasa › Projeler.
+ *
+ * Four tabs, as few as the phone needs: Pyn, Kasa (the notes and the projects), Seni bekleyenler (the open tasks and
+ * the inbox cards waiting to be sorted) and Ayarlar.
  */
 
-type Tab = 'pyn' | 'notlar' | 'gorevler' | 'ayarlar';
+type Tab = 'pyn' | 'kasa' | 'bekleyen' | 'ayarlar';
+type Shelf = 'notlar' | 'projeler';
 
 /** Back from the background after this long, the vault is synced again. */
 const STALE_MS = 3 * 60 * 1000;
 
-const TABS: Array<{ id: Tab; label: string; Icon: typeof MessageCircle }> = [
-  { id: 'pyn', label: 'Pyn', Icon: MessageCircle },
-  { id: 'notlar', label: 'Notlar', Icon: NotebookText },
-  { id: 'gorevler', label: 'Görevler', Icon: ListChecks },
-  { id: 'ayarlar', label: 'Ayarlar', Icon: Gear },
+const PynTab = ({ size }: { size?: number }) => <PynOrb size={size} />;
+
+const TABS: Array<{ id: Tab; label: string; title: string; Icon: ComponentType<{ size?: number; strokeWidth?: number }> }> = [
+  { id: 'pyn', label: 'Pyn', title: 'Cortex', Icon: PynTab },
+  { id: 'kasa', label: 'Kasa', title: 'Kasa', Icon: NotebookText },
+  { id: 'bekleyen', label: 'Bekleyen', title: 'Seni bekleyenler', Icon: Inbox },
+  { id: 'ayarlar', label: 'Ayarlar', title: 'Ayarlar', Icon: Gear },
 ];
 
 interface Problem {
@@ -62,6 +75,8 @@ export function App() {
   const [tab, setTab] = useState<Tab>('pyn');
   const [notes, setNotes] = useState<Searchable[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [cards, setCards] = useState<InboxCard[]>([]);
+  const [shelf, setShelf] = useState<Shelf>('notlar');
   const [memory, setMemory] = useState<Memory>(EMPTY_MEMORY);
   const [syncing, setSyncing] = useState(false);
   const [progress, setProgress] = useState<SyncProgress | null>(null);
@@ -70,8 +85,9 @@ export function App() {
   const [reminders, setReminders] = useState(0);
   const [opened, setOpened] = useState<string[]>([]);
   const [folder, setFolder] = useState('');
+  const [project, setProject] = useState<string | null>(null);
   const [capturing, setCapturing] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const [model, setModel] = useState<Model | null>(null);
   const busy = useRef(false);
 
@@ -87,10 +103,11 @@ export function App() {
     setNotes(await searchable());
     const open = sortTasks(await openTasks());
     setTasks(open);
+    setCards(await inboxCards());
     const [core, rules, lastSession, threads] = await Promise.all([CORE, RULES, LAST_SESSION, THREADS].map((path) => noteText(path)));
     setMemory(memoryFrom({ core, rules, lastSession, threads }));
     try {
-      setReminders(await scheduleReminders(open));
+      setReminders(await scheduleReminders(open.filter(isMine)));
     } catch {
       setReminders(0);
     }
@@ -143,7 +160,8 @@ export function App() {
     if (opened.length) setOpened((now) => now.slice(0, -1));
     else if (capturing) setCapturing(false);
     else if (phase === 'setup' && repo) setPhase('main');
-    else if (tab === 'notlar' && folder) setFolder(parentOf(folder) ?? '');
+    else if (tab === 'kasa' && shelf === 'notlar' && folder) setFolder(parentOf(folder) ?? '');
+    else if (tab === 'kasa' && shelf === 'projeler' && project) setProject(null);
     else if (tab !== 'pyn') setTab('pyn');
     else void Native.exitApp();
   };
@@ -154,9 +172,22 @@ export function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 3500);
+    const timer = setTimeout(() => setToast(null), toast.undo ? 8000 : 3500);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  /** A task finished, dropped or put off from its note: said with a way back, for as long as the message stands. */
+  const change = async (path: string, next: TaskChange, words: string, back = true) => {
+    setOpened([]);
+    try {
+      const before = await changeTask(path, next);
+      await refresh();
+      setToast({ text: words, undo: back ? () => void change(path, before, 'Geri alındı.', false) : undefined });
+    } catch (err) {
+      setToast({ text: err instanceof Error ? err.message : 'Görev değiştirilemedi.' });
+      if (err instanceof TaskMoved) void sync();
+    }
+  };
 
   const tools: VaultTools = useMemo(
     () => ({
@@ -168,22 +199,39 @@ export function App() {
         const text = await noteText(found);
         return text === null ? null : { text, untrusted: known[found].untrusted };
       },
-      tasks: async () => tasks,
+      tasks: async () => sortTasks(await openTasks()),
       capture: async (title, text) => {
-        const made = await captureNote({ title, text });
+        const made = await captureNote({ title, text, origin: PYN_ORIGIN });
         void sync();
         return made.path;
       },
+      changeTask: async (path, next) => {
+        try {
+          await changeTask(path, next);
+        } catch (err) {
+          if (err instanceof TaskMoved) void sync();
+          throw err;
+        }
+        await refresh();
+      },
       confirm: async () => false,
+      projects: async () => (await listProjects(getSetting('repo'))).projects,
+      project: async (name) => {
+        const found = findProject((await listProjects(getSetting('repo'))).projects, name);
+        return found ? projectStatus(found, { readme: true }) : null;
+      },
     }),
-    [notes, tasks, sync],
+    [notes, refresh, sync],
   );
 
   const chooseRepo = async (chosen: Repo) => {
     if (chosen.fullName !== getSetting('repo')) {
       await forgetVault();
+      forgetProjects();
+      setProject(null);
       setNotes([]);
       setTasks([]);
+      setCards([]);
       setMemory(EMPTY_MEMORY);
     }
     setSetting('repo', chosen.fullName);
@@ -198,6 +246,8 @@ export function App() {
     if (!window.confirm('GitHub oturumu kapatılsın ve telefondaki notlar silinsin mi? Kasadaki notlara dokunulmaz.')) return;
     await signOut();
     await forgetVault();
+    forgetProjects();
+    setProject(null);
     setSetting('repo', null);
     setSetting('branch', null);
     try {
@@ -212,6 +262,7 @@ export function App() {
     }
     setNotes([]);
     setTasks([]);
+    setCards([]);
     setMemory(EMPTY_MEMORY);
     setRepo(null);
     setReminders(0);
@@ -236,6 +287,14 @@ export function App() {
   }
 
   const firstSync = syncing && !notes.length;
+  const today = dayOf(new Date());
+  // The tab's count: tasks due today or late, what the reminders are for.
+  const due = tasks.filter((task) => isMine(task) && task.due && task.due.slice(0, 10) <= today).length;
+  const openInbox = () => {
+    setTab('kasa');
+    setShelf('notlar');
+    setFolder(INBOX);
+  };
 
   return (
     <div className="flex h-[100dvh] flex-col">
@@ -243,7 +302,7 @@ export function App() {
         <div className="flex items-center gap-3 px-4 py-2.5">
           <PynFace size={34} busy={syncing} />
           <div className="min-w-0 flex-1">
-            <p className="font-display text-[22px] leading-tight">{tab === 'pyn' ? 'Cortex' : TABS.find((one) => one.id === tab)?.label}</p>
+            <p className="font-display text-[22px] leading-tight">{TABS.find((one) => one.id === tab)?.title}</p>
             <p className="truncate text-[12px] text-muted">
               {syncing ? (progress?.total ? `Eşitleniyor ${progress.done}/${progress.total}` : 'Eşitleniyor…') : repo}
             </p>
@@ -288,10 +347,30 @@ export function App() {
         <div className={firstSync || tab !== 'pyn' ? 'hidden' : 'h-full'}>
           <Chat model={model} tools={tools} memory={memory} onSettings={() => setTab('ayarlar')} onOpen={(path) => setOpened([path])} onModel={() => void loadModel()} />
         </div>
-        {firstSync || tab === 'pyn' ? null : tab === 'notlar' ? (
-          <Notes notes={notes} folder={folder} onFolder={setFolder} onOpen={(path) => setOpened([path])} />
-        ) : tab === 'gorevler' ? (
-          <Tasks tasks={tasks} onOpen={(path) => setOpened([path])} />
+        {firstSync || tab === 'pyn' ? null : tab === 'kasa' ? (
+          <>
+            <div className="flex gap-1 px-4 pt-3" role="tablist" aria-label="Kasa">
+              {(['notlar', 'projeler'] as const).map((one) => (
+                <button
+                  key={one}
+                  type="button"
+                  role="tab"
+                  aria-selected={shelf === one}
+                  onClick={() => (shelf === one ? (one === 'notlar' ? setFolder('') : setProject(null)) : setShelf(one))}
+                  className={`label flex-1 rounded-full px-3 py-2 transition-colors ${shelf === one ? 'bg-ink text-paper' : 'bg-panel-2 text-muted'}`}
+                >
+                  {one === 'notlar' ? 'Notlar' : 'Projeler'}
+                </button>
+              ))}
+            </div>
+            {shelf === 'notlar' ? (
+              <Notes notes={notes} folder={folder} onFolder={setFolder} onOpen={(path) => setOpened([path])} />
+            ) : (
+              <Projects vault={repo} selected={project} onSelect={setProject} />
+            )}
+          </>
+        ) : tab === 'bekleyen' ? (
+          <Waiting tasks={tasks} cards={cards} onOpen={(path) => setOpened([path])} onInbox={openInbox} />
         ) : (
           <Settings
             repo={repo ?? ''}
@@ -313,12 +392,18 @@ export function App() {
             <button
               key={id}
               type="button"
-              onClick={() => (id === tab && id === 'notlar' ? setFolder('') : setTab(id))}
+              onClick={() => (id === tab && id === 'kasa' ? (shelf === 'notlar' ? setFolder('') : setProject(null)) : setTab(id))}
               aria-current={tab === id ? 'page' : undefined}
+              aria-label={id === 'bekleyen' && due ? `${label}, ${due} görev bugün ya da gecikmiş` : undefined}
               className={`label flex flex-col items-center gap-1 pt-2 pb-1.5 ${tab === id ? 'text-ink' : 'text-dim'}`}
             >
-              <span className={`rounded-full px-4 py-1 transition-colors ${tab === id ? 'bg-gold/30' : ''}`}>
+              <span className={`relative rounded-full px-4 py-1 transition-colors ${tab === id ? 'bg-gold/30' : ''}`}>
                 <Icon size={21} strokeWidth={tab === id ? 2.2 : 1.8} />
+                {id === 'bekleyen' && due ? (
+                  <span className="absolute -top-0.5 right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-bad px-1 text-[10px] leading-none font-bold text-paper">
+                    {due}
+                  </span>
+                ) : null}
               </span>
               {label}
             </button>
@@ -326,21 +411,44 @@ export function App() {
         </div>
       </nav>
 
-      {opened.length ? <NoteView path={opened[opened.length - 1]} onOpen={(path) => setOpened((now) => [...now, path])} onClose={() => setOpened((now) => now.slice(0, -1))} /> : null}
+      {opened.length ? (
+        <NoteView
+          path={opened[opened.length - 1]}
+          task={tasks.find((one) => one.path === opened[opened.length - 1])}
+          onChange={(path, next, words) => void change(path, next, words)}
+          onOpen={(path) => setOpened((now) => [...now, path])}
+          onClose={() => setOpened((now) => now.slice(0, -1))}
+        />
+      ) : null}
 
       {capturing ? (
         <Capture
           onClose={() => setCapturing(false)}
           onSaved={(path, redacted) => {
             setCapturing(false);
-            setToast(`Gelen kutusuna yazıldı: ${path.split('/').pop()}${redacted ? ' (gizli bilgi maskelendi)' : ''}`);
+            setToast({ text: `Gelen kutusuna yazıldı: ${path.split('/').pop()}${redacted ? ' (gizli bilgi maskelendi)' : ''}` });
             void sync();
           }}
         />
       ) : null}
 
       {toast ? (
-        <div className="pointer-events-none fixed inset-x-4 bottom-24 z-50 rounded-xl bg-ink px-4 py-3 text-[14px] text-paper shadow-lg">{toast}</div>
+        <div role="status" className="pointer-events-none fixed inset-x-4 bottom-24 z-50 flex items-center gap-3 rounded-xl bg-ink px-4 py-3 text-[14px] text-paper shadow-lg">
+          <span className="line-clamp-3 min-w-0 flex-1">{toast.text}</span>
+          {toast.undo ? (
+            <button
+              type="button"
+              onClick={() => {
+                const undo = toast.undo;
+                setToast(null);
+                undo?.();
+              }}
+              className="pointer-events-auto -my-2 -mr-2 min-h-11 shrink-0 rounded-lg px-3 font-semibold text-gold active:opacity-70"
+            >
+              Geri al
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

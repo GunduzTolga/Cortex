@@ -18,6 +18,7 @@ import {
   installEngine,
   installPython,
   installVoice,
+  naturalOf,
   installedNameOf,
   installedVersion,
   isPredecessor,
@@ -89,7 +90,10 @@ test('the voice status is the engine’s, the model by its name only', () => {
     readsFiles: true,
     cpuModel: null,
     earlierModel: false,
+    calls: false,
+    natural: null,
   });
+  assert.equal(voiceOf({ kurulu: true, sohbet: true })?.calls, true, 'an engine that holds a voice call says so');
   assert.equal(voiceOf({ kurulu: true, dosya_okur: false })?.readsFiles, false, 'a whisper.cpp setup that cannot open a voice note yet');
   // 30 October: the card's model became one half the size; a setup made before writes with the earlier one until set up again.
   assert.equal(voiceOf({ kurulu: true, motor: 'vulkan', eski_model: true })?.earlierModel, true);
@@ -102,6 +106,37 @@ test('the voice status is the engine’s, the model by its name only', () => {
   assert.equal(voiceOf({ kurulu: true, uyandirma_sozu: 'merhaba' })?.wakePhrase, 'pyn not al', 'only a phrase there is');
   assert.equal(voiceOf({ kurulu: false, motor: 'bilinmeyen' })?.engine, 'islemci');
   assert.equal(voiceOf({ status: 'tamam' }), null, 'not a voice status');
+});
+
+test('Pyn’s own voice as the engine reports it: its languages, whose it is, its license, and the voice chosen', () => {
+  const said = {
+    kurulu: true,
+    diller: ['tr', 'de', 'en', 7],
+    indirme_mb: 415,
+    ad: 'Supertonic 3',
+    kaynak: 'Supertone Inc.',
+    lisans: 'OpenRAIL-M',
+    lisans_adresi: 'https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE',
+    ses: 'erkek',
+    sesler: ['erkek', 'kadin', 'robot'],
+  };
+  const natural = voiceOf({ kurulu: true, sohbet: true, dogal_ses: said })?.natural;
+  assert.deepEqual(natural, {
+    installed: true,
+    languages: ['tr', 'en'],
+    downloadMb: 415,
+    name: 'Supertonic 3',
+    source: 'Supertone Inc.',
+    license: 'OpenRAIL-M',
+    licenseUrl: 'https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE',
+    voice: 'erkek',
+    voices: ['kadin', 'erkek'],
+  });
+  // Only a web address is a link, only a voice there is is chosen; an engine before it says nothing.
+  assert.equal(naturalOf({ ...said, lisans_adresi: 'file:///C:/x' })?.licenseUrl, '');
+  assert.equal(naturalOf({ ...said, ses: 'robot' })?.voice, null);
+  assert.deepEqual(naturalOf({ kurulu: 'evet', indirme_mb: 'çok', sesler: {} }), { installed: false, languages: [], downloadMb: 0, name: '', source: '', license: '', licenseUrl: '', voice: null, voices: [] });
+  for (const none of [undefined, null, 'kurulu', [1]]) assert.equal(naturalOf(none), null);
 });
 
 test('the spoken commands are the engine’s, and what a window asks is tidied before the engine checks it', () => {
@@ -239,6 +274,8 @@ test('voice typing is set up from the app: yakala first if it is not, then the e
   assert.ok(asked(vault).includes('ses ayar --komutlar {"kaydet":["kaydet","tamam"]}'));
   await setVoice({ defaultCommands: true });
   assert.ok(asked(vault).includes('ses ayar --varsayilan-komutlar'));
+  await setVoice({ pynVoice: 'erkek' });
+  assert.ok(asked(vault).includes('ses ayar --pyn-sesi erkek'), 'the voice Pyn answers a call in');
   await setVoice({ wakePhrase: 'hey pyn' });
   assert.ok(asked(vault).includes('ses ayar --uyandirma-sozu hey pyn'));
 });
@@ -378,6 +415,15 @@ test('the engine’s Turkish steps are said in English in an English window, the
   assert.equal(engineStep('  İniyor: faster_whisper-1.1.1-py3-none-any.whl (1.1 MB)', 'en'), 'Downloading: faster_whisper-1.1.1-py3-none-any.whl (1.1 MB)');
   assert.equal(engineStep('  Kuruluyor: av, ctranslate2', 'en'), 'Installing: av, ctranslate2');
   assert.equal(engineStep('  Bağlantı koptu; kaldığı yerden yeniden deneniyor (2/5)…', 'en'), 'The connection broke; going on from where it stopped (2/5)…');
+  // Pyn's own voice (`ses dogal-ses kur`).
+  assert.equal(engineStep('Konuşma motoru yükleniyor: onnxruntime>=1.19,<2', 'en'), 'Installing the speech engine: onnxruntime>=1.19,<2');
+  assert.equal(engineStep('Supertonic 3 sesi indiriliyor (yaklaşık 399 MB)…', 'en'), 'Downloading the Supertonic 3 voice (about 399 MB)…');
+  assert.equal(engineStep('Ses deneniyor…', 'en'), 'Trying the voice…');
+  assert.equal(
+    engineStep('pypi.org, files.pythonhosted.org şu an cevap vermiyor; kurulum yine de deneniyor (paketler başka bir adresten ya da diskten gelebilir).', 'en'),
+    'pypi.org, files.pythonhosted.org is not answering right now; installing anyway (the packages may come from another address or from the disk).',
+  );
+  assert.equal(engineStep('  tr: 1,6 saniyelik söz 0,05 saniyede hazırlandı', 'en'), 'tr: 1.6 seconds of speech written in 0.05 seconds');
 });
 
 /* ------------------------------------------------------------------ */

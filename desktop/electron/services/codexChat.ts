@@ -1,7 +1,9 @@
 import { app } from 'electron';
 import { fileLines, type HeldAttachment } from './attachments';
+import { AGENT_INSTRUCTIONS, AGENT_TOOLS, AGENT_TOOL_NAMES } from '../../shared/browserAgent';
 import type { CliId, ConfigOption, ToolStatus } from '../../shared/chat';
 import { AcpConnection, AcpError } from './acp';
+import { callAgentTool } from './browserAgent';
 import { type Backend, type Card, ChatRefusal, OUTPUT_MAX, STOP_GRACE, Stopped, TITLE_MAX, type Turn, TurnFailure, cardPath, cardTextFor, cutSaid, scrubberFor, shownPath, textOf, unlessStopped, vaultWord } from './chatKit';
 import { launchFor } from './clis';
 import { readSettings } from './settings';
@@ -23,6 +25,13 @@ import { readSettings } from './settings';
  * server marks as default: the model in `config.toml` can be one the account
  * may no longer use (14 October: `gpt-5.5`, refused for a ChatGPT account).
  * Full access to the disk is never offered.
+ *
+ * Pyn's browser tools (services/browserAgent.ts) go to every new thread as the server's own client tools
+ * (`dynamicTools`, an experimental field of the app server, asked for with `experimentalApi`; read from the types
+ * Codex 0.179.0 writes with `generate-ts --experimental`). Codex calls one with `item/tool/call`, answered here; its
+ * steps that are asked are asked on the chat's card. A server that will not take them is asked again without: the chat
+ * works as before, with no browser. A page read in a turn leaves Codex where a page added leaves it: in its sandbox,
+ * which writes in the vault alone and has no network, in every mode of the chat.
  */
 
 interface Model {
@@ -40,6 +49,27 @@ interface Conn {
   models: Model[];
   /** Turns let go after Stop that the server may still be running: never heard as a later turn of their thread. */
   abandoned: Set<string>;
+  /** The server took the experimental API: new threads are given Pyn's browser tools. */
+  browser: boolean;
+}
+
+/** Pyn's browser tools as the app server takes a client's own (`DynamicToolSpec`), the first saying what they are for. */
+export const CODEX_TOOLS = AGENT_TOOLS.map((one, at) => ({
+  type: 'function',
+  name: one.name,
+  description: at === 0 ? `${one.description}\n\n${AGENT_INSTRUCTIONS}` : one.description,
+  inputSchema: one.inputSchema,
+}));
+
+/** What Pyn's tool returned, as the app server takes a client tool's answer: words, and a screenshot as a picture. */
+export function codexToolAnswer(result: { content: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }>; isError?: boolean }): {
+  contentItems: Array<{ type: 'inputText'; text: string } | { type: 'inputImage'; imageUrl: string }>;
+  success: boolean;
+} {
+  return {
+    contentItems: result.content.map((one) => (one.type === 'text' ? { type: 'inputText', text: one.text } : { type: 'inputImage', imageUrl: `data:${one.mimeType};base64,${one.data}` })),
+    success: result.isError !== true,
+  };
 }
 
 interface Running {
@@ -152,7 +182,7 @@ function connectionFor(cli: CliId, vault: string): Promise<Conn> {
   had?.rpc.close();
   const launch = launchFor(cli);
   if (!launch) throw new ChatRefusal('Codex is not installed on this machine.');
-  const conn = { cli, vault, models: [], abandoned: new Set<string>() } as unknown as Conn;
+  const conn = { cli, vault, models: [], abandoned: new Set<string>(), browser: false } as unknown as Conn;
   conn.rpc = new AcpConnection(launch, vault, {
     notify: (method, params) => heard(conn, method, params),
     request: (method, params) => asked(conn, method, params),
@@ -171,7 +201,16 @@ function connectionFor(cli: CliId, vault: string): Promise<Conn> {
     },
   });
   conn.ready = (async () => {
-    await conn.rpc.request('initialize', { clientInfo: { name: 'cortex', title: 'Cortex', version: app.getVersion() }, capabilities: null });
+    // The experimental API for the browser's tools; a server that does not know it is asked as before.
+    const clientInfo = { name: 'cortex', title: 'Cortex', version: app.getVersion() };
+    conn.browser = await conn.rpc.request('initialize', { clientInfo, capabilities: { experimentalApi: true } }).then(
+      () => true,
+      async (err) => {
+        if (err instanceof AcpError && err.code === null) throw err;
+        await conn.rpc.request('initialize', { clientInfo, capabilities: null });
+        return false;
+      },
+    );
     conn.rpc.notify('initialized', undefined);
     const listed = (await conn.rpc.request('model/list', {}).catch(() => null)) as { data?: unknown } | null;
     conn.models = (Array.isArray(listed?.data) ? (listed.data as Array<Record<string, unknown>>) : [])
@@ -212,7 +251,15 @@ async function threadFor(turn: Turn, conn: Conn, mode: string): Promise<string> 
       /* A thread the server no longer has: a new one. */
     }
   }
-  const made = (await conn.rpc.request('thread/start', { cwd: conn.vault, approvalPolicy: policy.approvalPolicy, sandbox: policy.sandbox })) as { thread?: { id?: unknown } } | null;
+  const starting = { cwd: conn.vault, approvalPolicy: policy.approvalPolicy, sandbox: policy.sandbox };
+  // With Pyn's browser tools where the server took the experimental API; one that refuses them starts the thread without.
+  const made = (await (conn.browser
+    ? conn.rpc.request('thread/start', { ...starting, dynamicTools: CODEX_TOOLS }).catch((err: unknown) => {
+        if (!(err instanceof AcpError) || err.code === null) throw err;
+        conn.browser = false;
+        return conn.rpc.request('thread/start', starting);
+      })
+    : conn.rpc.request('thread/start', starting))) as { thread?: { id?: unknown } } | null;
   // Stopped meanwhile: the thread is left unrecorded rather than written over a later turn's.
   if (turn.signal.aborted) throw new Stopped();
   if (typeof made?.thread?.id !== 'string') throw new TurnFailure('Codex did not start a thread.', null);
@@ -299,6 +346,15 @@ function heard(conn: Conn, method: string, params: unknown): void {
           ...(done ? {} : { title: scrub(textOf(args.title, 200) || `${textOf(item.server, 60)} ${textOf(item.tool, 60)}`).slice(0, TITLE_MAX), kind: 'other' }),
           status: done ? statusOf(item.status) : 'in_progress',
           output: output ? scrub(output).slice(0, OUTPUT_MAX) : undefined,
+        });
+      } else if (item.type === 'dynamicToolCall') {
+        // A step of Pyn's in the browser: said by the tool's name; what it found is the model's, and in the browser.
+        const tool = textOf(item.tool, 60);
+        turn.emit({
+          type: 'tool',
+          id: itemId,
+          ...(done ? {} : { title: `${turkish() ? 'Tarayıcı' : 'Browser'}: ${tool.replace(/^browser_/, '').replace(/_/g, ' ')}`, kind: 'browser' }),
+          status: done ? statusOf(item.status) : 'in_progress',
         });
       } else if (item.type === 'webSearch' && !done) {
         turn.emit({ type: 'tool', id: itemId, title: `Search ${scrub(textOf(item.query, 200))}`.trim(), kind: 'fetch', status: 'in_progress' });
@@ -401,6 +457,13 @@ async function asked(conn: Conn, method: string, params: unknown): Promise<unkno
       const granted = Object.fromEntries(Object.entries(wanted).filter(([, value]) => value !== null && value !== undefined));
       const allowed = chosen === 'once' || chosen === 'session';
       return { permissions: allowed ? granted : {}, scope: chosen === 'session' ? 'session' : 'turn' };
+    }
+    case 'item/tool/call': {
+      // One of Pyn's browser tools, carried out for the turn's chat; asked on its card where the rule says so.
+      const tool = textOf(body.tool, 100);
+      if (!now || !AGENT_TOOL_NAMES.has(tool)) return { contentItems: [{ type: 'inputText', text: `There is no tool named ${tool} here now.` }], success: false };
+      const args = typeof body.arguments === 'object' && body.arguments !== null && !Array.isArray(body.arguments) ? (body.arguments as Record<string, unknown>) : {};
+      return codexToolAnswer(await callAgentTool(now.turn.chatId, tool, args, now.turn.signal));
     }
     case 'execCommandApproval':
     case 'applyPatchApproval': {

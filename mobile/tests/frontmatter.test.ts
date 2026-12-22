@@ -80,3 +80,30 @@ test('title: frontmatter, then the first heading, then the file name', () => {
   assert.equal(titleOf('a/b.md', parseNote('giriş\n# Başlık\n')), 'Başlık');
   assert.equal(titleOf('a/Toplantı.md', parseNote('metin')), 'Toplantı');
 });
+
+test('a header written as JSON, as the engine writes its tasks: read like any other', () => {
+  const parsed = parseNote('---\n{\n  "title": "Budama, \\"liste\\" {1}",\n  "status": "done",\n  "revision": 5,\n  "tags": ["a", "b"],\n  "sources": [{"path": "x.md"}],\n  "due": null\n}\n---\n\nMetin');
+  assert.equal(titleOf('tasks/x.md', parsed), 'Budama, "liste" {1}');
+  assert.equal(frontText(parsed.front, 'status'), 'done');
+  assert.deepEqual(parsed.front.map(([key]) => key), ['title', 'status', 'revision', 'tags', 'sources', 'due']);
+  assert.deepEqual(parsed.front[3][1], ['a', 'b']);
+  assert.deepEqual(parsed.front[4][1], ['{"path":"x.md"}']);
+  assert.equal(parsed.body, 'Metin');
+  assert.deepEqual(parseNote('---\n{}\n---\nmetin').front, []);
+});
+
+test('a private note written as JSON is private: its visibility, a flag, a tag, two that disagree, one unreadable', () => {
+  const hidden = (json: string) => isPrivate(parseNote(`---\n${json}\n---\nmetin`).front);
+  assert.equal(hidden('{"visibility": "private"}'), true);
+  assert.equal(hidden('{"gizli": true}'), true);
+  assert.equal(hidden('{"tags": ["ev", "gizli/finans"]}'), true);
+  assert.equal(hidden('{"visibility": "private", "title": "x", "visibility": "internal"}'), true);
+  assert.equal(hidden('{"visibility": "internal", '), true, 'not JSON: who may see it is not known');
+  assert.equal(hidden('{"visibility": {"a": 1}}'), true);
+  assert.equal(hidden('{"visibility": "internal", "note": "visibility: private"}'), false);
+  assert.equal(hidden('{"sources": [{"visibility": "private"}]}'), false, 'another note’s, not its own');
+});
+
+test('outside content written as JSON is marked', () => {
+  assert.equal(isUntrusted('notes/x.md', parseNote('---\n{"untrusted": true}\n---\nmetin').front), true);
+});

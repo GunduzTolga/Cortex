@@ -1,15 +1,26 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Browser } from '@capacitor/browser';
-import { ArrowLeft, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, CalendarClock, Check, ShieldAlert, X } from 'lucide-react';
 import { type Front, type FrontValue, isUntrusted, parseNote, titleOf } from '../lib/frontmatter';
 import { trail } from '../lib/folders';
 import { ThemeIcon } from './icons';
 import { renderNote } from '../lib/markdown';
+import type { TaskChange } from '../lib/taskEdit';
+import { dayAfter, dayOf, realDay, type Task } from '../lib/tasks';
 import { linkTarget, noteText } from '../lib/vault';
-import { Spinner } from './kit';
+import { Button, inputClass, Sheet, Spinner } from './kit';
+
+interface Props {
+  path: string;
+  /** The open task this note is, if it is one: it can be finished, put off or dropped here. */
+  task?: Task;
+  onChange: (path: string, change: TaskChange, words: string) => void;
+  onOpen: (path: string) => void;
+  onClose: () => void;
+}
 
 /** A note read on the phone: its title, its body; outside content marked; [[links]] open the note they name. */
-export function NoteView({ path, onOpen, onClose }: { path: string; onOpen: (path: string) => void; onClose: () => void }) {
+export function NoteView({ path, task, onChange, onOpen, onClose }: Props) {
   const [text, setText] = useState<string | null | undefined>(undefined);
 
   useEffect(() => {
@@ -52,7 +63,56 @@ export function NoteView({ path, onOpen, onClose }: { path: string; onOpen: (pat
           </>
         ) : null}
       </div>
+      {task ? <TaskBar key={task.path} onChange={(change, words) => onChange(task.path, change, words)} /> : null}
     </div>
+  );
+}
+
+const dayWords = (day: string) => new Date(day + 'T12:00:00').toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' });
+
+/** What can be done with an open task, under its note: each goes to GitHub at once and can be taken back. */
+function TaskBar({ onChange }: { onChange: (change: TaskChange, words: string) => void }) {
+  const [later, setLater] = useState(false);
+  const now = new Date();
+  const [day, setDay] = useState('');
+  const put = (due: string) => onChange({ due }, `Ertelendi: ${dayWords(due)}.`);
+  return (
+    <>
+      <div className="flex gap-2 border-t border-line bg-paper px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+        <Button tone="gold" className="flex-1 !px-2" onClick={() => onChange({ status: 'done' }, 'Bitti.')}>
+          <Check size={18} /> Bitti
+        </Button>
+        <Button className="flex-1 !px-2" onClick={() => setLater(true)}>
+          <CalendarClock size={18} /> Ertele
+        </Button>
+        <Button className="!px-3.5" onClick={() => onChange({ status: 'cancelled' }, 'İptal edildi.')} aria-label="Görevi iptal et">
+          <X size={18} /> İptal
+        </Button>
+      </div>
+      {later ? (
+        <Sheet title="Ne zamana?" onClose={() => setLater(false)}>
+          <div className="grid gap-2">
+            {(
+              [
+                ['Yarın', 1],
+                ['Bir hafta sonra', 7],
+                ['Bir ay sonra', 30],
+              ] as const
+            ).map(([label, days]) => (
+              <Button key={label} className="!justify-between" onClick={() => put(dayAfter(now, days))}>
+                {label} <span className="font-normal text-muted">{dayWords(dayAfter(now, days))}</span>
+              </Button>
+            ))}
+            <div className="mt-1 flex gap-2">
+              <input type="date" aria-label="Başka bir gün" className={`${inputClass} min-w-0 flex-1`} min={dayOf(now)} value={day} onChange={(event) => setDay(event.target.value)} />
+              <Button tone="gold" disabled={!realDay(day)} onClick={() => put(day)}>
+                Bu güne
+              </Button>
+            </div>
+          </div>
+        </Sheet>
+      ) : null}
+    </>
   );
 }
 

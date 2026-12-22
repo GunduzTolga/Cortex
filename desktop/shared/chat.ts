@@ -82,6 +82,12 @@ export interface ChatAttachment {
 /** The tools that take attachments now (Claude Code, Codex, and the tests' stand-ins for them); the others say they do not. */
 export const ATTACHING_CLIS: readonly CliId[] = ['claude', 'codex', 'test-claude', 'test-codex'];
 
+/**
+ * The tools a chat is held to asking with once a web page is added (electron/services/chat.ts, toolPermission's
+ * `can_ask`). To any other the browser's page goes only when the person, warned, says to send it all the same.
+ */
+export const PAGE_HELD_CLIS: readonly CliId[] = ['claude', 'codex', 'lmstudio', 'ollama', 'test-claude', 'test-codex'];
+
 export interface ChatSpend {
   /** Null where the tool counts no money (Codex). */
   usd: number | null;
@@ -123,7 +129,8 @@ export type PermissionKind = 'allow_once' | 'allow_always' | 'reject_once' | 're
 /** What a chat shows, in the order it happened. */
 export type ChatEvent =
   /** `page`: a web page added to the message in Cortex Browser, by its title and address; its text went to the tool and is not kept here. */
-  | { type: 'user'; text: string; at: number; attachments?: Array<{ name: string; kind: 'image' | 'file' }>; page?: { title: string; url: string } }
+  /** `spoken`: said in a voice call, written by the local Whisper (shared/voiceCall.ts). */
+  | { type: 'user'; text: string; at: number; attachments?: Array<{ name: string; kind: 'image' | 'file' }>; page?: { title: string; url: string }; spoken?: true }
   /** A piece of the answer, to be added to the message of that id. */
   | { type: 'text'; id: string; text: string }
   /** A piece of the CLI's thinking, shown folded. */
@@ -178,7 +185,13 @@ export interface ChatApi {
   list(): Promise<ChatSummary[]>;
   open(id: string): Promise<ChatOpened>;
   /** A message, to the chat of that id or to a new one with that CLI; the chat's id. The answer comes as pushes. */
-  send(id: string | null, cli: CliId, text: string, attachments?: string[]): Promise<{ id: string }>;
+  /**
+   * `page`: the id of a page added from the browser beside the chat (shared/browserPanel.ts, takePage). `unguarded`:
+   * the person, warned, said to send it to a tool not held to asking after a page (PAGE_HELD_CLIS).
+   */
+  send(id: string | null, cli: CliId, text: string, attachments?: string[], page?: string, unguarded?: boolean): Promise<{ id: string }>;
+  /** What was said in a voice call, as a message (shared/voiceCall.ts). `heard`: it was said over the last answer, of which this was heard. */
+  sendSpoken(id: string | null, cli: CliId, text: string, heard?: string): Promise<{ id: string }>;
   /** A file's bytes (base64) kept for a message to come; at most 20 MB. */
   attach(name: string, data: string): Promise<ChatAttachment>;
   cancel(id: string): Promise<void>;
