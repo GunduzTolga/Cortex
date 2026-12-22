@@ -82,7 +82,9 @@ class KeyMadeOnWindowsTest(unittest.TestCase):
         self.assertEqual(first['kalan'], 0, 'no copy of it is left in the certificate store')
 
         self.assertTrue(keytool(), 'a JDK is wanted here: Gradle opens the key with it')
-        listed = subprocess.run([keytool(), '-J-Duser.language=en', '-list', '-v', '-keystore', str(self.key), '-storepass', password],
+        # keytool opens no path with letters outside the machine's code page; the key itself was made in such a folder.
+        plain = shutil.copyfile(self.key, self.base / 'anahtar.pfx')
+        listed = subprocess.run([keytool(), '-J-Duser.language=en', '-list', '-v', '-keystore', str(plain), '-storepass', password],
                                 capture_output=True, text=True, timeout=60)
         self.assertEqual(listed.returncode, 0, listed.stdout + listed.stderr)
         self.assertRegex(listed.stdout, r'(?m)^Alias name: \S')
