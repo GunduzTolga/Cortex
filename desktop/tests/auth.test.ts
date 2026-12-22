@@ -19,6 +19,23 @@ import { toolsDir } from '../electron/services/toolPackages';
  * on 14 October.
  */
 
+/**
+ * A sign-in's folder removed once its console is gone. rmSync's own retries empty the folder once and then ask only for
+ * the folder again: a file the ending console writes in between (PowerShell's caches go to LOCALAPPDATA) keeps it there
+ * through all of them. Here each try empties it anew.
+ */
+async function cleared(folder: string): Promise<void> {
+  for (let tries = 0; ; tries += 1) {
+    try {
+      fs.rmSync(folder, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      if (tries >= 40) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+}
+
 test('each tool’s own word on its sign-in is read: Claude Code’s JSON, Codex’s sentence', () => {
   assert.deepEqual(claudeStatus('{"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "firstParty", "email": "kisi@example.com"}'), { signedIn: true, detail: 'Claude · kisi@example.com' });
   assert.deepEqual(claudeStatus('{"loggedIn": false}'), { signedIn: false, detail: null });
@@ -184,7 +201,7 @@ test('"Sil", then "Ekle": the tool from scratch, its sign-in in a console with a
     updateSettings((settings) => {
       settings.chatTools = before;
     });
-    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    await cleared(home);
   }
 });
 
@@ -252,7 +269,7 @@ test('pressed again while a sign-in goes on: the one before is ended, a new one 
     updateSettings((settings) => {
       settings.chatTools = before;
     });
-    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    await cleared(home);
   }
 });
 
@@ -309,7 +326,7 @@ test('K2: "Vazgeç" on a sign-in going on ends its hidden console, and says how 
     updateSettings((settings) => {
       settings.chatTools = before;
     });
-    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    await cleared(home);
   }
 });
 
@@ -346,7 +363,7 @@ test('a sign-in closed with an error, not signed in, is said with its code and t
     updateSettings((settings) => {
       settings.chatTools = before;
     });
-    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    await cleared(home);
   }
 });
 
