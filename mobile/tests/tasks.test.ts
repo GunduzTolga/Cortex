@@ -67,3 +67,16 @@ test('at most 40 reminders', () => {
   const many = Array.from({ length: 50 }, (_, index) => task(String(index), `2027-01-${String((index % 28) + 1).padStart(2, '0')}`));
   assert.equal(reminders(many, new Date(2026, 11, 10)).length, 40);
 });
+
+test('a task the engine wrote (its header is JSON): the finished one is not open, the open one keeps its date', () => {
+  const read = (json: string) => {
+    const parsed = parseNote(`---\n${json}\n---\nmetin`);
+    return taskOf('tasks/is.md', 'is', parsed.front, parsed.body);
+  };
+  assert.equal(read('{"status": "done", "owner": "claude-code"}'), null);
+  assert.equal(read('{"status": "cancelled"}'), null);
+  const open = read('{"status": "waiting", "due_at": "2026-12-12", "next_action": "Dene"}');
+  assert.equal(open?.status, 'waiting');
+  assert.equal(open?.due, '2026-12-12');
+  assert.equal(open?.next, 'Dene');
+});

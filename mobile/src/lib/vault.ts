@@ -1,9 +1,9 @@
 import { createStore, del, get, set } from 'idb-keyval';
-import { isPrivate, isUntrusted, parseNote, titleOf } from './frontmatter';
+import { parseNote } from './frontmatter';
 import { blobText, createFile, tree } from './github';
 import { type Searchable } from './search';
 import { type Task, taskOf } from './tasks';
-import { type Kept, plan } from './vaultPlan';
+import { type Kept, keptOf, plan, READER, reread } from './vaultPlan';
 import { buildCard, INBOX, nextName } from './capture';
 import { cardOf, inInbox, type InboxCard, sortCards } from './waiting';
 
@@ -20,6 +20,8 @@ export interface VaultState {
   commit: string;
   syncedAt: number;
   notes: Record<string, Kept>;
+  /** The reader the notes were read with (vaultPlan READER); missing before there was a number. */
+  reader?: number;
 }
 
 let state: VaultState | null = null;
@@ -28,6 +30,14 @@ const texts = new Map<string, string>();
 export async function loadVault(repo: string): Promise<VaultState | null> {
   const kept = (await get<VaultState>('state', store)) ?? null;
   if (!kept || kept.repo !== repo) return null;
+  if (kept.reader !== READER) {
+    // Before anything is shown or given to Pyn: a private note an earlier version did not see as one goes first.
+    const { notes, hide } = await reread(kept.notes, (path) => get<string>('note:' + path, store));
+    for (const path of hide) await del('note:' + path, store);
+    kept.notes = notes;
+    kept.reader = READER;
+    await set('state', kept, store);
+  }
   state = kept;
   return state;
 }
@@ -74,13 +84,12 @@ export async function syncVault(repo: string, branch: string, progress: (step: S
   const worker = async () => {
     for (let entry = queue.shift(); entry; entry = queue.shift()) {
       const text = await blobText(repo, entry.sha);
-      const parsed = parseNote(text);
-      if (isPrivate(parsed.front)) {
-        notes[entry.path] = { sha: entry.sha, private: true, title: '', untrusted: false };
+      const kept = keptOf(entry.path, entry.sha, text);
+      notes[entry.path] = kept;
+      if (kept.private) {
         texts.delete(entry.path);
         await del('note:' + entry.path, store);
       } else {
-        notes[entry.path] = { sha: entry.sha, private: false, title: titleOf(entry.path, parsed), untrusted: isUntrusted(entry.path, parsed.front) };
         texts.set(entry.path, text);
         await set('note:' + entry.path, text, store);
       }
@@ -89,7 +98,7 @@ export async function syncVault(repo: string, branch: string, progress: (step: S
     }
   };
   await Promise.all(Array.from({ length: 6 }, worker));
-  state = { repo, branch, commit: listed.commit, syncedAt: Date.now(), notes };
+  state = { repo, branch, commit: listed.commit, syncedAt: Date.now(), notes, reader: READER };
   await set('state', state, store);
   return state;
 }
