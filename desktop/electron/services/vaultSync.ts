@@ -219,8 +219,8 @@ async function syncOnce(vault: string, remote: string | null): Promise<void> {
   if (state === 'denied') {
     return say('error', [
       readSettings().language === 'en'
-        ? 'The remote turned the sign-in down; disconnect and connect again in Settings › Server. The notes stay here.'
-        : "Uzak depo girişi reddetti; Ayarlar › Sunucu'da bağlantıyı kesip yeniden bağlan. Notlar burada duruyor.",
+        ? 'The remote turned the sign-in down; disconnect and connect again in Settings › Sync. The notes stay here.'
+        : "Uzak depo girişi reddetti; Ayarlar › Eşitleme'de bağlantıyı kesip yeniden bağlan. Notlar burada duruyor.",
     ]);
   }
   if (state === 'synced' || state === 'nothing') lastSyncedAt = Date.now();
@@ -266,7 +266,7 @@ function syncIn(ms: number): void {
   soon.unref?.();
 }
 
-/** The switch (Settings › Sunucu): on, in step at once and from now on; off, nothing leaves the computer. */
+/** The switch (Settings › Eşitleme): on, in step at once and from now on; off, nothing leaves the computer. */
 export async function setVaultSync(on: unknown): Promise<SyncStatus> {
   if (typeof on !== 'boolean') return vaultSyncStatus();
   updateSettings((settings) => {
@@ -322,7 +322,7 @@ export async function joinVault(url: string, mode: 'baslat' | 'baglan', env: Rec
   return result;
 }
 
-/** Git brought by Cortex where there is none (Windows, Settings › Sunucu "Git'i indir"); the status after it. */
+/** Git brought by Cortex where there is none (Windows, Settings › Eşitleme "Git'i indir"); the status after it. */
 export async function installVaultGit(): Promise<SyncStatus> {
   await installGit();
   const status = await vaultSyncStatus();

@@ -303,3 +303,20 @@ export async function createFile(repo: string, branch: string, path: string, tex
     throw err;
   }
 }
+
+/**
+ * A file written over the version `sha` names; the new version's sha. Null when the file is no longer that version
+ * (another device wrote it, or it is gone): GitHub refuses it then, so a note is never written over unseen.
+ */
+export async function updateFile(repo: string, branch: string, path: string, sha: string, text: string, message: string): Promise<string | null> {
+  try {
+    const made = await api<{ content: { sha: string } }>(`/repos/${repo}/contents/${encodePath(path)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ message, content: toBase64(text), branch, sha }),
+    });
+    return made.content.sha;
+  } catch (err) {
+    if (err instanceof GithubError && err.status === 409) return null;
+    throw err;
+  }
+}

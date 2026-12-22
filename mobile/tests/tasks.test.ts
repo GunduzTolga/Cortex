@@ -32,7 +32,9 @@ test('open tasks with their fields; closed ones left out', () => {
     priority: 'high',
     next: 'Ara',
     project: 'Cortex',
+    owner: null,
   });
+  assert.equal(taskFrom('tasks/h.md', '---\nsahip: Codex\n---\n')?.owner, 'Codex');
   assert.equal(taskFrom('tasks/b.md', '---\nstatus: done\n---\n'), null);
   assert.equal(taskFrom('tasks/c.md', '---\ndurum: iptal\n---\n'), null);
   assert.equal(taskFrom('notes/d.md', '---\nstatus: open\n---\n'), null);
@@ -42,7 +44,7 @@ test('open tasks with their fields; closed ones left out', () => {
   assert.equal(taskFrom('tasks/g.md', '---\ndue: 2028-02-29T09:00+0300\n---\n')?.due, '2028-02-29T09:00+0300');
 });
 
-const task = (title: string, due: string | null): Task => ({ path: title, title, status: 'open', due, priority: null, next: null, project: null });
+const task = (title: string, due: string | null): Task => ({ path: title, title, status: 'open', due, priority: null, next: null, project: null, owner: null });
 
 test('dated first, by date; then the rest by title', () => {
   assert.deepEqual(

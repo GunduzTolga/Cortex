@@ -9,7 +9,7 @@ import { Button, Spinner, inputClass } from './ui';
  * GitHub" shows a code to type on GitHub's page; once it is approved, a new private repository is made for the vault
  * ("Yeni yedek oluştur") or one that already holds it is picked ("Var olan kasama bağlan"), and the vault is joined to
  * it. Nothing is deleted on either side: a note that differs in the two places is kept twice, this computer's under
- * "(bu bilgisayar)", and that is said in one line. Shown in Settings › Sunucu, and as the first run's optional step.
+ * "(bu bilgisayar)", and that is said in one line. Shown in Settings › Eşitleme, and as the first run's optional step.
  */
 
 function Line({ children, tone = 'muted', data }: { children: React.ReactNode; tone?: 'muted' | 'error' | 'ok'; data?: string }) {

@@ -1,15 +1,17 @@
 import { createStore, del, get, set } from 'idb-keyval';
 import { parseNote } from './frontmatter';
-import { blobText, createFile, tree } from './github';
+import { blobText, createFile, tree, updateFile } from './github';
 import { type Searchable } from './search';
-import { type Task, taskOf } from './tasks';
+import { editTask, type TaskChange } from './taskEdit';
+import { dayOf, type Task, taskOf } from './tasks';
 import { type Kept, keptOf, plan, READER, reread } from './vaultPlan';
 import { buildCard, INBOX, nextName } from './capture';
 import { cardOf, inInbox, type InboxCard, sortCards } from './waiting';
 
 /**
  * The phone's copy of the vault's notes, read from GitHub: an index (path → sha, title, private, untrusted) and each
- * non-private note's text, in IndexedDB. Not a vault copy: no git, no writes back, no private note's text or title.
+ * non-private note's text, in IndexedDB. Not a vault copy: no git, no private note's text or title. What it writes
+ * back is a new card in the inbox and a task's state (finished, put off), each straight to GitHub.
  */
 
 const store = createStore('cortex-kasa', 'notlar');
@@ -128,6 +130,41 @@ export async function openTasks(): Promise<Task[]> {
     if (task) tasks.push(task);
   }
   return tasks;
+}
+
+/** The task was changed on another device since the last sync: the vault is read again before another try. */
+export class TaskMoved extends Error {
+  constructor() {
+    super('Bu görev az önce başka bir cihazda değişmiş. Yenileniyor, sonra bir daha dene.');
+  }
+}
+
+const CHANGE_WORDS: Record<string, string> = { done: 'bitti', cancelled: 'iptal' };
+
+/** A task's state changed on GitHub, then here; what gives it its state back. Never over a version not seen. */
+export async function changeTask(path: string, change: TaskChange): Promise<TaskChange> {
+  const meta = state?.notes[path];
+  const text = await noteText(path);
+  if (!state || !meta || text === null) throw new TaskMoved();
+  const edited = editTask(text, change, dayOf(new Date()));
+  if ('refused' in edited)
+    throw new Error(
+      edited.refused === 'strict'
+        ? 'Bu görev kanıtla kapanıyor: bilgisayardaki Pyn’e kapattır.'
+        : 'Bu görevin başlığı telefonda değiştirilemedi; notu bilgisayarda düzelt.',
+    );
+  const { repo, branch } = state;
+  const word = change.status !== undefined ? (CHANGE_WORDS[change.status] ?? 'yeniden açıldı') : change.due ? `tarih ${change.due}` : 'tarihsiz';
+  const sha = await updateFile(repo, branch, path, meta.sha, edited.text, `Telefon: görev ${word}: ${meta.title.slice(0, 80)}`);
+  if (sha === null) throw new TaskMoved();
+  texts.set(path, edited.text);
+  await set('note:' + path, edited.text, store);
+  // A sync running meanwhile puts its own list in place of this one, with the older sha: the next sync fetches the note.
+  if (state?.repo === repo) {
+    state.notes[path] = keptOf(path, sha, edited.text);
+    await set('state', state, store);
+  }
+  return edited.before;
 }
 
 /** A capture written as a new card in the inbox; its path. `origin` names the writer (Pyn's own captures say so). */

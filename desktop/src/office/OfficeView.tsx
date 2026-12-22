@@ -29,7 +29,7 @@ import { useEscapeLayer } from '../ui/useEscapeLayer';
  * the clock. What the agents do is still the prototype's script.
  */
 
-/** The racks: four tools' sign-ins and, in the fifth, this computer's link to Pyn on a server (Settings › Server). */
+/** The racks: four tools' sign-ins and, in the fifth, this computer's link to Pyn on a server (Settings › Sync). */
 const TOOLS: ToolId[] = ['claude', 'codex', 'opencode', 'gemini', 'sunucu'];
 const TOOL_NAME: Record<string, string> = { claude: 'Claude', codex: 'Codex', opencode: 'OpenCode', gemini: 'Gemini', sunucu: 'Sunucu', lmstudio: 'LM Studio', ollama: 'Ollama' };
 const LED_COLOR: Record<Led, string> = { ok: '#5BD77A', wait: '#F2C14E', off: '#8A93A3' };

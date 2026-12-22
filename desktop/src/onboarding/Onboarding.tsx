@@ -546,7 +546,7 @@ function EngineStep({ status }: { status: SetupStatus | null }) {
   );
 }
 
-/** The vault backed up on GitHub, optional: the same block as Settings › Sunucu (src/ui/GithubConnect.tsx). */
+/** The vault backed up on GitHub, optional: the same block as Settings › Eşitleme (src/ui/GithubConnect.tsx). */
 function BackupStep({ status }: { status: SetupStatus | null }) {
   const t = useT();
   return (

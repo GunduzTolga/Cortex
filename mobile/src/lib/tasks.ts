@@ -18,7 +18,17 @@ export interface Task {
   priority: string | null;
   next: string | null;
   project: string | null;
+  /** Who has it (`owner`/`sahip`), as written. */
+  owner: string | null;
 }
+
+/**
+ * The AI tools a task can be left to, by the names they sign with. A task of theirs moves when they run on a computer;
+ * it is not waiting for the person. Any other owner, or none, is the person's: shown too much rather than missed.
+ */
+const AGENTS = new Set(['pyn', 'hermes', 'claude', 'claude-code', 'codex', 'opencode', 'antigravity', 'gemini', 'gemini-cli', 'cursor', 'kiro', 'copilot', 'nvidia', 'grok', 'qwen']);
+
+export const isMine = (task: Task) => !AGENTS.has(foldToken(task.owner ?? '').replace(/[\s_]+/g, '-'));
 
 /** Whether a vault path is inside a task folder: its top folder's folded name holds "task" or "gorev". */
 export function inTaskFolder(path: string): boolean {
@@ -50,7 +60,7 @@ export function statusOf(front: Front, body: string): string {
 export const isOpen = (status: string) => !TERMINAL.has(status);
 
 /** Whether a date starts with a day that exists: `2026-02-31` does not (Date rolls it into March). */
-function realDay(value: string): boolean {
+export function realDay(value: string): boolean {
   const found = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
   if (!found) return false;
   const [year, month, day] = [Number(found[1]), Number(found[2]), Number(found[3])];
@@ -71,6 +81,7 @@ export function taskOf(path: string, title: string, front: Front, body: string):
     priority: frontText(front, 'priority') ?? frontText(front, 'oncelik'),
     next: frontText(front, 'next_action'),
     project: frontText(front, 'project'),
+    owner: frontText(front, 'owner') ?? frontText(front, 'sahip'),
   };
 }
 
@@ -85,4 +96,7 @@ export function sortTasks(tasks: Task[]): Task[] {
 }
 
 /** The day a date falls on, `YYYY-MM-DD`, in local time. */
-export const dayOf = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+export const dayOf = (date: Date): string => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+/** The day `days` after `from`, `YYYY-MM-DD`. */
+export const dayAfter = (from: Date, days: number): string => dayOf(new Date(from.getFullYear(), from.getMonth(), from.getDate() + days));

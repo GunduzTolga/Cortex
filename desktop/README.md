@@ -155,7 +155,7 @@ scripts/    derleme, geliştirme, test ve e2e betikleri
 | Soru | Durum |
 | --- | --- |
 | Uygulamanın adı ve simgesi | **Cortex**, simgesi **Pyn'in mührü** (`tema/ananas/marka/pyn.ico`). Kopyalanmadı; oradan okunuyor. |
-| Kasa git'i: commit'i uygulama mı atsın, sen mi? | Karar verildi: Ayarlar › Sunucu'daki **Kasayı eşitle** açıkken uygulama atar (`electron/services/vaultSync.ts`: commit, `pull --rebase`, push); kapalıyken (varsayılan) git'e dokunmaz. |
+| Kasa git'i: commit'i uygulama mı atsın, sen mi? | Karar verildi: Ayarlar › Eşitleme'deki **Kasayı eşitle** açıkken uygulama atar (`electron/services/vaultSync.ts`: commit, `pull --rebase`, push); kapalıyken (varsayılan) git'e dokunmaz. |
 | Tarayıcıdan "Beyne at": Web Clipper şablonu Obsidian ister, yerine ne gelsin? | Açık. |
 | Kod imzalama sertifikası alınacak mı? | Açık. Kurulum şimdilik imzasız. |
 | Otomatik güncelleme GitHub Releases'tan mı, elle mi? | Karar verildi: GitHub Releases'tan (`electron/services/updater.ts`, 1.0.43'ten beri); Ayarlar › Hakkında'dan kapatılır, o zaman elle kurulur. |

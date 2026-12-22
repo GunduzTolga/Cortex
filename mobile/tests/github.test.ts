@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { type DeviceCode, checkSignIn, listRepos, pendingSignIn, rememberPendingSignIn, signedIn, signOut, startSignIn } from '../src/lib/github';
+import { type DeviceCode, checkSignIn, listRepos, pendingSignIn, rememberPendingSignIn, signedIn, signOut, startSignIn, updateFile } from '../src/lib/github';
 
 const realFetch = globalThis.fetch;
 afterEach(async () => {
@@ -78,4 +78,21 @@ test('the repository list puts the vault first and marks an empty repository', a
     ],
   );
   assert.equal(list.manageUrl, 'https://github.com/settings/installations/7');
+});
+
+test('a file is written over the version it was read at; one changed meanwhile is left alone', async () => {
+  const pending = code();
+  answers({ access_token: 't', expires_in: 28800, refresh_token: 'r' });
+  assert.equal(await checkSignIn(pending), 'done');
+  const sent: Array<{ method?: string; path: string; body: Record<string, unknown> }> = [];
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    sent.push({ method: init?.method, path: new URL(String(input)).pathname, body });
+    return body.sha === 'eski'
+      ? new Response(JSON.stringify({ message: 'does not match' }), { status: 409 })
+      : new Response(JSON.stringify({ content: { sha: 'yeni' } }), { status: 200 });
+  }) as typeof fetch;
+  assert.equal(await updateFile('me/Kasa', 'main', 'tasks/iş 1.md', 'simdiki', 'ş', 'Telefon'), 'yeni');
+  assert.equal(await updateFile('me/Kasa', 'main', 'tasks/iş 1.md', 'eski', 'ş', 'Telefon'), null);
+  assert.deepEqual(sent[0], { method: 'PUT', path: '/repos/me/Kasa/contents/tasks/i%C5%9F%201.md', body: { message: 'Telefon', content: 'xZ8=', branch: 'main', sha: 'simdiki' } });
 });

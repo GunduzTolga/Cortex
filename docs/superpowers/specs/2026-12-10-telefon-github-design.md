@@ -32,7 +32,8 @@ Kurallarla ilişkisi:
 - **Kural 2 (iki yol):**
   - Telefon kasa eşitlemesinin parçası olmuyor, kendi git kopyası yok.
   - Yalnız GitHub'dan okuyor ve gelen kutusuna yeni dosya açıyor.
-  - Var olan hiçbir dosyayı değiştirmiyor. Böylece masaüstü ve sunucuyla çakışma çıkmıyor.
+  - Var olan hiçbir dosyayı değiştirmiyor. Böylece masaüstü ve sunucuyla çakışma çıkmıyor. (0.5.0'dan beri tek istisna
+    görevin durumu ve tarihi; aşağıda "Görevler sunucusuz".)
 - **Kural 4 (pencereler ince):** telefon notların okunabilir bir önbelleğini tutar. Bu bir kasa kopyası değildir:
   - yalnız `.md` dosyalarını içerir;
   - `visibility: private` notları hiç içermez;
@@ -87,6 +88,23 @@ Kurallarla ilişkisi:
   yok. App'in Contents izni kasa için yazmalı olduğundan jeton erişilen depolara yazabilir; bu yüzden "All
   repositories" yerine takip edilen depoları seçmek önerilir.
 
+## Görevler sunucusuz (0.5.0, 22 Aralık)
+
+Geliştiricinin sunucusu kapanınca görevleri kapatan, gelen kutusunu ayıklayan kimse kalmadı; istek: "bunu sunucudan
+bağımsız hale getirmek gerek". Eşitleme zaten sunucusuzdu (her cihaz GitHub'la kendisi konuşur); eksik olan, telefonda
+görevin durumunu değiştirebilmekti.
+
+- **Ne yazar:** yalnız görevin başlığında `status` (bitti, iptal) ya da `due_at`; motorun `task-update`'i gibi
+  `revision` bir artar, `updated_at` bugün olur. Metin bayt bayt aynı kalır. JSON ve elle yazılmış başlık desteklenir
+  (`taskEdit.ts`); okunamayan ya da bir alanı iki kez yazan başlık reddedilir, `strict` görev telefonda bitmez.
+- **Çakışma:** GitHub'ın Contents API'sine okunan sürümün `sha`'sı gider. Dosya bu arada değiştiyse 409 gelir: üstüne
+  yazılmaz, telefon yenilenir ve kişi bir daha dener.
+- **Geri alma:** değişen alanın eski değeri yeni bir commit olarak yazılır.
+- **Pyn:** `update_task` aracı aynı yolu kullanır; her değişiklik kişiye sorulur.
+- **Sınama:** gerçek bir kasanın kopyasında 18 açık görev telefonun koduyla ertelendi ve bitirildi; motor hepsini
+  uyarısız ve çakışmasız indeksledi, sonra kendisi de güncelleyebildi.
+- **Sırada:** gelen kutusunu sunucu olmadan ayıklamak.
+
 ## Kapsam dışı (ilk sürüm)
 
 - **Arka planda periyodik eşitleme:** eşitleme uygulama açılınca, üç dakikadan uzun arkada kalıp öne gelince, bir not yazılınca ve Ayarlar'daki Eşitle'ye basınca yapılır. Bildirimler
@@ -94,8 +112,7 @@ Kurallarla ilişkisi:
 - **Sesli not kaydı:** klavyenin mikrofonu (Gboard) yazı alanına dikte eder. Ses dosyasını kasaya koyup masaüstünün
   yerel Whisper'ına çevirtmek sonraki sürümde.
 - **Sunucudaki Pyn:** sunucu kapısı gelince.
-- **Not düzenleme ve görev kapatma:** var olan dosyaya yazmak, telefonun "yalnız yeni dosya açar" kuralını bozar.
-  Önce motordaki görev güncelleme kuralları telefona taşınmalı.
+- **Not düzenleme:** not metnini değiştirmek bilgisayarda kalır.
 - **Google Play yayını:** APK doğrudan kurulur.
 - **İmzalı sürüm:** CI'ın APK'sı her koşunun kendi hata ayıklama anahtarıyla imzalı; yenisi eskisinin üstüne ancak
   kaldırıp kurunca gelir. Depoya dört `CORTEX_*` sırrı (anahtar deposu, parolası, takma adı, anahtar parolası)

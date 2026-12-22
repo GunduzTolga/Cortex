@@ -11,7 +11,7 @@ Cortex'in her parçasının ayrıntılı anlatımı: masaüstü uygulaması, Not
 - [Pyn ile sesli sohbet](#pyn-ile-sesli-sohbet)
 - [Yakala: tek tuşla beyne at](#yakala-tek-tuşla-beyne-at)
 - [Telegram: telefondan gelen kutusuna](#telegram-telefondan-gelen-kutusuna)
-- [Sunucu: kasayı eşitlemek](#sunucu-kasayı-eşitlemek)
+- [Kasayı eşitlemek](#kasayı-eşitlemek)
 - [Günlük kullanım ve komutlar](#günlük-kullanım-ve-komutlar)
 - [Gizlilik ve güvenlik](#gizlilik-ve-güvenlik)
 - [Terminalden kurulum (macOS, Linux, geliştiriciler)](#terminalden-kurulum-macos-linux-geliştiriciler)
@@ -208,14 +208,15 @@ Neler gelir:
 
 [Ayrıntılar](v3/TELEGRAM.md)
 
-## Sunucu: kasayı eşitlemek
+## Kasayı eşitlemek
 
-Aynı kasayı birkaç bilgisayarda ve bir sunucuda kullanıyorsan, masaüstü uygulaması onu bağlı olduğu git deposuyla (örneğin GitHub'daki özel bir depo) eşitleyebilir. Kasa bunun için o deponun bir kopyası olmalı ve Git gerekir. Windows'ta Git kurulu değilse Cortex kendi küçük Git'ini (MinGit, yaklaşık 40 MB; yalnız Cortex kullanır) indirir: **GitHub ile bağlan** bunu kendisi yapar, kendi bağladığın bir depoda **Ayarlar › Sunucu**'daki **Git'i indir** düğmesine basarsın. macOS ve Linux'ta Git'i kendin kurarsın. O zaman **Ayarlar › Sunucu**'da **Kasayı eşitle** anahtarı çıkar; varsayılan kapalıdır ve kapalıyken hiçbir şey bilgisayardan çıkmaz.
+Aynı kasayı birkaç bilgisayarda ve telefonda kullanıyorsan, masaüstü uygulaması onu bağlı olduğu git deposuyla (örneğin GitHub'daki özel bir depo) eşitler. Arada sunucu gerekmez: her cihaz depoyla kendisi konuşur, biri kapalıyken öbürleri çalışır. Kasa bunun için o deponun bir kopyası olmalı ve Git gerekir. Windows'ta Git kurulu değilse Cortex kendi küçük Git'ini (MinGit, yaklaşık 40 MB; yalnız Cortex kullanır) indirir: **GitHub ile bağlan** bunu kendisi yapar, kendi bağladığın bir depoda **Ayarlar › Eşitleme**'deki **Git'i indir** düğmesine basarsın. macOS ve Linux'ta Git'i kendin kurarsın. O zaman **Ayarlar › Eşitleme**'de **Kasayı eşitle** anahtarı çıkar; varsayılan kapalıdır ve kapalıyken hiçbir şey bilgisayardan çıkmaz.
 
 - **Ne zaman:** uygulama açılınca, beş dakikada bir, kasada bir dosya değişince (yarım dakika sonra) ve uygulama kapanırken. **Şimdi eşitle** hemen yapar.
 - **Nasıl:** yeni satırlarda sır taraması, sonra commit, `pull --rebase`, push. Token, API anahtarı ya da parola bulunursa hiçbir şey gönderilmez; hangi dosyanın hangi satırı olduğu söylenir (sırrın kendisi değil). Bilerek yazılmış bir örnekse satıra `sir-tarama:izin` yaz.
 - **Çakışma:** iki yerde aynı notun aynı yeri değiştiyse eşitleme geri çekilir; hiçbir şeyin üstüne yazılmaz ve bildirim gelir. Pyn'e "kasa çakışmasını çöz" demek yeter.
 - **İnternet yokken** notlar burada kalır, bağlanınca gider.
+- **Telefonda:** görevler bitirilir, ertelenir ve iptal edilir, hızlı not eklenir. Not metinleri bilgisayarda düzenlenir.
 - Hangi dosyaların eşitlenip hangilerinin her makinede ayrı kaldığı: [Birden çok makine](v3/MULTI-MACHINE.md).
 
 ## Günlük kullanım ve komutlar

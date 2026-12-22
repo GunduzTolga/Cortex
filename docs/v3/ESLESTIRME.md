@@ -34,7 +34,7 @@ Durum (2026-11-06): kod üretici ve bağlantı aracı hazır. Masaüstündeki "K
 CORTEX_HERMES_KEY="$(…ajanın API anahtarını okuyan komut…)" \
   python3 beyin.py eslestir --adres https://<sunucu>.<tailnet>.ts.net:8642 --profil <profil>
 ```
-- **Çıktı** tek bir satırdır: `cortex-pair-1:…`. Bilgisayarda Cortex › Ayarlar › Sunucu › "Kodla bağlan"a yapıştır.
+- **Çıktı** tek bir satırdır: `cortex-pair-1:…`. Bilgisayarda Cortex › Ayarlar › Eşitleme › "Kodla bağlan"a yapıştır.
 - **Geçerlilik:** kod 1 saatte dolar (`--sure` ile değişir). İçindeki Tailscale anahtarı tek kullanımlıktır ve en çok
   bir gün yaşar.
 - **Kod bir sırdır.** Sohbete ya da nota yapıştırma, ekran görüntüsü alma. Kullanılmadıysa süresi dolar; kullanıldıysa

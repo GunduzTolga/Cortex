@@ -973,7 +973,7 @@ check(
 );
 await page.keyboard.press('Control+,');
 check('Ctrl+, opens them too', await shownSoon(page.locator('[data-settings]')));
-// Settings › Sunucu (src/ui/ServerSection.tsx): a vault that is no git repository is not offered the sync switch; GitHub's
+// Settings › Eşitleme (src/ui/ServerSection.tsx): a vault that is no git repository is not offered the sync switch; GitHub's
 // button is, which makes it one (src/ui/GithubConnect.tsx). Not pressed: nothing reaches GitHub from a run.
 check(
   'the server section offers no switch for a vault that is no git repository, and offers to connect it to GitHub',

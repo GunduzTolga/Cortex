@@ -481,7 +481,7 @@ export function registerIpc(): void {
   handle('hermes:save', (setup) => hermes.saveHermes(setup));
   handle('hermes:forget', () => hermes.forgetHermes());
   handle('hermes:test', () => hermes.testHermes());
-  // The same server reached by a pairing code, with nothing installed (services/tailnet.ts, Settings › Sunucu): the
+  // The same server reached by a pairing code, with nothing installed (services/tailnet.ts, Settings › Eşitleme): the
   // code goes in once and is dropped; the window hears the connection's state and one sentence.
   handle('tailnet:status', () => tailnet.tailnetStatus());
   handle('tailnet:pair', (code) => tailnet.pairTailnet(code));
@@ -503,7 +503,7 @@ export function registerIpc(): void {
   handle('telegram:pairAgain', () => telegram.pairTelegramAgain());
   handle('telegram:disconnect', () => telegram.disconnectTelegram());
 
-  // The vault kept on GitHub (services/github.ts, Settings › Sunucu): signed in with a code, a repository made or
+  // The vault kept on GitHub (services/github.ts, Settings › Eşitleme): signed in with a code, a repository made or
   // picked, the vault joined to it. The tokens stay here; the window hears the account and the repository.
   handle('github:status', () => github.githubStatus());
   handle('github:start', () => github.startGithub());
@@ -515,7 +515,7 @@ export function registerIpc(): void {
   handle('github:disconnect', () => github.disconnectGithub());
   github.onGithub((status) => broadcast('github:status', status));
 
-  // The vault kept in step with its git remote (services/vaultSync.ts, Settings › Sunucu): a switch, a status, now.
+  // The vault kept in step with its git remote (services/vaultSync.ts, Settings › Eşitleme): a switch, a status, now.
   handle('vaultSync:status', () => vaultSync.vaultSyncStatus());
   handle('vaultSync:setOn', (on) => vaultSync.setVaultSync(on));
   handle('vaultSync:now', () => vaultSync.syncVaultNow());

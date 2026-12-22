@@ -1,5 +1,6 @@
-import { ChevronRight, ScrollText } from 'lucide-react';
-import { type Task } from '../lib/tasks';
+import { useState } from 'react';
+import { ChevronDown, ChevronRight, ScrollText } from 'lucide-react';
+import { isMine, type Task } from '../lib/tasks';
 import { ago, capturedAt, inboxSummary, type InboxCard } from '../lib/waiting';
 import { Banner } from './kit';
 import { ThemeIcon } from './icons';
@@ -10,22 +11,41 @@ import { Tasks } from './Tasks';
 const SHOWN = 12;
 
 /**
- * Seni bekleyenler: everything waiting, on one screen. The open tasks first (late, today, coming), then the capture
- * inbox: the cards waiting to be sorted, who wrote each one (Pyn, a quick note, Claude Code…), the rules Pyn proposed,
- * and a plain warning when the pile has stopped moving. The phone only reads here; the agent on the server or the
- * desktop sorts the cards.
+ * Seni bekleyenler: everything waiting, on one screen. The person's open tasks first (late, today, coming), the ones
+ * an AI tool has folded under them, then the capture inbox: the cards waiting to be sorted, who wrote each one (Pyn, a
+ * quick note, Claude Code…), the rules Pyn proposed, and a plain warning when the pile has stopped moving. A task is
+ * finished or put off from its note; the cards are only read here, and sorted by an agent on a computer.
  */
 export function Waiting({ tasks, cards, onOpen, onInbox }: { tasks: Task[]; cards: InboxCard[]; onOpen: (path: string) => void; onInbox: () => void }) {
   const now = new Date();
   const summary = inboxSummary(cards, now);
   const waiting = cards.filter((card) => card.waiting);
+  const mine = tasks.filter(isMine);
+  const theirs = tasks.filter((task) => !isMine(task));
+  const [shown, setShown] = useState(false);
   return (
     <div className="pb-6">
-      {tasks.length ? (
-        <Tasks tasks={tasks} onOpen={onOpen} />
+      {mine.length ? (
+        <Tasks tasks={mine} onOpen={onOpen} />
       ) : (
-        <p className="px-4 pt-4 text-[14px] text-muted">Açık görev yok. Tarihi olan görevler o sabah hatırlatılır.</p>
+        <p className="px-4 pt-4 text-[14px] text-muted">Seni bekleyen görev yok. Tarihi olan görevler o sabah hatırlatılır.</p>
       )}
+
+      {theirs.length ? (
+        <section className="pt-1">
+          <button type="button" aria-expanded={shown} onClick={() => setShown(!shown)} className="flex min-h-11 w-full items-center gap-2 px-4 text-left active:bg-panel-2">
+            <PynOrb size={18} />
+            <span className="label flex-1 text-muted">Pyn ve ajanlarda · {theirs.length}</span>
+            <ChevronDown size={16} className={`text-dim transition-transform ${shown ? 'rotate-180' : ''}`} />
+          </button>
+          {shown ? (
+            <>
+              <p className="px-4 text-[12.5px] leading-relaxed text-dim">Bunlar seni beklemiyor: ajan bir bilgisayarda çalışınca ilerler. Artık gerekmeyeni açıp kapatabilirsin.</p>
+              <Tasks tasks={theirs} onOpen={onOpen} />
+            </>
+          ) : null}
+        </section>
+      ) : null}
 
       <section className="px-4 pt-3">
         <p className="label mb-2 text-muted">Gelen kutusu · {summary.waiting ? `${summary.waiting} kart bekliyor` : 'boş'}</p>

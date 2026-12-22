@@ -8,8 +8,9 @@ import { CORE, EMPTY_MEMORY, LAST_SESSION, type Memory, RULES, THREADS, memoryFr
 import { findProject, forgetProjects, listProjects, projectStatus } from './lib/projects';
 import { type Searchable, search } from './lib/search';
 import { getSecret, getSetting, setSetting } from './lib/storage';
-import { type Task, dayOf, sortTasks } from './lib/tasks';
-import { type SyncProgress, captureNote, forgetVault, inboxCards, loadVault, noteText, openTasks, searchable, syncVault, vaultState } from './lib/vault';
+import type { TaskChange } from './lib/taskEdit';
+import { type Task, dayOf, isMine, sortTasks } from './lib/tasks';
+import { type SyncProgress, TaskMoved, captureNote, changeTask, forgetVault, inboxCards, loadVault, noteText, openTasks, searchable, syncVault, vaultState } from './lib/vault';
 import { INBOX } from './lib/capture';
 import { type InboxCard, PYN_ORIGIN } from './lib/waiting';
 import { Capture } from './ui/Capture';
@@ -86,7 +87,7 @@ export function App() {
   const [folder, setFolder] = useState('');
   const [project, setProject] = useState<string | null>(null);
   const [capturing, setCapturing] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const [model, setModel] = useState<Model | null>(null);
   const busy = useRef(false);
 
@@ -106,7 +107,7 @@ export function App() {
     const [core, rules, lastSession, threads] = await Promise.all([CORE, RULES, LAST_SESSION, THREADS].map((path) => noteText(path)));
     setMemory(memoryFrom({ core, rules, lastSession, threads }));
     try {
-      setReminders(await scheduleReminders(open));
+      setReminders(await scheduleReminders(open.filter(isMine)));
     } catch {
       setReminders(0);
     }
@@ -171,9 +172,22 @@ export function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 3500);
+    const timer = setTimeout(() => setToast(null), toast.undo ? 8000 : 3500);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  /** A task finished, dropped or put off from its note: said with a way back, for as long as the message stands. */
+  const change = async (path: string, next: TaskChange, words: string, back = true) => {
+    setOpened([]);
+    try {
+      const before = await changeTask(path, next);
+      await refresh();
+      setToast({ text: words, undo: back ? () => void change(path, before, 'Geri alındı.', false) : undefined });
+    } catch (err) {
+      setToast({ text: err instanceof Error ? err.message : 'Görev değiştirilemedi.' });
+      if (err instanceof TaskMoved) void sync();
+    }
+  };
 
   const tools: VaultTools = useMemo(
     () => ({
@@ -185,11 +199,20 @@ export function App() {
         const text = await noteText(found);
         return text === null ? null : { text, untrusted: known[found].untrusted };
       },
-      tasks: async () => tasks,
+      tasks: async () => sortTasks(await openTasks()),
       capture: async (title, text) => {
         const made = await captureNote({ title, text, origin: PYN_ORIGIN });
         void sync();
         return made.path;
+      },
+      changeTask: async (path, next) => {
+        try {
+          await changeTask(path, next);
+        } catch (err) {
+          if (err instanceof TaskMoved) void sync();
+          throw err;
+        }
+        await refresh();
       },
       confirm: async () => false,
       projects: async () => (await listProjects(getSetting('repo'))).projects,
@@ -198,7 +221,7 @@ export function App() {
         return found ? projectStatus(found, { readme: true }) : null;
       },
     }),
-    [notes, tasks, sync],
+    [notes, refresh, sync],
   );
 
   const chooseRepo = async (chosen: Repo) => {
@@ -266,7 +289,7 @@ export function App() {
   const firstSync = syncing && !notes.length;
   const today = dayOf(new Date());
   // The tab's count: tasks due today or late, what the reminders are for.
-  const due = tasks.filter((task) => task.due && task.due.slice(0, 10) <= today).length;
+  const due = tasks.filter((task) => isMine(task) && task.due && task.due.slice(0, 10) <= today).length;
   const openInbox = () => {
     setTab('kasa');
     setShelf('notlar');
@@ -388,21 +411,44 @@ export function App() {
         </div>
       </nav>
 
-      {opened.length ? <NoteView path={opened[opened.length - 1]} onOpen={(path) => setOpened((now) => [...now, path])} onClose={() => setOpened((now) => now.slice(0, -1))} /> : null}
+      {opened.length ? (
+        <NoteView
+          path={opened[opened.length - 1]}
+          task={tasks.find((one) => one.path === opened[opened.length - 1])}
+          onChange={(path, next, words) => void change(path, next, words)}
+          onOpen={(path) => setOpened((now) => [...now, path])}
+          onClose={() => setOpened((now) => now.slice(0, -1))}
+        />
+      ) : null}
 
       {capturing ? (
         <Capture
           onClose={() => setCapturing(false)}
           onSaved={(path, redacted) => {
             setCapturing(false);
-            setToast(`Gelen kutusuna yazıldı: ${path.split('/').pop()}${redacted ? ' (gizli bilgi maskelendi)' : ''}`);
+            setToast({ text: `Gelen kutusuna yazıldı: ${path.split('/').pop()}${redacted ? ' (gizli bilgi maskelendi)' : ''}` });
             void sync();
           }}
         />
       ) : null}
 
       {toast ? (
-        <div className="pointer-events-none fixed inset-x-4 bottom-24 z-50 rounded-xl bg-ink px-4 py-3 text-[14px] text-paper shadow-lg">{toast}</div>
+        <div role="status" className="pointer-events-none fixed inset-x-4 bottom-24 z-50 flex items-center gap-3 rounded-xl bg-ink px-4 py-3 text-[14px] text-paper shadow-lg">
+          <span className="line-clamp-3 min-w-0 flex-1">{toast.text}</span>
+          {toast.undo ? (
+            <button
+              type="button"
+              onClick={() => {
+                const undo = toast.undo;
+                setToast(null);
+                undo?.();
+              }}
+              className="pointer-events-auto -my-2 -mr-2 min-h-11 shrink-0 rounded-lg px-3 font-semibold text-gold active:opacity-70"
+            >
+              Geri al
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

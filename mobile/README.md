@@ -20,8 +20,11 @@ Dört sekme: **Pyn**, **Kasa**, **Seni bekleyenler**, **Ayarlar**.
 - **Kasa › Projeler:** Cortex Kasa uygulamasının gördüğü GitHub depoları (kasanın deposu hariç), en son gönderilen
   üstte. Birine dokununca: her iş akışının son CI koşusu, son sürüm, açık PR'lar, açık konular, son commitler. Satıra
   dokununca GitHub'da açılır. Kod yazmak için değil, projelerin nerede durduğunu görmek için.
-- **Seni bekleyenler:** önce açık görevler (gecikmiş, bugün, yakında, tarihsiz; tarihi olan görev için o gün saat
-  09.00'da bildirim gelir, bugünkü ve gecikmiş görev sayısı sekmenin üstünde görünür). Altında gelen kutusunda
+- **Seni bekleyenler:** önce senin açık görevlerin (gecikmiş, bugün, yakında, tarihsiz; tarihi olan görev için o gün
+  saat 09.00'da bildirim gelir, bugünkü ve gecikmiş görev sayısı sekmenin üstünde görünür). Sahibi bir yapay zekâ aracı
+  olan görevler (`owner: claude-code`, `pyn`…) altında, kapalı bir başlıkta durur: onlar seni beklemez. Göreve dokununca
+  altında **Bitti**, **Ertele** ve **İptal** çıkar; değişiklik hemen GitHub'a yazılır, birkaç saniye geri alınabilir.
+  Pyn'e "şunu bitirdim" ya da "haftaya ertele" demek de olur; o da önce sana sorar. Altta gelen kutusunda
   ayıklanmayı bekleyen kartlar: her birinde kimin yazdığı (Pyn, hızlı not, Claude Code, Codex…), ne zamandır
   beklediği ve kural önerisiyse bir işaret. En eski kart üç günü geçtiyse uyarır: kartları ayıklayan ajan (sunucu ya
   da masaüstü) çalışmıyor olabilir. Telefon kartı ayıklamaz, silmez; yalnız gösterir.
@@ -37,8 +40,9 @@ temadaysa uygulama da koyu açılır. Uygulama ikonu Android'in temalı ikonlar�
   hiç gelmez: ne metni, ne başlığı. Pyn'e ve modele de gitmez. Tanınmayan ya da birbiriyle çelişen `visibility` değerleri de özel sayılır; kural motorunkiyle birebir aynı.
 - **Anahtarı modele vermez:** Pyn'in araçlarından modele giden not metni, arama parçası ve görev alanlarındaki
   tanınan anahtar biçimleri (GitHub, OpenAI, AWS, özel anahtar…) önce `[REDACTED]` olur; motorun MCP'de yaptığı gibi.
-- **Not değiştirmez, silmez:** telefon yalnız gelen kutusuna yeni dosya açar. Masaüstüyle ya da sunucuyla çakışma
-  çıkmaz.
+- **Not metni değiştirmez, silmez:** telefon gelen kutusuna yeni dosya açar ve bir görevin yalnız durumunu ve tarihini
+  değiştirir. Görev başka bir cihazda değiştiyse GitHub yazmayı reddeder: üstüne yazılmaz, telefon yenilenir. Kanıtla
+  kapanan görevler (`completion_contract: strict`) telefonda bitirilemez.
 - **Projelere yazmaz:** Projeler ekranı ve Pyn'in proje araçları GitHub'a yalnız okuma isteği gönderir. Pyn bir
   projenin kod dosyalarını okumaz; durumunu ve README'sini görür. GitHub'dan gelen metin (konu başlığı, commit
   mesajı) maskelenir ve modele "dışarıdan gelen veri" olarak çitli gider. Cortex Kasa'nın Contents izni yazmalıdır
