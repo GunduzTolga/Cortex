@@ -814,6 +814,10 @@ def main(argv=None):
             # Keep the vault in step with its git remote (the desktop app's and a server's timer call this); its own CLI.
             import beyin_v3_esitle as esitle
             return esitle.main(argv[1:] + (['--json'] if force_json and '--json' not in argv else []), vault=vault, state=state)
+        if argv and argv[0] == 'gunluk':
+            # Pyn's daily work without a server (inbox, morning summary, week); the caller only carries text to a model.
+            import beyin_v3_gunluk as gunluk
+            return gunluk.main(argv[1:] + (['--json'] if force_json and '--json' not in argv else []), vault=vault, state=state)
         if argv and argv[0] == 'mcp':
             # The vault's MCP door for AI clients (stdio): reads, and writes only new notes (capture, note_create).
             import beyin_v3_mcp as mcp
