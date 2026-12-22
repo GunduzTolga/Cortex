@@ -4,7 +4,7 @@ import { answerSince, insists, SpokenAnswer, spokenOver, type VoiceCallEvent } f
 import { translate } from '../i18n';
 import { refusal, useApp } from '../store/app';
 import { useChat } from './chatStore';
-import { type CallVoice, PiperSpeaker, Speaker, voiceFor, WebAudioPlayer } from './speaker';
+import { type CallVoice, PynSpeaker, Speaker, voiceFor, WebAudioPlayer } from './speaker';
 
 /**
  * The voice call as the window holds it (shared/voiceCall.ts says what it is). One call at a time, on the chat in
@@ -37,7 +37,7 @@ interface VoiceCallState {
   note: string | null;
   /** No voice for the window's language on this computer: answers are read on the screen. */
   silent: boolean;
-  /** Pyn answers in its own voice (Piper), not Windows'. */
+  /** Pyn answers in its own voice, not Windows'. */
   natural: boolean;
   /** It hears the person while Pyn thinks and speaks: they can speak over it. */
   through: boolean;
@@ -85,6 +85,10 @@ let call: {
   echoes: number;
   /** How often this answer was held for a sound that was no word: past NOISES, it is not held for one again. */
   noises: number;
+  /** When Pyn was held for a voice heard, in `Date.now()`'s time. */
+  heldAt: number;
+  /** The sound it was held for last ended with Pyn's own voice, and it went on: counted among `noises` then. */
+  wentOn: boolean;
   speaker: CallVoice | null;
   /** How a voice tells the call it began and ended (Windows' voice and Pyn's own share them). */
   voiceEvents: { started: () => void; idle: () => void; lost: () => void };
@@ -95,6 +99,13 @@ let call: {
 /** So many echoes in a call and the microphone is taken to hear the speakers whatever is done: the call goes on a turn at a time. */
 const ECHOES = 2;
 const NOISES = 2;
+/**
+ * Pyn held, its own echo ends with it: a voice that is quiet this long (seconds) and sounded no longer than this after
+ * Pyn was held (ms) was its echo, or a cough. It goes on at once instead of after Whisper wrote nothing (one to three
+ * seconds). A short word ("dur") may be taken for one too: it is still written, and stops Pyn then.
+ */
+const ECHO_QUIET = 0.3;
+const ECHO_TAIL = 250;
 
 /** Counts call starts and ends: a start still looking for its voice when the call is ended (or started again) stops. */
 let starts = 0;
@@ -169,11 +180,13 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
     const asked = !running && /\?["'”’)\]]*$/.test(heard);
     const what = spokenOver(text, call.said, asked);
     if (what === 'nothing' || what === 'nod' || what === 'echo') {
-      if (what === 'nothing') call.noises += 1;
+      if (what === 'nothing' && !call.wentOn) call.noises += 1;
+      call.wentOn = false;
       if (what === 'echo' && (call.echoes += 1) >= ECHOES) turnByTurn();
       goOn();
       return;
     }
+    call.wentOn = false;
     set({ over: false, level: 0, speech: false });
     if (what === 'words') {
       call.next = call.next === null ? text : `${call.next} ${text}`;
@@ -207,6 +220,7 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
     call.cut = false;
     call.said = [];
     call.noises = 0;
+    call.wentOn = false;
     const heard = call.heard ?? undefined;
     call.heard = null;
     set({ phase: 'thinking', over: false, level: 0, speech: false, note: get().silent ? say('voice.silent') : null });
@@ -266,8 +280,8 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
       case 'ready': {
         // Pyn's own voice, where the helper speaks the window's language with it: Windows' voice stays for what it cannot say.
         const windows = call.speaker;
-        if (windows && !(windows instanceof PiperSpeaker) && event.voices.includes(language())) {
-          call.speaker = new PiperSpeaker(language(), window.cortex.voiceCall, new WebAudioPlayer(), windows, call.voiceEvents);
+        if (windows && !(windows instanceof PynSpeaker) && event.voices.includes(language())) {
+          call.speaker = new PynSpeaker(language(), window.cortex.voiceCall, new WebAudioPlayer(), windows, call.voiceEvents);
           set({ silent: false, natural: true, through: true });
         }
         set({ phase: 'listening', note: get().silent ? say('voice.silent') : null });
@@ -277,7 +291,7 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
       case 'voice':
       case 'spoken':
       case 'voiceFailed':
-        if (call.speaker instanceof PiperSpeaker) call.speaker.word(event);
+        if (call.speaker instanceof PynSpeaker) call.speaker.word(event);
         return;
       case 'listening':
         return;
@@ -286,8 +300,17 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
         if (phase === 'listening') set({ level: event.level, speech: event.speech });
         else if (through && call.hears && (phase === 'thinking' || phase === 'speaking') && (event.speech || over)) {
           // A noisy room (typing, a fan) would hold it again and again: then only words stop it.
-          if (!over && call.noises >= NOISES) return;
-          if (!over) call.speaker?.pause?.();
+          const quiet = event.quiet ?? 0;
+          if (!over) {
+            if (call.noises >= NOISES || quiet >= ECHO_QUIET) return;
+            call.heldAt = Date.now();
+            call.speaker?.pause?.();
+          } else if (quiet >= ECHO_QUIET && Date.now() - quiet * 1000 - call.heldAt < ECHO_TAIL) {
+            call.noises += 0.5; // it held Pyn for a moment only
+            call.wentOn = true;
+            goOn();
+            return;
+          }
           set({ over: true, level: event.level, speech: event.speech });
         }
         return;
@@ -390,6 +413,8 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
         said: [],
         echoes: 0,
         noises: 0,
+        heldAt: 0,
+        wentOn: false,
         speaker,
         voiceEvents,
         stopEvents: window.cortex.on.voiceCall(heard),

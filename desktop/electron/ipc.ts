@@ -463,7 +463,7 @@ export function registerIpc(): void {
     expectVoiceTurn();
     return setup.setVoice(patch);
   });
-  // Pyn's own voice in the voice call (Piper): yakala's listener is stopped and started again around it, as for voice typing.
+  // Pyn's own voice in the voice call: yakala's listener is stopped and started again around it, as for voice typing.
   handle('setup:installNaturalVoice', () => {
     expectVoiceTurn();
     return setup.installNaturalVoice();

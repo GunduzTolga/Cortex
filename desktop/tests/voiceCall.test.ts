@@ -33,13 +33,14 @@ test('the helper’s lines are the call’s events; the rest is passed over', ()
   assert.deepEqual(callEventOf({ olay: 'hazir', aciklama: 'small', konusur: ['tr', 'de', 'en', 3] }), { type: 'ready', model: 'small', voices: ['tr', 'en'] });
   assert.deepEqual(callEventOf({ olay: 'dinliyor' }), { type: 'listening' });
   assert.deepEqual(callEventOf({ olay: 'seviye', deger: 1.7, konusma: true }), { type: 'level', level: 1, speech: true });
+  assert.deepEqual(callEventOf({ olay: 'seviye', deger: 0.2, konusma: true, sustu: 0.4 }), { type: 'level', level: 0.2, speech: true, quiet: 0.4 });
   assert.deepEqual(callEventOf({ olay: 'duydu', tur: 2 }), { type: 'heard' });
   assert.deepEqual(callEventOf({ olay: 'metin', metin: '  Yarın hava nasıl? ', devam: false }), { type: 'said', text: 'Yarın hava nasıl?', more: false });
   assert.deepEqual(callEventOf({ olay: 'metin', metin: 'Birinci kısım', devam: true }), { type: 'said', text: 'Birinci kısım', more: true });
   assert.deepEqual(callEventOf({ olay: 'hata', neden: 'model', mesaj: 'Model açılamadı.' }), { type: 'ended', message: 'Model açılamadı.' });
   assert.deepEqual(callEventOf({ olay: 'ses_parcasi', no: 4, hz: 22050, ses: 'AAEA' }), { type: 'voice', number: 4, rate: 22050, samples: 'AAEA' });
   assert.deepEqual(callEventOf({ olay: 'soylendi', no: 4 }), { type: 'spoken', number: 4 });
-  assert.deepEqual(callEventOf({ olay: 'soylenemedi', no: 5, mesaj: 'Piper açılamadı' }), { type: 'voiceFailed', number: 5, message: 'Piper açılamadı' });
+  assert.deepEqual(callEventOf({ olay: 'soylenemedi', no: 5, mesaj: 'ses açılamadı' }), { type: 'voiceFailed', number: 5, message: 'ses açılamadı' });
   const broken = [
     { olay: 'ses_parcasi', no: '4', hz: 22050, ses: 'AAEA' },
     { olay: 'ses_parcasi', no: 4, hz: 0, ses: 'AAEA' },
@@ -276,7 +277,7 @@ test('Pyn’s own voice: a sentence given to the helper comes back as its sound,
     const voiced = run.events.filter((one) => one.type === 'voice' || one.type === 'spoken' || one.type === 'voiceFailed');
     assert.deepEqual(
       voiced.map((one) => (one.type === 'voice' ? `voice ${one.number} ${one.rate} ${Buffer.from(one.samples, 'base64').length}` : `${one.type} ${one.number}`)),
-      ['voice 2 22050 4410', 'spoken 2', 'voice 3 22050 4410', 'spoken 3', 'voiceFailed 4'],
+      ['voice 2 44100 8820', 'spoken 2', 'voice 3 44100 8820', 'spoken 3', 'voiceFailed 4'],
     );
     call.end();
     await until(() => run.logged().includes('bitti'), 'the helper ended');

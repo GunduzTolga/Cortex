@@ -348,11 +348,12 @@ import json, os, sys, time
 folder = ${JSON.stringify(folder)}
 args = sys.argv[1:]
 natural = os.path.join(folder, 'dogal-ses.json')
+pyn_voice = os.path.join(folder, 'pyn-sesi.txt')
 def natural_status():
     on = os.path.exists(natural)
-    return {'kurulu': on, 'diller': ['tr', 'en'] if on else [], 'indirme_mb': 170, 'sesler': {
-        'tr': {'ad': 'tr_TR-dfki-medium', 'lisans': 'CC BY-NC-SA 4.0', 'kaynak': 'DFKI', 'ticari': False},
-        'en': {'ad': 'en_US-hifi_tts_92-medium', 'lisans': 'CC BY 4.0', 'kaynak': 'Hi-Fi TTS', 'ticari': True}}}
+    return {'kurulu': on, 'diller': ['tr', 'en'] if on else [], 'indirme_mb': 415, 'ad': 'Supertonic 3', 'kaynak': 'Supertone Inc.',
+            'lisans': 'OpenRAIL-M', 'lisans_adresi': 'https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE',
+            'ses': open(pyn_voice, encoding='utf-8').read() if os.path.exists(pyn_voice) else 'kadin', 'sesler': ['kadin', 'erkek']}
 with open(os.path.join(folder, 'istenen.log'), 'a', encoding='utf-8') as log:
     log.write(' '.join(args) + '\n')
 kept = os.path.join(folder, 'komutlar.json')
@@ -365,11 +366,13 @@ if args[:2] == ['ses', 'ayar'] and '--komutlar' in args:
 said = os.path.join(folder, 'soz.txt')
 if args[:2] == ['ses', 'ayar'] and '--uyandirma-sozu' in args:
     open(said, 'w', encoding='utf-8').write(args[args.index('--uyandirma-sozu') + 1])
+if args[:2] == ['ses', 'ayar'] and '--pyn-sesi' in args:
+    open(pyn_voice, 'w', encoding='utf-8').write(args[args.index('--pyn-sesi') + 1])
 phrase = open(said, encoding='utf-8').read() if os.path.exists(said) else 'pyn not al'
 if args[:2] == ['yakala', 'durum']:
     print(json.dumps({'status': 'tamam', 'kurulu': True}))
 elif args[:3] == ['ses', 'dogal-ses', 'kur']:
-    for step in ['İnternet bağlantısı denetleniyor…', 'Piper yükleniyor (yerel konuşma motoru): piper-tts==1.9.2', 'Sesler deneniyor…',
+    for step in ['İnternet bağlantısı denetleniyor…', 'Supertonic 3 sesi indiriliyor (yaklaşık 399 MB)…', 'Ses deneniyor…',
                  '  tr: 1,6 saniyelik söz 0,05 saniyede hazırlandı']:
         print(json.dumps({'adim': step.strip()}, ensure_ascii=False), flush=True)
         time.sleep(0.4)
@@ -398,7 +401,7 @@ elif args[:2] == ['ses', 'sohbet']:
         if isinstance(word.get('soyle'), str):
             talk.write('soyle %s %s\n' % (word.get('dil'), word['soyle']))
             talk.flush()
-            say(olay='ses_parcasi', no=word.get('no'), hz=22050, ses='AAAA' * 1470)
+            say(olay='ses_parcasi', no=word.get('no'), hz=44100, ses='AAAA' * 2940)
             say(olay='soylendi', no=word.get('no'))
             continue
         if 'ses' in word:
@@ -1112,23 +1115,29 @@ if (process.platform === 'win32' && (await page.evaluate(() => window.cortex.set
     (await soon(() => fs.readFileSync(askedLog, 'utf8').includes('ses ayar --uyandirma ac'))) &&
       (await page.waitForFunction(async () => (await window.cortex.bootstrap()).settings.wakeConsent === true, null, { timeout: 5_000 }).then(() => true, () => false)),
   );
-  // Pyn's own voice (Piper): each voice named with its license, installed by the engine's own job, and taken away.
+  // Pyn's own voice: named with its license, installed by the engine's own job, a man's voice chosen, and taken away.
   const natural = page.locator('[data-setup-natural]');
   await natural.scrollIntoViewIfNeeded();
   check(
-    'Pyn’s own voice is offered where the engine holds a voice call, each voice named with its license, the Turkish one for personal use only',
+    'Pyn’s own voice is offered where the engine holds a voice call, whose it is and its license said first; no voice to choose before it is there',
     (await natural.getAttribute('data-setup-natural')) === 'none' &&
-      ((await page.locator('[data-setup-natural-voice="tr"]').textContent()) ?? '').includes('CC BY-NC-SA 4.0') &&
-      ((await page.locator('[data-setup-natural-voice="tr"]').textContent()) ?? '').includes('non-commercial') &&
-      ((await page.locator('[data-setup-natural-voice="en"]').textContent()) ?? '').includes('CC BY 4.0'),
+      ((await page.locator('[data-setup-natural-license]').textContent()) ?? '').includes('Supertone Inc.') &&
+      ((await page.locator('[data-setup-natural-license] a').textContent()) ?? '').includes('OpenRAIL-M') &&
+      (await page.locator('[data-setup-natural-voice]').count()) === 0,
   );
   await shoot('07g-natural-voice.png');
   await page.locator('[data-setup-natural-install]').click();
   check(
     'installed by the engine’s own job, its steps shown as they come',
     (await soon(() => fs.readFileSync(askedLog, 'utf8').includes('ses dogal-ses kur'))) &&
-      (await shownSoon(page.locator('[data-setup-progress="naturalVoice"]', { hasText: 'Piper' }), 5_000)) &&
+      (await shownSoon(page.locator('[data-setup-progress="naturalVoice"]', { hasText: 'Supertonic 3' }), 5_000)) &&
       (await page.waitForFunction(() => document.querySelector('[data-setup-natural]')?.getAttribute('data-setup-natural') === 'installed', null, { timeout: 15_000 }).then(() => true, () => false)),
+  );
+  await page.locator('[data-setup-natural-voice="erkek"]').click();
+  check(
+    'a woman’s voice to begin with, a man’s chosen: kept by the engine’s own setting',
+    (await soon(() => fs.readFileSync(askedLog, 'utf8').includes('ses ayar --pyn-sesi erkek'))) &&
+      (await page.waitForFunction(() => document.querySelector('[data-setup-natural-voice="erkek"]')?.getAttribute('aria-pressed') === 'true', null, { timeout: 5_000 }).then(() => true, () => false)),
   );
   await shoot('07h-natural-voice-installed.png');
   await page.locator('[data-setup-natural-remove]').click();
@@ -1718,7 +1727,7 @@ fs.rmSync(pynDownloads, { recursive: true, force: true });
   the hidden recording window as a real one is. What the helper says was heard goes to the chat as a spoken message,
   the tool is asked for an answer that reads well aloud, and once the answer is over the call listens again. Muted, the
   helper is told to stop listening; ended, its input is closed and it ends. Pyn's own voice is installed there, so the
-  answer is said by the helper (Piper's stand-in) and played in the window, and the helper hears on through it (what is
+  answer is said by the helper (its stand-in) and played in the window, and the helper hears on through it (what is
   said over Pyn: tests/voiceCallStore.test.ts). Windows only, as voice typing is.
 */
 if (process.platform === 'win32' && (await page.evaluate(() => window.cortex.setup.status())).python) {

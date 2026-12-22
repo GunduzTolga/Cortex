@@ -180,6 +180,52 @@ test('a cough, a nod, its own words heard back: it goes on from where it was', a
   assert.equal(phase(), 'listening');
 });
 
+test('a sound that ends with its own voice was its echo: it goes on at once, not once Whisper wrote nothing', async (t) => {
+  const tick = await calling(t);
+  await answering('Yarın iki toplantın var. İlki sabah dokuzda başlıyor.');
+  voiced(1);
+  voiced(2);
+  const level = (quiet: number) => heardFromHelper({ type: 'level', level: 0.5, speech: true, quiet });
+  const held = () => useVoiceCall.getState().over;
+  tick(500);
+  level(0);
+  assert.equal(held(), true, 'held at the first sound');
+  tick(200);
+  level(0.1);
+  assert.equal(held(), true, 'not yet quiet long enough to say');
+  tick(250);
+  level(0.35); // last heard 0.1 s after it was held
+  assert.equal(held(), false);
+  level(0.45);
+  assert.equal(held(), false, 'the same sound, still being weighed by the helper, does not hold it again');
+  said('');
+  assert.equal(phase(), 'speaking');
+
+  // A person's voice goes on past Pyn's: held until what they said is written.
+  level(0);
+  assert.equal(held(), true);
+  tick(1_000);
+  level(0.4); // last heard 0.6 s after
+  assert.equal(held(), true);
+  said('Yok, öbür günü soruyorum.');
+  await settle();
+  assert.equal(sent.length, 2);
+
+  // A short word may end as soon: Pyn goes on for a moment, and stops when it is written.
+  await settle();
+  event({ type: 'text', id: 'b', text: 'Öbür gün boş. Akşam koşu var.' });
+  await settle();
+  voiced(3);
+  level(0);
+  tick(400);
+  level(0.35);
+  assert.equal(held(), false);
+  said('Dur.');
+  await settle();
+  assert.equal(phase(), 'listening');
+  assert.equal(sent.length, 2);
+});
+
 test('"dur" quiets it, nothing sent; the next message tells what was heard', async (t) => {
   await calling(t);
   await answering('Uzun uzun anlatayım. Önce şu.', false);

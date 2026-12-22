@@ -108,33 +108,34 @@ test('the voice status is the engine’s, the model by its name only', () => {
   assert.equal(voiceOf({ status: 'tamam' }), null, 'not a voice status');
 });
 
-test('Pyn’s own voice as the engine reports it: its languages, and each voice’s license as the engine names it', () => {
-  const natural = voiceOf({
+test('Pyn’s own voice as the engine reports it: its languages, whose it is, its license, and the voice chosen', () => {
+  const said = {
     kurulu: true,
-    sohbet: true,
-    dogal_ses: {
-      kurulu: true,
-      diller: ['tr', 'de', 'en', 7],
-      indirme_mb: 170,
-      sesler: {
-        tr: { ad: 'tr_TR-dfki-medium', lisans: 'CC BY-NC-SA 4.0', kaynak: 'DFKI', ticari: false },
-        en: { ad: 'en_US-hifi_tts_92-medium', lisans: 'CC BY 4.0', kaynak: 'Hi-Fi TTS', ticari: true },
-        de: { ad: 'de_DE-thorsten-medium', lisans: 'CC0', ticari: true },
-      },
-    },
-  })?.natural;
+    diller: ['tr', 'de', 'en', 7],
+    indirme_mb: 415,
+    ad: 'Supertonic 3',
+    kaynak: 'Supertone Inc.',
+    lisans: 'OpenRAIL-M',
+    lisans_adresi: 'https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE',
+    ses: 'erkek',
+    sesler: ['erkek', 'kadin', 'robot'],
+  };
+  const natural = voiceOf({ kurulu: true, sohbet: true, dogal_ses: said })?.natural;
   assert.deepEqual(natural, {
     installed: true,
     languages: ['tr', 'en'],
-    downloadMb: 170,
-    voices: [
-      { language: 'tr', name: 'tr_TR-dfki-medium', license: 'CC BY-NC-SA 4.0', source: 'DFKI', commercial: false },
-      { language: 'en', name: 'en_US-hifi_tts_92-medium', license: 'CC BY 4.0', source: 'Hi-Fi TTS', commercial: true },
-    ],
+    downloadMb: 415,
+    name: 'Supertonic 3',
+    source: 'Supertone Inc.',
+    license: 'OpenRAIL-M',
+    licenseUrl: 'https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE',
+    voice: 'erkek',
+    voices: ['kadin', 'erkek'],
   });
-  // Commercial use only where the engine says so in as many words; an engine before it says nothing.
-  assert.equal(naturalOf({ sesler: { tr: { ad: 'x', ticari: 'evet' } } })?.voices[0].commercial, false);
-  assert.deepEqual(naturalOf({ kurulu: 'evet', indirme_mb: 'çok', sesler: [] }), { installed: false, languages: [], downloadMb: 0, voices: [] });
+  // Only a web address is a link, only a voice there is is chosen; an engine before it says nothing.
+  assert.equal(naturalOf({ ...said, lisans_adresi: 'file:///C:/x' })?.licenseUrl, '');
+  assert.equal(naturalOf({ ...said, ses: 'robot' })?.voice, null);
+  assert.deepEqual(naturalOf({ kurulu: 'evet', indirme_mb: 'çok', sesler: {} }), { installed: false, languages: [], downloadMb: 0, name: '', source: '', license: '', licenseUrl: '', voice: null, voices: [] });
   for (const none of [undefined, null, 'kurulu', [1]]) assert.equal(naturalOf(none), null);
 });
 
@@ -273,6 +274,8 @@ test('voice typing is set up from the app: yakala first if it is not, then the e
   assert.ok(asked(vault).includes('ses ayar --komutlar {"kaydet":["kaydet","tamam"]}'));
   await setVoice({ defaultCommands: true });
   assert.ok(asked(vault).includes('ses ayar --varsayilan-komutlar'));
+  await setVoice({ pynVoice: 'erkek' });
+  assert.ok(asked(vault).includes('ses ayar --pyn-sesi erkek'), 'the voice Pyn answers a call in');
   await setVoice({ wakePhrase: 'hey pyn' });
   assert.ok(asked(vault).includes('ses ayar --uyandirma-sozu hey pyn'));
 });
@@ -413,10 +416,9 @@ test('the engine’s Turkish steps are said in English in an English window, the
   assert.equal(engineStep('  Kuruluyor: av, ctranslate2', 'en'), 'Installing: av, ctranslate2');
   assert.equal(engineStep('  Bağlantı koptu; kaldığı yerden yeniden deneniyor (2/5)…', 'en'), 'The connection broke; going on from where it stopped (2/5)…');
   // Pyn's own voice (`ses dogal-ses kur`).
-  assert.equal(engineStep('Piper yükleniyor (yerel konuşma motoru): piper-tts==1.9.2', 'en'), 'Installing Piper (speech on this computer): piper-tts==1.9.2');
-  assert.equal(engineStep('Türkçe ses indiriliyor (tr_TR-dfki-medium, yaklaşık 64 MB)…', 'en'), 'Downloading the Turkish voice (tr_TR-dfki-medium, about 64 MB)…');
-  assert.equal(engineStep('İngilizce ses indiriliyor (en_US-hifi_tts_92-medium, yaklaşık 64 MB)…', 'en'), 'Downloading the English voice (en_US-hifi_tts_92-medium, about 64 MB)…');
-  assert.equal(engineStep('Sesler deneniyor…', 'en'), 'Trying the voices…');
+  assert.equal(engineStep('Konuşma motoru yükleniyor: onnxruntime>=1.19,<2', 'en'), 'Installing the speech engine: onnxruntime>=1.19,<2');
+  assert.equal(engineStep('Supertonic 3 sesi indiriliyor (yaklaşık 399 MB)…', 'en'), 'Downloading the Supertonic 3 voice (about 399 MB)…');
+  assert.equal(engineStep('Ses deneniyor…', 'en'), 'Trying the voice…');
   assert.equal(
     engineStep('pypi.org, files.pythonhosted.org şu an cevap vermiyor; kurulum yine de deneniyor (paketler başka bir adresten ya da diskten gelebilir).', 'en'),
     'pypi.org, files.pythonhosted.org is not answering right now; installing anyway (the packages may come from another address or from the disk).',

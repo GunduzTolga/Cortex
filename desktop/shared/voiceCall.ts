@@ -5,7 +5,7 @@ import type { ChatEvent } from './chat';
  * stays on this computer. What was said is written by the vault engine's own Whisper, the one voice typing set up
  * (`beyin.py ses sohbet`, the helper's converse: electron/services/voiceCall.ts starts it and gives it the
  * microphone's sound); it becomes a message in the chat in front, sent as a typed one is; the answer is read aloud on
- * this machine only: with Pyn's own voice where it is installed (Piper, `beyin.py ses dogal-ses kur`: the helper writes
+ * this machine only: with Pyn's own voice where it is installed (Supertonic 3, `beyin.py ses dogal-ses kur`: the helper writes
  * each sentence's sound and the window plays it, src/chat/speaker.ts), else with the operating system's own voices.
  * The helper keeps listening between sentences and says when someone spoke and paused.
  *
@@ -27,7 +27,8 @@ export type VoiceCallEvent =
   | { type: 'ready'; model: string | null; voices: CallLanguage[] }
   | { type: 'listening' }
   /** Ten times a second while listening: how loud, 0 to 1, and whether someone is speaking. */
-  | { type: 'level'; level: number; speech: boolean }
+  /** `quiet`: seconds since the voice heard last sounded; not said before one is heard, nor by an older helper. */
+  | { type: 'level'; level: number; speech: boolean; quiet?: number }
   /** Someone spoke and paused: what was said is being written. */
   | { type: 'heard' }
   /** What was said; `more` while one who has not paused is written in pieces. */
@@ -77,7 +78,12 @@ export function callEventOf(said: unknown): VoiceCallEvent | null {
     case 'dinliyor':
       return { type: 'listening' };
     case 'seviye':
-      return { type: 'level', level: Math.max(0, Math.min(1, num(word.deger))), speech: word.konusma === true };
+      return {
+        type: 'level',
+        level: Math.max(0, Math.min(1, num(word.deger))),
+        speech: word.konusma === true,
+        ...(typeof word.sustu === 'number' && word.sustu >= 0 ? { quiet: word.sustu } : {}),
+      };
     case 'duydu':
       return { type: 'heard' };
     case 'metin':

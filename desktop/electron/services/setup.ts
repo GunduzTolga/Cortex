@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { app } from 'electron';
 import { type EngineCode, readEngineError, engineSentence } from '../../shared/engineError';
-import { COMMAND_WORDS, CPU_MODELS, HOTKEYS, VOICE_COMMANDS, WAKE_PHRASES, hotkeyLabel } from '../../shared/setup';
-import type { CpuModel, EngineStatus, Hotkey, NaturalLanguage, NaturalVoiceStatus, SetupJob, SetupPush, SetupStatus, VoiceCommands, VoiceEngine, VoiceStatus, WakePhrase } from '../../shared/setup';
+import { COMMAND_WORDS, CPU_MODELS, HOTKEYS, PYN_VOICES, VOICE_COMMANDS, WAKE_PHRASES, hotkeyLabel } from '../../shared/setup';
+import type { CpuModel, EngineStatus, Hotkey, NaturalLanguage, NaturalVoiceStatus, PynVoice, SetupJob, SetupPush, SetupStatus, VoiceCommands, VoiceEngine, VoiceStatus, WakePhrase } from '../../shared/setup';
 import pythonPin from '../../python.json';
 import { childEnv } from './acp';
 import { refreshPath } from './clis';
@@ -129,10 +129,9 @@ const ENGINE_STEPS: Array<[RegExp, string]> = [
   // Pyn's own voice (`ses dogal-ses kur`).
   [/^İnternet bağlantısı denetleniyor…$/, 'Checking the internet connection…'],
   [/^(.+) şu an cevap vermiyor; kurulum yine de deneniyor \(paketler başka bir adresten ya da diskten gelebilir\)\.$/, '$1 is not answering right now; installing anyway (the packages may come from another address or from the disk).'],
-  [/^Piper yükleniyor \(yerel konuşma motoru\): (.+)$/, 'Installing Piper (speech on this computer): $1'],
-  [/^Türkçe ses indiriliyor \((.+), yaklaşık (\d+) MB\)…$/, 'Downloading the Turkish voice ($1, about $2 MB)…'],
-  [/^İngilizce ses indiriliyor \((.+), yaklaşık (\d+) MB\)…$/, 'Downloading the English voice ($1, about $2 MB)…'],
-  [/^Sesler deneniyor…$/, 'Trying the voices…'],
+  [/^Konuşma motoru yükleniyor: (.+)$/, 'Installing the speech engine: $1'],
+  [/^(.+) sesi indiriliyor \(yaklaşık (\d+) MB\)…$/, 'Downloading the $1 voice (about $2 MB)…'],
+  [/^Ses deneniyor…$/, 'Trying the voice…'],
   [/^(tr|en): (\d+),(\d) saniyelik söz (\d+),(\d+) saniyede hazırlandı$/, '$1: $2.$3 seconds of speech written in $4.$5 seconds'],
 ];
 
@@ -443,19 +442,18 @@ const LANGUAGES: readonly NaturalLanguage[] = ['tr', 'en'];
 export function naturalOf(given: unknown): NaturalVoiceStatus | null {
   if (!given || typeof given !== 'object' || Array.isArray(given)) return null;
   const said = given as Record<string, unknown>;
-  const voices = said.sesler && typeof said.sesler === 'object' && !Array.isArray(said.sesler) ? (said.sesler as Record<string, unknown>) : {};
+  const text = (value: unknown) => (typeof value === 'string' ? value : '');
+  const voices = PYN_VOICES.filter((one) => wordsOf(said.sesler).includes(one));
   return {
     installed: said.kurulu === true,
     languages: wordsOf(said.diller).filter((one): one is NaturalLanguage => LANGUAGES.includes(one as NaturalLanguage)),
     downloadMb: typeof said.indirme_mb === 'number' && Number.isFinite(said.indirme_mb) ? said.indirme_mb : 0,
-    voices: LANGUAGES.flatMap((language) => {
-      const voice = voices[language];
-      if (!voice || typeof voice !== 'object') return [];
-      const one = voice as Record<string, unknown>;
-      const text = (value: unknown) => (typeof value === 'string' ? value : '');
-      // Commercial use only where the engine says it is allowed.
-      return [{ language, name: text(one.ad), license: text(one.lisans), source: text(one.kaynak), commercial: one.ticari === true }];
-    }),
+    name: text(said.ad),
+    source: text(said.kaynak),
+    license: text(said.lisans),
+    licenseUrl: text(said.lisans_adresi).startsWith('https://') ? text(said.lisans_adresi) : '',
+    voice: voices.find((one) => one === said.ses) ?? null,
+    voices,
   };
 }
 
@@ -976,7 +974,7 @@ export function installVoice(): Promise<SetupStatus> {
 }
 
 /**
- * Pyn's own voice for the voice call (`beyin.py ses dogal-ses kur`): Piper and its voices into voice typing's
+ * Pyn's own voice for the voice call (`beyin.py ses dogal-ses kur`): Supertonic 3 into voice typing's
  * environment, each step as the engine says it. Not during a call: its helper speaks with the files being replaced.
  */
 export function installNaturalVoice(): Promise<SetupStatus> {
@@ -1137,6 +1135,8 @@ export async function setVoice(patch: unknown): Promise<SetupStatus> {
   if (WAKE_PHRASES.includes(asked.wakePhrase as WakePhrase)) args.push('--uyandirma-sozu', asked.wakePhrase as WakePhrase);
   // The model the processor writes with: the listener starts again with it (the engine's own setting).
   if (CPU_MODELS.includes(asked.cpuModel as CpuModel)) args.push('--islemci-modeli', asked.cpuModel as CpuModel);
+  // The voice Pyn answers a call in: the next call takes it, the listener does not speak.
+  if (PYN_VOICES.includes(asked.pynVoice as PynVoice)) args.push('--pyn-sesi', asked.pynVoice as PynVoice);
   const commands = commandsPatch(asked.commands);
   if (commands) args.push('--komutlar', JSON.stringify(commands));
   const vault = vaultOrNull();

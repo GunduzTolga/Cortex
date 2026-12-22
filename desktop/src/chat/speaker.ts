@@ -2,13 +2,13 @@ import { type CallLanguage, saidAs, type VoiceCallEvent } from '@shared/voiceCal
 
 /**
  * Pyn's voice in a call (shared/voiceCall.ts): the answer said aloud with the voices of this computer only. Where Pyn's
- * own voice is installed (Piper, PiperSpeaker below) the voice helper writes each sentence's sound and it is played
+ * own voice is installed (PynSpeaker below) the voice helper writes each sentence's sound and it is played
  * here; else Chromium speaks with the operating system's own (Windows' speech voices; `localService`): a voice that
  * would send the words to a server is never chosen. Sentences are said one after another as they come; with no voice
  * for the window's language, nothing is said and the answer is read on the screen.
  */
 
-/** What says the answer in a call: Windows' voice (Speaker) or Pyn's own (PiperSpeaker). */
+/** What says the answer in a call: Windows' voice (Speaker) or Pyn's own (PynSpeaker). */
 export interface CallVoice {
   /** Whether it can speak at all. */
   readonly audible: boolean;
@@ -144,7 +144,7 @@ export interface Player {
   close(): void;
 }
 
-/** How loud Pyn's voice is played: Piper writes every sentence as loud as it goes. */
+/** How loud Pyn's voice is played: the helper gives every sentence near as loud as it goes. */
 const VOLUME = 0.8;
 /** How long its voice fades before it is held, in seconds: cut in the middle of a wave, it clicks. */
 const FADE = 0.03;
@@ -251,7 +251,7 @@ export function samplesOf(base64: string): Int16Array {
   return out;
 }
 
-/** How long Pyn's voice may give nothing for a sentence it has: then Windows' voice says the rest. Piper writes a sentence in a fraction of a second. */
+/** How long Pyn's voice may give nothing for a sentence it has: then Windows' voice says the rest. The helper writes a sentence in about a second. */
 export const VOICE_STALL = 10_000;
 
 /** What Pyn's voice asks of the call: the voice helper's `say` and `hush` (window.cortex.voiceCall), or a test's. */
@@ -261,13 +261,13 @@ export interface VoiceSender {
 }
 
 /**
- * Pyn's own voice (Piper): each sentence given to the voice helper, numbered, and its sound played as it comes, in
+ * Pyn's own voice: each sentence given to the voice helper, numbered, and its sound played as it comes, in
  * order. A sentence it cannot say (`voiceFailed`), or nothing from it for a while (VOICE_STALL), and Windows' voice
  * (`fallback`) says the rest of the call, once what was played is over. Stopped, the sound stops at once and what the
  * helper still had to say is dropped there and here: numbers below `floor` are not played. Held (`pause`, the person
  * speaks), its sound waits where it is and what still comes waits behind it.
  */
-export class PiperSpeaker implements CallVoice {
+export class PynSpeaker implements CallVoice {
   private given = 0;
   private floor = 1;
   /** Sentences given and not yet all said, by number. */

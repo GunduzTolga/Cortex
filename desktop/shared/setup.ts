@@ -43,21 +43,12 @@ export interface VoiceStatus {
 /** A language the call speaks, and Pyn's voice with it. */
 export type NaturalLanguage = 'tr' | 'en';
 
-/** A voice `ses dogal-ses kur` installs, with what its license allows. */
-export interface NaturalVoice {
-  language: NaturalLanguage;
-  /** Piper's name for it (`tr_TR-dfki-medium`). */
-  name: string;
-  /** Its license (`CC BY-NC-SA 4.0`). */
-  license: string;
-  /** Whose recordings it was trained on. */
-  source: string;
-  /** Whether its license allows commercial use: the Turkish one's does not. */
-  commercial: boolean;
-}
+/** The voices Pyn can answer a call in (`ses ayar --pyn-sesi`): a woman's, a man's. */
+export type PynVoice = 'kadin' | 'erkek';
+export const PYN_VOICES: readonly PynVoice[] = ['kadin', 'erkek'];
 
 /**
- * Pyn's own voice in the voice call: Piper, on this computer, installed into voice typing's environment by
+ * Pyn's own voice in the voice call: Supertonic 3, on this computer, installed into voice typing's environment by
  * `beyin.py ses dogal-ses kur`; until it is, the call speaks with Windows' voice.
  */
 export interface NaturalVoiceStatus {
@@ -66,8 +57,15 @@ export interface NaturalVoiceStatus {
   languages: NaturalLanguage[];
   /** About how much installing it downloads, in MB. */
   downloadMb: number;
-  /** Every voice it installs, said with its license before anything is downloaded. */
-  voices: NaturalVoice[];
+  /** What it is, whose, and its license (`OpenRAIL-M`), said before anything is downloaded. */
+  name: string;
+  source: string;
+  license: string;
+  /** Where that license is read; empty where the engine names no web address. */
+  licenseUrl: string;
+  /** The voice chosen, and the ones there are to choose from. */
+  voice: PynVoice | null;
+  voices: PynVoice[];
 }
 
 /** The wake phrases there are: Pyn's name first, or last, or either of the two ('ikisi'). */
@@ -113,6 +111,8 @@ export interface VoicePatch {
   defaultCommands?: boolean;
   wakePhrase?: WakePhrase;
   cpuModel?: CpuModel;
+  /** The voice Pyn answers the next call in. */
+  pynVoice?: PynVoice;
 }
 
 export type SetupJob = 'python' | 'engine' | 'voice' | 'naturalVoice';
@@ -254,7 +254,7 @@ export interface SetupApi {
   installEngine(): Promise<SetupStatus>;
   /** Voice typing set up: its own environment, its models, the engine fit for the graphics card. */
   installVoice(): Promise<SetupStatus>;
-  /** Pyn's own voice for the voice call (Piper and its voices), into voice typing's environment. */
+  /** Pyn's own voice for the voice call (Supertonic 3), into voice typing's environment. */
   installNaturalVoice(): Promise<SetupStatus>;
   /** Pyn's own voice taken away; voice typing stays. */
   removeNaturalVoice(): Promise<SetupStatus>;

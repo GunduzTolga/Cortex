@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AudioLines, Check, Download, Keyboard, Mic, Play, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { COMMAND_WORDS, CPU_MODELS, HOTKEYS, VOICE_COMMANDS, WAKE_PHRASES, engineAction, hotkeyLabel, percentOfStep, wakePhraseLabel } from '@shared/setup';
-import type { CpuModel, Hotkey, ListenerWord, NaturalVoiceStatus, SetupJob, SetupStatus, VoiceCommands, WakePhrase, WakeTrouble } from '@shared/setup';
+import type { CpuModel, Hotkey, ListenerWord, NaturalVoiceStatus, PynVoice, SetupJob, SetupStatus, VoiceCommands, WakePhrase, WakeTrouble } from '@shared/setup';
 import type { Key } from '../i18n';
 import { useLanguage, useT } from '../i18n/useT';
 import { useApp } from '../store/app';
@@ -348,8 +348,8 @@ export function HotkeyBusy() {
 }
 
 /**
- * Pyn's own voice in the voice call (Piper, shared/setup.ts NaturalVoiceStatus): installed from here, taken away from
- * here. Every voice is said with its license before anything is downloaded: the Turkish one is for non-commercial use.
+ * Pyn's own voice in the voice call (shared/setup.ts NaturalVoiceStatus): installed from here, a woman's or a man's
+ * chosen, taken away from here. Whose it is and its license are said before anything is downloaded.
  */
 function NaturalVoiceBlock({ natural, status }: { natural: NaturalVoiceStatus; status: SetupStatus }) {
   const t = useT();
@@ -357,6 +357,7 @@ function NaturalVoiceBlock({ natural, status }: { natural: NaturalVoiceStatus; s
   const error = useSetup((s) => s.error);
   const run = useSetup((s) => s.run);
   const remove = useSetup((s) => s.removeNatural);
+  const set = useSetup((s) => s.voice);
   const busy = status.job !== null;
   const language = (one: string) => t(one === 'en' ? 'setup.natural.english' : 'setup.natural.turkish');
   return (
@@ -368,13 +369,32 @@ function NaturalVoiceBlock({ natural, status }: { natural: NaturalVoiceStatus; s
         </span>
       </Row>
       <Note data="natural">{t('setup.natural.hint')}</Note>
-      <ul className="mt-1 space-y-0.5 px-3 text-[11.5px] leading-relaxed text-zinc-500" data-setup-natural-voices>
-        {natural.voices.map((voice) => (
-          <li key={voice.language} data-setup-natural-voice={voice.language}>
-            {t(voice.commercial ? 'setup.natural.voice' : 'setup.natural.voice.personal', { language: language(voice.language), name: voice.name, license: voice.license, source: voice.source })}
-          </li>
-        ))}
-      </ul>
+      <p className="mt-1 px-3 text-[11.5px] leading-relaxed text-zinc-500" data-setup-natural-license>
+        {t('setup.natural.voice', { name: natural.name, source: natural.source })}{' '}
+        {natural.licenseUrl ? (
+          <a className="font-semibold underline" href={natural.licenseUrl} target="_blank" rel="noreferrer">
+            {t('setup.natural.license', { license: natural.license })}
+          </a>
+        ) : (
+          t('setup.natural.license', { license: natural.license })
+        )}
+      </p>
+      {natural.installed && natural.voices.length > 1 ? (
+        <div className="mt-1">
+          <Row label={t('setup.natural.choose')}>
+            <Segments<PynVoice>
+              label={t('setup.natural.choose')}
+              data="setup-natural-voice"
+              chosen={natural.voice}
+              onChoose={(voice) => {
+                if (!busy && voice !== natural.voice) void set({ pynVoice: voice });
+              }}
+              options={natural.voices.map((one) => ({ id: one, label: t(one === 'erkek' ? 'setup.natural.man' : 'setup.natural.woman') }))}
+            />
+          </Row>
+          <Note>{t('setup.natural.choose.hint')}</Note>
+        </div>
+      ) : null}
       <div className="mt-2 flex flex-wrap gap-2 px-3">
         {!natural.installed || status.job === 'naturalVoice' ? (
           <Button tone="ghost" disabled={busy} onClick={() => void run('naturalVoice')} data-setup-natural-install>

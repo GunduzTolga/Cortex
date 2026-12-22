@@ -1,10 +1,10 @@
 import { strict as assert } from 'node:assert';
 import test, { type TestContext } from 'node:test';
 import type { CallLanguage } from '../shared/voiceCall';
-import { type CallVoice, PiperSpeaker, type Player, samplesOf, VOICE_STALL } from '../src/chat/speaker';
+import { type CallVoice, PynSpeaker, type Player, samplesOf, VOICE_STALL } from '../src/chat/speaker';
 
 /**
- * Pyn's own voice in the window (src/chat/speaker.ts, PiperSpeaker): each sentence sent to the voice helper numbered,
+ * Pyn's own voice in the window (src/chat/speaker.ts, PynSpeaker): each sentence sent to the voice helper numbered,
  * its sound played in order as it comes, the call told when Pyn begins and when all is said; what the helper cannot
  * say, or never answers, said by Windows' voice once the sound played is over. Time is the test's (node:test's timers).
  */
@@ -38,7 +38,7 @@ function rig(t: TestContext) {
     say: (sentences) => windows.push(...sentences),
     stop: () => windows.push('(stop)'),
   };
-  const speaker = new PiperSpeaker('tr', send, player, fallback, { started: () => told.push('started'), idle: () => told.push('idle') });
+  const speaker = new PynSpeaker('tr', send, player, fallback, { started: () => told.push('started'), idle: () => told.push('idle') });
   const voice = (number: number) => speaker.word({ type: 'voice', number, rate: 22_050, samples: SECOND });
   const spoken = (number: number) => speaker.word({ type: 'spoken', number });
   const tick = (ms: number) => t.mock.timers.tick(ms);
@@ -152,7 +152,7 @@ test('a sentence the helper cannot say: Windows’ voice says it and the rest, a
   speaker.say(['Bir.', 'İki.', 'Üç.']);
   voice(1);
   spoken(1);
-  speaker.word({ type: 'voiceFailed', number: 2, message: 'Piper açılamadı' });
+  speaker.word({ type: 'voiceFailed', number: 2, message: 'ses açılamadı' });
   assert.equal(sent.at(-1), 'hush', 'the helper drops what it still had');
   assert.deepEqual(windows, [], 'not over the sound still playing');
   assert.equal(speaker.busy, true);
@@ -181,7 +181,7 @@ test('a helper that gives nothing for a sentence for a while is taken as one tha
 test('a sender that fails is a sentence that cannot be said', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
   const windows: string[] = [];
-  const speaker = new PiperSpeaker(
+  const speaker = new PynSpeaker(
     'en',
     { say: () => Promise.reject(new Error('gone')), hush: () => undefined },
     { play: () => 0, stop: () => undefined, close: () => undefined },
