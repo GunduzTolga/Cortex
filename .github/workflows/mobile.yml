@@ -141,8 +141,8 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-  # The script the person runs on their own Windows to make the signing key, run for real: PowerShell 5.1, the
-  # certificate store and a JDK to open what it made.
+  # The script the person runs on their own Windows to make the signing key, run for real, in PowerShell
+  # 5.1 and 7, with a JDK to open what it made.
   imza-anahtari:
     runs-on: windows-latest
     timeout-minutes: 10

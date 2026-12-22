@@ -1,5 +1,5 @@
 # Cortex telefon: APK'nın imza anahtarını bu bilgisayarda yapar ve GitHub'a eklemen için sırayla panoya koyar.
-# Java gerekmez; Windows'un kendi PowerShell'i (5.1) yeter. Çalıştırmak için PowerShell'de:
+# Java gerekmez; Windows'un kendi PowerShell'i (5.1) yeter, PowerShell 7 de olur. Çalıştırmak için PowerShell'de:
 #   irm https://raw.githubusercontent.com/GunduzTolga/Cortex/main/mobile/scripts/imza-anahtari.ps1 | iex
 #
 # Yaptıkları: Belgeler\Cortex-imza\cortex-imza.pfx dosyasını ve rastgele bir parola yapar, GitHub'ın sır sayfasını açar,
@@ -10,8 +10,8 @@
 & {
     $ErrorActionPreference = 'Stop'
 
-    if (-not (Get-Command New-SelfSignedCertificate -ErrorAction SilentlyContinue)) {
-        Write-Host 'Bu betik Windows ister (10 ya da 11).' -ForegroundColor Red
+    if (-not ('System.Security.Cryptography.X509Certificates.CertificateRequest' -as [type])) {
+        Write-Host 'Bu Windows çok eski: güncel bir Windows 10 ya da 11 gerekir.' -ForegroundColor Red
         return
     }
 
@@ -44,18 +44,18 @@
 
         Write-Host 'Anahtar yapılıyor...'
         New-Item -ItemType Directory -Force -Path $klasor | Out-Null
-        $sertifika = New-SelfSignedCertificate -Type Custom -Subject 'CN=Cortex' -FriendlyName 'cortex' -KeyAlgorithm RSA `
-            -KeyLength 4096 -HashAlgorithm SHA256 -KeyUsage DigitalSignature -KeyExportPolicy Exportable `
-            -NotAfter (Get-Date).AddYears(30) -CertStoreLocation 'Cert:\CurrentUser\My'
-        try {
-            # Önce yan dosyaya: yarım kalan bir anahtar, sonraki çalıştırmada var sanılmasın.
-            $yarim = "$dosya.yarim"
-            Export-PfxCertificate -Cert $sertifika -FilePath $yarim -Password (ConvertTo-SecureString $parola -AsPlainText -Force) | Out-Null
-            Move-Item -LiteralPath $yarim -Destination $dosya
-        } finally {
-            # Windows'un sertifika deposunda kopyası kalmaz; tek yeri dosyadır.
-            Remove-Item -LiteralPath "Cert:\CurrentUser\My\$($sertifika.Thumbprint)" -DeleteKey -ErrorAction SilentlyContinue
-        }
+        # .NET'in kendi sınıflarıyla, New-SelfSignedCertificate ile değil: o, sertifika deposunu ve PowerShell'in sürümüne
+        # bağlı bir modülü ister. Böylece Windows'un deposunda da kopya kalmaz; anahtarın tek yeri dosyadır.
+        $rsa = [System.Security.Cryptography.RSA]::Create(4096)
+        $istek = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=Cortex', $rsa,
+            [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        $sertifika = $istek.CreateSelfSigned([DateTimeOffset]::Now.AddDays(-1), [DateTimeOffset]::Now.AddYears(30))
+        $icerik = $sertifika.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pfx, $parola)
+        $sertifika.Dispose()
+        $rsa.Dispose()
+        # Önce yan dosyaya: yarım kalan bir anahtar, sonraki çalıştırmada var sanılmasın.
+        [IO.File]::WriteAllBytes("$dosya.yarim", $icerik)
+        Move-Item -LiteralPath "$dosya.yarim" -Destination $dosya
         Write-Host "Anahtar hazır: $dosya" -ForegroundColor Green
         Write-Host ''
         Write-Host 'Parolası (şimdi parola yöneticine kaydet, bir daha gösterilmez):'

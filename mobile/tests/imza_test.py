@@ -1,7 +1,7 @@
 """The phone app's signing key: made on the person's Windows (scripts/imza-anahtari.ps1), used in CI (scripts/imzali-apk.sh).
 
 Run from the repository's root: python -m unittest discover -s mobile/tests -p "*_test.py". The first half runs on Windows
-(PowerShell 5.1, the certificate store), the second where there is bash; both want a JDK's keytool. mobile.yml runs both."""
+(PowerShell 5.1, and 7 where it is), the second where there is bash; both want a JDK's keytool. mobile.yml runs both."""
 import base64
 import json
 import os
@@ -31,15 +31,19 @@ function Read-Host($soru) { if ($soru -eq 'Parola') { return $env:CEVAP }; retur
 function Set-Clipboard($Value) { [void]$global:olan.Add([string]$Value) }
 function Start-Process($sayfa) { [void]$global:olan.Add('SAYFA ' + $sayfa) }
 [IO.File]::ReadAllText($env:BETIK, [Text.Encoding]::UTF8) | Invoke-Expression
-$kalan = @(Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.Subject -eq 'CN=Cortex' }).Count
+$depo = New-Object System.Security.Cryptography.X509Certificates.X509Store 'My', 'CurrentUser'
+$depo.Open('ReadOnly')
+$kalan = @($depo.Certificates | Where-Object { $_.Subject -eq 'CN=Cortex' }).Count
+$depo.Close()
 $json = ConvertTo-Json -Compress -InputObject @{ olan = @($global:olan); kalan = $kalan }
 [IO.File]::WriteAllText($env:SONUC, $json, (New-Object Text.UTF8Encoding $false))
 '''
 
 
-@unittest.skipUnless(os.name == 'nt', 'Windows PowerShell and its certificate store')
+@unittest.skipUnless(os.name == 'nt', 'made on the person’s Windows')
 class KeyMadeOnWindowsTest(unittest.TestCase):
     def setUp(self):
+        self.shell = 'powershell.exe'
         folder = tempfile.TemporaryDirectory(prefix='cortex-imza-')
         self.addCleanup(folder.cleanup)
         self.base = Path(folder.name)
@@ -49,12 +53,19 @@ class KeyMadeOnWindowsTest(unittest.TestCase):
     def run_script(self, answer=''):
         result = self.base / 'sonuc.json'
         result.unlink(missing_ok=True)
-        env = {**os.environ, 'BETIK': str(SCRIPTS / 'imza-anahtari.ps1'), 'SONUC': str(result), 'CEVAP': answer,
+        # As from the Start menu: another PowerShell's modules, which the job's own shell leaves in the environment, are not its.
+        env = {name: value for name, value in os.environ.items() if name.upper() != 'PSMODULEPATH'}
+        env = {**env, 'BETIK': str(SCRIPTS / 'imza-anahtari.ps1'), 'SONUC': str(result), 'CEVAP': answer,
                'CORTEX_IMZA_KLASORU': str(self.key.parent)}
-        done = subprocess.run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(self.base / 'dene.ps1')],
+        done = subprocess.run([self.shell, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(self.base / 'dene.ps1')],
                               env=env, capture_output=True, timeout=180)
         self.assertEqual(done.returncode, 0, (done.stdout + done.stderr).decode('utf-8', 'replace'))
         return json.loads(result.read_text(encoding='utf-8'))
+
+    @unittest.skipUnless(shutil.which('pwsh'), 'PowerShell 7')
+    def test_and_in_powershell_7(self):
+        self.shell = 'pwsh'
+        self.test_a_key_is_made_once_and_both_secrets_are_handed_over()
 
     def test_a_key_is_made_once_and_both_secrets_are_handed_over(self):
         first = self.run_script()
