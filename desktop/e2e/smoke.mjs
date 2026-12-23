@@ -450,10 +450,36 @@ elif args[:2] == ['ses', 'sohbet']:
             break
     talk.write('bitti\n')
     talk.close()
+elif args[:2] == ['ses', 'toplanti']:
+    # A meeting (the helper's meet): a line of the person's once a second of their sound has come; over, it ends.
+    def say(**event):
+        sys.stdout.write(json.dumps(event, ensure_ascii=False) + '\n')
+        sys.stdout.flush()
+    say(olay='yukleniyor', mikrofon=None)
+    say(olay='hazir', aciklama='small (işlemci)')
+    heard = 0
+    for line in sys.stdin:
+        word = json.loads(line)
+        if 'ses' in word:
+            heard += 1
+            if heard == 33:
+                say(olay='metin', no=1, kim=word['kim'], bas=0.2, son=1.0, metin='Açılış beş ocakta kalsın.')
+        elif word.get('komut') == 'bitir':
+            say(olay='bitti')
+            break
+        elif word.get('komut') == 'kapat':
+            break
+elif args[:1] == ['toplanti']:
+    # The note is the engine's own (template/.claude/scripts/beyin_v3_toplanti.py).
+    from pathlib import Path
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, ${JSON.stringify(path.resolve('..', 'template', '.claude', 'scripts'))})
+    import beyin_v3_toplanti
+    sys.exit(beyin_v3_toplanti.main(args[1:], vault=Path(__file__).resolve().parent, state=Path(folder) / 'durum'))
 elif args[:1] == ['ses']:
     print(json.dumps({'kurulu': True, 'acik': True, 'uyandirma': False, 'otomatik_dinle': True, 'motor': 'vulkan',
                       'model': 'large-v3-turbo (ekran kartı, Vulkan)', 'komutlar': commands, 'adla_kaydet': ['gönder', 'tamam'], 'uyandirma_sozu': phrase,
-                      'sohbet': True, 'dogal_ses': natural_status()}, ensure_ascii=False))
+                      'sohbet': True, 'toplanti': True, 'dogal_ses': natural_status()}, ensure_ascii=False))
 else:
     print('bilinmeyen komut', file=sys.stderr)
     sys.exit(2)
@@ -492,7 +518,7 @@ const windowAlone = await page.evaluate(async () => {
   });
   return { node: typeof require + typeof process, bridge: Object.keys(window.cortex).sort(), fetched, image, opened: window.open('https://example.com/') === null };
 });
-check('the page has no node in it, and only the bridge', windowAlone.node === 'undefinedundefined' && windowAlone.bridge.join(',') === 'bootstrap,browserLink,browserPanel,chat,dailyWork,github,hermes,mcp,notes,office,on,settings,setup,tailnet,telegram,update,vault,vaultSync,voiceCall');
+check('the page has no node in it, and only the bridge', windowAlone.node === 'undefinedundefined' && windowAlone.bridge.join(',') === 'bootstrap,browserLink,browserPanel,chat,dailyWork,github,hermes,mcp,meeting,notes,office,on,settings,setup,tailnet,telegram,update,vault,vaultSync,voiceCall');
 check('it reaches nothing on the network: no request, no image', windowAlone.fetched === 'blocked' && windowAlone.image === 'blocked');
 check('and opens no window of its own', windowAlone.opened && app.windows().length === 1);
 
@@ -1904,6 +1930,40 @@ if (process.platform === 'win32' && (await page.evaluate(() => window.cortex.set
     (await shownSoon(page.locator('[data-chat-input]'))) && (await page.locator('[data-voice-call]').count()) === 0 && (await soon(() => talkLog().includes('bitti'), 10_000)),
     talkLog().join(' '),
   );
+  /*
+    A meeting written down (shared/meeting.ts), from the same window and with the same stand-in microphone: the words
+    alone, so no model is asked. The computer's own sound is left out: Chromium's stand-in screen takes its place here.
+  */
+  await page.locator('[data-meeting-toggle]').click();
+  const begin = page.locator('[data-meeting-begin]');
+  await page.locator('[data-meeting-tool="none"]').click();
+  await page.locator('[data-meeting-system]').click();
+  await page.locator('[data-meeting-name]').fill('Shop opening');
+  const early = await begin.isEnabled();
+  await page.locator('[data-meeting-told]').check();
+  check('a meeting begins only once the person says the others were told', !early && (await begin.isEnabled()));
+  await shoot('13g-toplanti-basla.png');
+  await begin.click();
+  check(
+    'it is written down in a bar over every view, each line as it is said, and no voice call is offered beside it',
+    (await shownSoon(page.locator('[data-meeting-bar="recording"] [data-meeting-said]', { hasText: 'Açılış beş ocakta kalsın.' }), 20_000)) && (await talk.count()) === 0,
+  );
+  await shoot('13g-toplanti.png');
+  await page.locator('[data-meeting-pause="pause"]').click();
+  check('paused, it does not listen, and goes on when told', (await shownSoon(page.locator('[data-meeting-bar="paused"]'))) && (await page.locator('[data-meeting-pause="resume"]').click(), await shownSoon(page.locator('[data-meeting-bar="recording"]'))));
+  await page.locator('[data-meeting-finish]').click();
+  const words = await shownSoon(page.locator('[data-meeting-review="words"]'), 30_000);
+  check('over, what would be kept is shown, and nothing is in the vault yet', words && !fs.existsSync(vaultNote('notes/meetings')));
+  await shoot('13g-toplanti-not.png');
+  await page.locator('[data-meeting-save]').click();
+  const saved = () => (fs.existsSync(vaultNote('notes/meetings')) ? fs.readdirSync(vaultNote('notes/meetings')) : []);
+  check(
+    'saved, the words are a note of the vault, marked as not to be taken for a source',
+    (await soon(() => saved().length === 1, 20_000)) && /"trust": "untrusted"[\s\S]*Açılış beş ocakta kalsın\./.test(fs.readFileSync(vaultNote(`notes/meetings/${saved()[0]}`), 'utf8')) && (await page.locator('[data-meeting-bar]').waitFor({ state: 'detached', timeout: 10_000 }).then(() => true, () => false)),
+    saved().join(' '),
+  );
+  await page.locator('[data-app-view="pyn"]').click();
+  fs.rmSync(vaultNote('notes/meetings'), { recursive: true, force: true });
   await takeAway(vaultNote('beyin.py'));
   fs.rmSync(vaultNote('.beyin-version'));
   fs.rmSync(talkDir, { recursive: true, force: true });

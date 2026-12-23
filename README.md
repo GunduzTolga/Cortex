@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="Sürüm 1.0.73" src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-1.0.73-FEC104">
+  <img alt="Sürüm 1.0.74" src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-1.0.74-FEC104">
   <img alt="Windows uygulaması" src="https://img.shields.io/badge/uygulama-Windows-1B1712">
   <img alt="Motor: Windows, macOS, Linux" src="https://img.shields.io/badge/motor-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-1B1712">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-1B1712">
@@ -57,6 +57,7 @@ Cortex'le birlikte bir düşünme ortağı gelir: ananas **Pyn**. Seni tanır, f
 | **Telegram** | Telefondan kendi botuna gönderdiğin yazı, bağlantı, fotoğraf, dosya ya da sesli not gelen kutusuna düşer. |
 | **Anlam araması** | İsteğe bağlı: "otomobil servise ne zaman girdi" sorusu "Araba bakımı" notunu bulur. Küçük bir model bilgisayarında çalışır, notların dışarı çıkmaz. |
 | **Geri alma** | Pyn bir notu değiştirirse cevabın altında ne değiştiği görünür; tek düğmeyle eski hâline döner. |
+| **Toplantı notu** | Teams, Zoom ya da Meet görüşmeni bilgisayarında yazıya döker; özet, kararlar ve yapılacaklar çıkar (Windows). |
 | **Günlük işler** | Cortex gelen kutusunu nota ve göreve ayıklar, biten haftayı özetler, sabah geciken ve bugünkü işleri gösterir. Sunucu gerekmez; Ayarlar › Günlük işler'den açılır. |
 | **Birden çok cihaz** | Kasa bağlı olduğu git deposuyla (örneğin GitHub) eşitlenir: bir bilgisayarda yazılan not telefona ve öbür cihazlara gider; sunucu gerekmez. Ayarlar › Eşitleme'de tek anahtar; sır taraması ve çakışmada üstüne yazmama. |
 | **Gizlilik** | Notlar ve arama indeksi senin bilgisayarında. Özel işaretli notlar ve hassas adlı klasörler otomatik bağlama girmez. |
@@ -199,6 +200,7 @@ Tam açıklama: [Gizlilik ve güvenlik](docs/KULLANIM.md#gizlilik-ve-güvenlik).
 
 | Sürüm | Öne çıkan |
 | --- | --- |
+| [1.0.74](docs/v3/releases/1.0.74.md) | Toplantı notu: Cortex toplantıyı bilgisayarında yazıya döküyor, özetini, kararları ve kimin ne yapacağını çıkarıyor. Ses hiçbir dosyaya yazılmıyor; kaydetmeden kasaya bir şey girmiyor (Windows). |
 | [1.0.73](docs/v3/releases/1.0.73.md) | Pyn'in notlarda değiştirdikleri cevabın altında satır satır görünüyor ve tek düğmeyle geri alınıyor. Ayarlar bölüm bölüm açılıyor, Hakkında'da Sorun bildir var. Örnek kasa: Cortex'i kendi notlarını göstermeden tanıtmak için. |
 | [1.0.72](docs/v3/releases/1.0.72.md) | Anlam araması: Pyn notlarını kelimeleri tutmasa da anlattıklarıyla buluyor; isteğe bağlı, model bilgisayarda çalışıyor. Uygulama kendi yazı tipleriyle açılıyor, ₺ doğru görünüyor. |
 | [1.0.71](docs/v3/releases/1.0.71.md) | Günlük işler sunucusuz: Cortex gelen kutusunu ayıklıyor, biten haftayı tek notta topluyor, geciken ve bugünkü işleri Pyn'in ilk ekranında gösteriyor. Hepsi kapalı geliyor; okuyan modeli sen seçiyorsun (LM Studio, Ollama ya da Claude Code) ve o modelin elinde araç yok. |

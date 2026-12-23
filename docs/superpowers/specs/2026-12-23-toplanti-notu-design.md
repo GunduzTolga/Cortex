@@ -1,6 +1,6 @@
 # Toplantı notu: tasarım
 
-Tarih: 23 Aralık 2026 · Durum: motor yazıldı ve ölçüldü; uygulama tarafı bekliyor
+Tarih: 23 Aralık 2026 · Durum: yazıldı; Windows'ta gerçek bir görüşmeyle denenmeyi bekliyor
 
 Amaç: Teams, Zoom, Meet ya da masada geçen bir toplantı bitince kasada kısa bir not olsun: ne konuşuldu, ne karar
 verildi, kim ne yapacak. Ses bilgisayardan çıkmaz.
@@ -20,12 +20,12 @@ verildi, kim ne yapacak. Ses bilgisayardan çıkmaz.
 
 ## Kişi ne görür
 
-1. Yazma kutusunun yanında **Toplantı**. Küçük bir pencere açılır: toplantının adı (boş bırakılabilir), bilgisayarın
+1. Pyn ekranının sağ üstünde **Toplantı**. Küçük bir pencere açılır: toplantının adı (boş bırakılabilir), bilgisayarın
    sesi de alınsın mı (açık gelir), özeti kimin yazacağı.
 2. Aynı pencerede uyarı ve hazır cümle: "Toplantıyı not almak için yazıya döküyorum, sakıncası var mı?" **Kopyala**
    düğmesiyle toplantının sohbetine yapıştırılır. **Katılanlara haber verdim** işaretlenmeden **Başlat** açılmaz.
-3. Toplantı sürerken üstte ince bir şerit: süre, iki sesin seviyesi, **Duraklat**, **Bitir**. Şerit her ekranda durur;
-   Cortex küçültülünce tepsi simgesi de dinlendiğini gösterir.
+3. Toplantı sürerken üstte ince bir şerit: süre, iki sesin seviyesi, **Duraklat**, **Bitir**. Şerit her ekranda durur.
+   Çıkarken toplantı sürüyorsa sorulur; not hazır olunca, pencere önde değilse bildirim gelir.
 4. **Bitir** deyince kalan parçalar yazıya dökülür, not hazırlanır ve gösterilir. Kişi kaydetmeden kasaya bir şey
    yazılmaz. Bulunan işler onay kutularıyla gelir; yalnız işaretlenenler görev olur.
 
@@ -45,8 +45,8 @@ bilgisayarın sesi ─┘        (iki kanal)             └─► "karşı tara
 ```
 
 - **Kayıt penceresi** (`desktop/mic/preload.ts`, `micWindow.ts`): bugün tek kaynak kaydediyor. İkinci bir kaynak eklenir:
-  `getDisplayMedia` ile bilgisayarın sesi. İzin yalnız bu pencerenin oturumunda, yalnız toplantı sürerken verilir
-  (`setDisplayMediaRequestHandler`). Görüntü izi açılır açılmaz durdurulur, hiçbir kare okunmaz.
+  `getDisplayMedia` ile bilgisayarın sesi. İzin yalnız bu pencerenin oturumunda, yalnız toplantı sürerken ve yalnız ses
+  için verilir (`setDisplayMediaRequestHandler`); görüntü hiç istenmez.
 - **Ses yardımcısı** (`beyin.py ses toplanti`, yardımcıda `--toplanti`): sesli sohbetin stdin/stdout düzeni, parçaya kanal
   adı eklenir: `{"ses": …, "kim": "ben" | "karsi"}`. Her kanal kendi duraklamalarına göre bölünür (en çok 30 saniye), tek
   modelle sırayla yazıya dökülür: `{"olay": "metin", "kim": …, "bas": sn, "son": sn, "metin": …}`. Sessizlik modele hiç
@@ -104,5 +104,9 @@ kaybolan yok. Gerçek insan sesi, aksan ve kötü mikrofonla henüz denenmedi.
 3. Özet, onay penceresi, kasaya yazma, görevler.
 4. Belgeler, ekran testi, Windows'ta gerçek bir Teams görüşmesiyle deneme.
 
-Bilinmeyen: bilgisayar sesi burada (Linux) denenemez. İkinci adım bitince Windows'ta bir deneme sürümüyle doğrulanmadan
+**Uçtan uca deneme (23 Aralık, Linux, sanal mikrofon ve hoparlör, ses mikrofona sızarken).** Gerçek uygulama ve gerçek
+Whisper ile 6 sözün 6'sı doğru tarafta, dakikasıyla yazıldı; not, döküm ve işaretlenen tek görev kasaya düştü. Notu yazan
+modelin cevabı bu denemede hazırdı; gerçek modelle notun kalitesi ölçülmedi.
+
+Bilinmeyen: Windows'un kendi ses yolu burada denenemez. İkinci adım bitince Windows'ta bir deneme sürümüyle doğrulanmadan
 yayına alınmayacak.
