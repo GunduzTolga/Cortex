@@ -515,7 +515,8 @@ class SetupTest(unittest.TestCase):
         self.assertIn(ses.DEFAULTS['cpu_model'], ses.CPU_MODELS)
         self.assertEqual(ses.download_size('islemci', ses.DEFAULTS), '0,7', 'small and the wake phrase\'s checker')
         self.assertEqual(ses.download_size('islemci', dict(ses.DEFAULTS, cpu_model='large-v3-turbo')), '1,8')
-        self.assertEqual(ses.download_size('cuda', ses.DEFAULTS), '1,6')
+        self.assertEqual(ses.download_size('cuda', ses.DEFAULTS), '1,8', '"Hey Pyn" is recognised with the small model there too')
+        self.assertEqual(ses.download_size('cuda', dict(ses.DEFAULTS, uyandirma_sozu='pyn not al')), '1,6')
         self.assertEqual(ses.download_size('vulkan', ses.DEFAULTS), '1,8', 'with the wake phrase\'s checker for the processor')
 
     def test_commands_saved_as_the_old_defaults_get_the_new_words_ones_chosen_stay(self):
@@ -2991,6 +2992,8 @@ class FakeWake:
         self.running, self.verdicts, self.text, self.starts = False, [], '', 0
         self.fail, self.stall, self.last_sound = 0, False, 0.0
         self.sounded, self.silent = False, False
+        self.looking, self.looks = False, []
+        self.feed, self.from_app = None, False  # the desktop app's microphone, and whether it is the one heard
 
     def start(self):
         self.starts += 1
@@ -2998,6 +3001,7 @@ class FakeWake:
             self.fail -= 1
             raise OSError('Error opening InputStream: Invalid device')
         self.running, self.sounded = True, not self.silent
+        self.from_app = self.feed is not None and self.feed.usable()
 
     def stalled(self, _moment):
         return self.stall
@@ -3010,6 +3014,9 @@ class FakeWake:
             self.text = '[unk] not al'
             return self.verdicts.pop(0)
         return None
+
+    def look(self):
+        return self.looks.pop(0) if self.looks else None
 
     def clip(self, until=None):
         return Sound('once')
@@ -3036,6 +3043,7 @@ class ServeTest(unittest.TestCase):
         self.recorder, self.wake = FakeRecorder(self.clock), FakeWake()
         self.events, self.asked, self.written = queue.Queue(), [], {}
         self.logged, self.refreshed = [], []
+        self.hey = None  # what recognises "Hey Pyn" by its sound; without it, Whisper's writing decides
         self.hold = threading.Event()
         self.hold.set()
 
@@ -3049,7 +3057,7 @@ class ServeTest(unittest.TestCase):
                             ('transcribe', transcribe), ('_device_name', lambda _config: 'Mikrofon'),
                             ('warm', lambda *_args: True),
                             ('join_audio', lambda *parts: Sound('+'.join(part.name for part in parts if part.name))),
-                            ('split_clip', lambda clip: (clip, Sound(''))),
+                            ('split_clip', lambda clip, _seconds=0: (clip, Sound(''))), ('hey_ear', lambda *_args: self.hey),
                             ('out', lambda **event: self.events.put(event)), ('log', lambda text: None if text.startswith('süre:') else self.logged.append(text)),
                             ('_refresh_audio', lambda: self.refreshed.append(1) or True),
                             ('now', lambda: self.clock.t)):
@@ -3419,6 +3427,128 @@ class ServeTest(unittest.TestCase):
         self.pause()
         self.assertEqual(self.until('metin')['metin'], 'Yarın toplantı var.')
         self.assertEqual(used, ['denetci', 'yazi-modeli'], 'the check by the small model, the sentence by the dictation\'s')
+
+    def app(self, connected=False, running=True):
+        """The desktop app: running as its own word says, its microphone connected or not yet."""
+        feed = types.SimpleNamespace(on=connected, device='', closed=False, close=lambda: None)
+        feed.usable = lambda: feed.on
+        feed.connected = lambda: feed.on
+        feed.again = lambda: setattr(feed, 'asked_again', True)
+        self.helper.FEED = self.wake.feed = feed
+        path = Path(self.tmp.name) / 'masaustu.json'
+        path.write_text(json.dumps({'at': time.time(), 'dinle': True} if running else {'at': 0, 'kapali': True}), encoding='utf-8')
+        patcher = mock.patch.object(ses, 'desktop_file', lambda: path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return feed
+
+    def test_the_wake_listener_waits_for_the_app_s_microphone_and_windows_never_says_python(self):
+        # The app looks for the helper every few seconds: begun between two looks, the listener opened the
+        # microphone itself, Windows said "Python", and it stayed so until listening was switched off and on.
+        feed = self.app()
+        self.serve(uyandirma=True)
+        time.sleep(0.3)
+        self.assertEqual(self.wake.starts, 0, 'waited for: the app runs')
+        self.pause(2.0)
+        feed.on = True
+        self.assertTrue(self.wait_for(lambda: self.wake.running))
+        self.assertTrue(self.wake.from_app)
+
+    def test_an_app_that_does_not_come_is_not_waited_for_long_and_is_moved_to_when_it_does(self):
+        feed = self.app()
+        self.serve(uyandirma=True)
+        time.sleep(0.2)
+        self.pause(self.helper.FEED_WAIT_SN + 0.1)
+        self.assertTrue(self.wait_for(lambda: self.wake.running), 'the helper hears by itself meanwhile')
+        self.assertFalse(self.wake.from_app)
+        feed.on = True
+        self.assertTrue(self.wait_for(lambda: self.wake.from_app and self.wake.running), 'moved over, nobody asked')
+        self.assertEqual(self.wake.starts, 2)
+
+    def test_an_app_that_can_no_longer_record_is_left_at_once(self):
+        feed = self.app(connected=True)
+        feed.connected = lambda: True  # connected still, but it said it cannot record
+        self.serve(uyandirma=True)
+        self.assertTrue(self.wait_for(lambda: self.wake.running and self.wake.from_app))
+        feed.on = False
+        self.assertTrue(self.wait_for(lambda: self.wake.running and not self.wake.from_app), 'no ten deaf seconds')
+
+    def test_another_microphone_gives_the_app_another_try(self):
+        feed, plugged = self.app(connected=True), [('mikrofon', ('mikrofon',))]
+        self.helper._inputs_now = lambda: plugged[0]
+        self.serve(uyandirma=True)
+        self.assertTrue(self.wait_for(lambda: self.wake.running))
+        plugged[0] = ('kulaklik', ('kulaklik', 'mikrofon'))
+        self.pause(self.helper.INPUTS_EVERY_SN)
+        self.assertTrue(self.wait_for(lambda: getattr(feed, 'asked_again', False)))
+
+    def test_without_the_app_the_helper_s_own_microphone_is_not_kept_waiting(self):
+        self.app(running=False)
+        with mock.patch.object(ses, 'wake_allowed', lambda *_args: True):
+            self.serve(uyandirma=True)
+            self.assertTrue(self.wait_for(lambda: self.wake.running))
+
+    def test_hey_pyn_is_recognised_by_its_sound_and_what_follows_is_the_note(self):
+        # 23 December: Whisper wrote the name wrong for 26 of 60 "Hey Pyn"s, and each took most of a second.
+        self.hey, heard = types.SimpleNamespace(score=lambda sound: 0.95 if sound.name == 'hey' else 0.2), []
+        self.helper.split_clip = lambda clip, seconds=0: heard.append(round(seconds, 1)) or (clip, Sound('hey-sonu'))
+        self.serve(uyandirma=True)
+        self.until('denetci', hazir=True)
+        self.assertTrue(self.wait_for(lambda: self.wake.looking))
+        self.wake.looks = [(Sound('soz'), ses.HEY_START_SURE, 0.3)]
+        self.assertEqual([e['olay'] for e in self.quiet() if e['olay'] != 'uyandirma'], [], 'only talk: nothing is shown')
+        self.assertEqual((self.wake.running, self.recorder.starts), (True, 0), 'and no other stream is opened')
+        self.wake.looks = [(Sound('hey'), ses.HEY_START_SURE, 0.6)]
+        self.until('dinliyor')
+        self.until('uyandi')
+        self.assertEqual((self.asked, heard), ([], [0.6]), 'Whisper is not asked, and all said since goes into the dictation')
+        self.written['yarin'] = 'Yarın toplantı var.'
+        self.pause(0.6)  # nobody goes on in the same breath: the phrase's own sound is let go
+        self.assertTrue(self.wait_for(lambda: self.recorder.said == []))
+        self.recorder.speak('yarin')
+        self.pause()
+        self.assertEqual(self.until('metin')['metin'], 'Yarın toplantı var.')
+
+    def test_hey_pyn_and_the_note_in_one_breath_lose_nothing(self):
+        self.hey = types.SimpleNamespace(score=lambda _sound: 0.95)
+        self.helper.split_clip = lambda clip, _seconds=0: (clip, Sound('hey'))
+        self.written['hey+yarin'] = 'Hey Pyn, yarın toplantı var.'
+        self.serve(uyandirma=True)
+        self.until('denetci', hazir=True)
+        self.wake.looks = [(Sound('hey'), ses.HEY_START_SURE, 0.3)]
+        self.until('uyandi')
+        self.recorder.speak('yarin')
+        self.pause(0.6)
+        time.sleep(0.1)
+        self.assertEqual(self.recorder.said, ['hey', 'yarin'])
+        self.pause()
+        self.assertEqual(self.until('metin')['metin'], 'yarın toplantı var.', 'without the phrase')
+
+    def test_a_recogniser_that_fails_leaves_the_phrase_to_whisper(self):
+        self.hey = types.SimpleNamespace(score=mock.Mock(side_effect=RuntimeError('bozuk')))
+        self.serve(uyandirma=True)
+        self.until('denetci', hazir=True)
+        self.wake.looks = [(Sound('hey'), ses.HEY_START_SURE, 0.3)]
+        self.assertTrue(self.wait_for(lambda: any('yazılışına bakılacak' in line for line in self.logged)))
+        self.assertTrue(self.wait_for(lambda: not self.wake.looking), 'the small model\'s candidates go to Whisper again')
+        self.written['once+hey'] = 'Hey Pyn.'
+        self.wake.verdicts = ['aday']
+        self.until_recording()
+        self.recorder.speak('hey')
+        self.pause(ses.WAKE_AFTER_SN)
+        self.until('uyandi')
+
+    def test_hey_pyn_heard_while_the_model_loads_is_judged_by_its_sound_too(self):
+        self.hey = types.SimpleNamespace(score=lambda _sound: 0.1)
+        gate, load = threading.Event(), self.helper.load_model
+        self.helper.load_model = lambda *args: gate.wait(5) and load(*args)
+        self.wake.verdicts, heard = ['aday'], self.wake.heard
+        self.wake.heard = lambda seen=None: heard(seen) and setattr(self.wake, 'text', 'hey bayan') is None
+        self.serve(_until=None, uyandirma=True)
+        self.until('duydu', durum='hazirlaniyor')
+        self.pause(ses.WAKE_AFTER_SN)
+        gate.set()
+        self.until('duydu', durum='yok')
 
     def test_a_first_download_says_how_much_of_the_model_has_come(self):
         # What arrives in Hugging Face's folder is counted every second, against what the Hub says it weighs.
@@ -4387,6 +4517,99 @@ class RecorderTest(unittest.TestCase):
         wake.stop()
         self.assertFalse(wake.running)
 
+    def detector(self, speaks):
+        """Silero's stand-in: `speaks` says how sure it is of a block of 512 samples, given it."""
+        asked = []
+
+        def run(_names, given):
+            asked.append(given['input'].shape)
+            return [self.np.array([[speaks(given['input'][0, 64:])]], dtype='float32'), given['h'], given['c']]
+        self.helper.SPEECH_NET = types.SimpleNamespace(run=run)
+        return asked
+
+    def level(self, seconds, level):
+        for _ in range(int(round(seconds * 100))):
+            block = self.np.full((160, 1), level, dtype='float32')
+            block[::2] *= -1
+            self.streams[-1].callback(block, 160, None, None)
+            self.clock.t += 0.01
+
+    def test_the_quiet_end_of_a_sentence_is_kept_with_a_fan_on(self):
+        # 23 December: by loudness alone, 33 of 60 recorded people lost the end of theirs beside a fan.
+        def said(sure):
+            recorder = self.helper.Recorder(dict(ses.DEFAULTS))
+            recorder.start()
+            for seconds, level in ((1.0, 0.005), (1.0, 0.1), (0.9, 0.02), (1.5, 0.005)):
+                self.level(seconds, level)
+            self.assertEqual(recorder.ear is not None, sure)
+            return len(recorder.cut()) / 16000
+        self.assertLess(said(False), 0.3 + 1.0 + 0.4 + 0.1, 'loudness: the quiet end is cut off')
+        asked = self.detector(lambda block: 0.9 if abs(block).max() > 0.01 else 0.05)
+        self.assertAlmostEqual(said(True), 0.3 + 1.0 + 0.9 + 0.4, delta=0.08)
+        self.assertEqual(set(asked), {(1, 576)}, 'its own block size, the 64 samples before it with it')
+
+    def test_a_television_behind_the_one_dictating_does_not_keep_the_sentence_open(self):
+        self.detector(lambda block: 0.9 if abs(block).max() > 0.001 else 0.05)
+        recorder = self.helper.Recorder(dict(ses.DEFAULTS))
+        recorder.start()
+        self.level(1.0, 0.1)
+        self.level(3.0, 0.004)  # speech too, but far below the voice of the one dictating
+        self.assertGreater(self.clock.t - recorder.last_voice, 2.0)
+        self.assertLess(len(recorder.cut()) / 16000, 1.0 + 0.4 + 0.7)
+
+    def test_a_detector_opened_late_is_used_from_the_next_sentence_on(self):
+        recorder = self.helper.Recorder(dict(ses.DEFAULTS))
+        recorder.start()
+        self.level(0.5, 0.1)
+        self.detector(lambda _block: 0.9)
+        self.assertIsNone(recorder.ear)
+        recorder.cut()
+        self.assertIsNotNone(recorder.ear)
+
+    def test_without_the_detector_the_helper_says_so_and_goes_by_loudness(self):
+        logged = []
+        self.helper.log = logged.append
+        with mock.patch.dict(sys.modules, {'onnxruntime': None}):
+            self.assertFalse(self.helper.open_ear())
+        self.assertIsNone(self.helper.SPEECH_NET)
+        self.assertIn('ses yüksekliğine bakılıyor', logged[0])
+
+    def test_hey_pyn_is_looked_for_where_speech_begins_and_where_hey_is_heard(self):
+        heard = {'partial': ''}
+        recognizer = types.SimpleNamespace(Reset=lambda: heard.update(partial=''), AcceptWaveform=lambda _pcm: False,
+                                           PartialResult=lambda: json.dumps(heard))
+        vosk = types.SimpleNamespace(KaldiRecognizer=lambda *_a: recognizer, Model=lambda _path: None, SetLogLevel=lambda _level: None)
+        self.detector(lambda block: 0.9 if abs(block).max() > 0.01 else 0.05)
+        with mock.patch.dict(sys.modules, {'vosk': vosk}):
+            wake = self.helper.Wake(Path(self.tmp.name) / 'state', dict(ses.DEFAULTS))
+
+        def looks(seconds, level):
+            found = []
+            for _ in range(int(round(seconds * 100))):
+                self.level(0.01, level)
+                self.assertIsNone(wake.heard(), '"hey" is no candidate of its own')
+                look = wake.look()
+                if look:
+                    found.append((round(self.clock.t - began[0], 1), look[1], len(look[0])))
+            return found
+        wake.looking, began = True, [0.0]
+        wake.start()
+        self.assertEqual(looks(1.0, 0.0005), [], 'a quiet room')
+        began[0] = self.clock.t
+        self.assertEqual([look[:2] for look in looks(2.5, 0.1)], [(at, ses.HEY_START_SURE) for at in ses.HEY_START_SN],
+                         'once where speech began, not all the while it goes on')
+        heard['partial'], began[0] = 'hey', self.clock.t
+        self.assertEqual([look[:2] for look in looks(1.0, 0.1)], [(at, ses.HEY_SURE) for at in ses.HEY_AFTER_SN])
+        heard['partial'] = '[unk] not al'
+        self.level(0.02, 0.1)
+        self.assertEqual(wake.heard(), 'aday', '"Pyn, not al" is Whisper\'s to check, as before')
+
+    def test_the_networks_own_numbers_open_and_hear_nothing_in_nothing(self):
+        net = self.helper.HeyNet()
+        self.assertLess(net.score(self.np.zeros((net.frames, net.size), dtype='float32')), 0.5)
+        self.assertLess(net.score(self.np.tile(net.mean, (net.frames, 1))), 0.5)
+        self.assertEqual((len(net.nets), net.mean.shape, float(net.spread.min()) > 0), (3, (512,), True))
+
     def test_a_click_is_not_speech_and_nothing_said_is_kept_whole(self):
         recorder = self.helper.Recorder(dict(ses.DEFAULTS))
         recorder.start()
@@ -4666,6 +4889,17 @@ class AppFeedTest(unittest.TestCase):
         recorder.stop()
         self.clock.t += self.helper.FEED_REST_SN
         self.assertTrue(self.feed.usable(), 'tried again after the rest')
+        recorder.start()
+        self.clock.t += self.helper.FEED_START_SN + 2
+        recorder.stop()
+        self.clock.t += self.helper.FEED_REST_SN
+        self.assertFalse(self.feed.usable(), 'left alone longer each time it fails')
+        self.clock.t += self.helper.FEED_REST_SN
+        self.assertTrue(self.feed.usable())
+        self.send(app, b'j', json.dumps({'hata': 'NotReadableError'}).encode('utf-8'))
+        self.wait_for(lambda: not self.feed.usable(), 'the app rests')
+        self.feed.again()
+        self.assertTrue(self.feed.usable(), 'another microphone came')
 
     def test_an_app_that_cannot_record_says_so_and_the_helper_records_itself(self):
         app, reader = self.connect()

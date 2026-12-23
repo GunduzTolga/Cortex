@@ -22,8 +22,11 @@ import { microphoneFile } from './microphone';
 export const RATE = 16_000;
 /** Samples a message of sound carries: 30 ms, as the helper's own blocks are counted. */
 export const FRAME = 480;
-/** How often, while no helper is connected, its file is read again (a helper started, or started again). */
-export const RETRY_EVERY = 3_000;
+/**
+ * How often, while no helper is connected, its file is read again (a helper started, or started again). The wake
+ * listener waits a few seconds for the app before it opens the microphone itself (beyin_v3_ses FEED_WAIT_SN).
+ */
+export const RETRY_EVERY = 1_000;
 
 export interface FeedDoor {
   port: number;

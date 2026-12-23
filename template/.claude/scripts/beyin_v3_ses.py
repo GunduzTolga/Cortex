@@ -164,6 +164,13 @@ DEFAULTS = {
 # few seconds of sound, the rest of the phrase included: it waits this long after it for that.
 WAKE_CLIP_SN = 4.0
 WAKE_AFTER_SN = 0.6
+# "Hey Pyn" is recognised by its sound (beyin_v3_uyandirma), not by what Whisper writes of it: Whisper
+# knows no "Pyn" and wrote something else for 26 of 60 (23 December). It is looked for this long after the
+# small model hears "hey", and this long after somebody begins to speak, for the small model misses one
+# voice in five altogether. Each with how sure it must be: speech begins far more often than "hey" is heard.
+HEY_PHRASE = 'hey pyn'
+HEY_AFTER_SN, HEY_SURE = (0.3, 0.6), 0.7
+HEY_START_SN, HEY_START_SURE = (0.9, 1.2, 1.6), 0.85
 
 # On the processor, Whisper reads every piece of sound as a 30-second window, so a model's size is
 # what a check or a sentence costs. large-v3-turbo took 15-30 seconds a time on a laptop's processor
@@ -188,6 +195,8 @@ def download_size(engine, config):
         gb = DOWNLOAD_GB.get(config.get('model') or DEFAULTS['model'], 1.6)
         if engine == 'vulkan':
             gb += DOWNLOAD_GB[CHECK_MODEL]  # the wake phrase is checked on the processor there too (checker_for)
+        elif hey_wanted(config):
+            gb += DOWNLOAD_GB[CHECK_MODEL]  # "Hey Pyn" is recognised with it on every machine (hey_ear)
     return ('%.1f' % gb).replace('.', ',')
 
 
@@ -567,6 +576,17 @@ def say_listener(path=None, **fields):
         pass
 
 
+def app_runs(path=None, moment=None):
+    """Whether Cortex's desktop app says it runs now (desktop_file): it records for the listener then."""
+    try:
+        said = json.loads((Path(path) if path is not None else desktop_file()).read_text(encoding='utf-8'))
+        at = said.get('at')
+        import time
+        return not said.get('kapali') and abs((time.time() if moment is None else moment) - at) <= DESKTOP_FRESH_SN
+    except (OSError, ValueError, AttributeError, TypeError):
+        return False
+
+
 def wake_allowed(config, path=None, moment=None):
     """Whether the microphone may listen for the wake phrase now. The setting on, and, once Cortex's
     desktop app has run on this machine, only while it runs and the person allowed it there: an
@@ -710,6 +730,12 @@ def wake_verdict(text, phrase=DEFAULTS['uyandirma_sozu']):
     if rest and any(got[at:at + len(rest)] == rest for at in range(len(got) - len(rest) + 1)):
         return 'aday'
     return None
+
+
+def hey_wanted(config):
+    """Whether "Hey Pyn" is a wake phrase now: the one recognised by its sound."""
+    phrase = config.get('uyandirma_sozu') or DEFAULTS['uyandirma_sozu']
+    return HEY_PHRASE in (BOTH_PHRASES if phrase == 'ikisi' else (' '.join(words(phrase)),))
 
 
 def wake_grammar(phrase=DEFAULTS['uyandirma_sozu']):
@@ -2370,6 +2396,9 @@ def trial_line(event):
         return '  küçük model: ' + str(event.get('metin') or '')
     if kind == 'karar' and event.get('karar') == 'soz':
         return '  → sözü tam duydu: pencere açılırdı ✓'
+    if kind == 'karar' and event.get('karar') == 'bakis':
+        return '  → ses: “Hey Pyn” olasılığı %%%d · %s' % (round(100 * (event.get('puan') or 0)),
+                                                          'pencere açılırdı ✓' if event.get('uyanir') else 'pencere açılmazdı ✗')
     if kind == 'karar':
         return '  → Whisper: “%s” · %s' % (event.get('whisper') or '', 'pencere açılırdı ✓' if event.get('uyanir')
                                           else 'Pyn\'in adını duymadı, pencere açılmazdı ✗')
@@ -2603,10 +2632,10 @@ def join_audio(*parts):
     return np.concatenate(parts) if parts else np.zeros(0, dtype='float32')
 
 
-def split_clip(clip):
+def split_clip(clip, seconds=SEED_SN):
     """The wake listener's last seconds as (what Whisper checks the phrase on, the dictation's
     start): the last SEED_SN seconds begin the dictation, and the check hears them there."""
-    cut = max(0, len(clip) - int(SEED_SN * RATE))
+    cut = max(0, len(clip) - int(max(SEED_SN, seconds) * RATE))
     return clip[:cut], clip[cut:]
 
 
@@ -2981,6 +3010,88 @@ def checker_for(config, what, report=None):
         return None
 
 
+def _along(sound, weight, bias):
+    """A convolution over time, the length kept."""
+    import numpy as np
+    width = weight.shape[2]
+    padded = np.pad(sound, ((0, 0), (width // 2, width // 2)))
+    return np.einsum('ctk,dck->dt', np.lib.stride_tricks.sliding_window_view(padded, width, axis=1), weight) + bias[:, None]
+
+
+class HeyNet:
+    """The small networks that know "Hey Pyn" by its sound; their numbers are in beyin_v3_uyandirma."""
+
+    def __init__(self):
+        import beyin_v3_uyandirma as net
+        import numpy as np
+        self.frames, self.size = net.FRAMES, net.SIZE
+        raw, at = net.numbers(), 0
+
+        def take(kind, *shape):
+            nonlocal at
+            found = np.frombuffer(raw, kind, int(np.prod(shape)), at)
+            at += found.nbytes
+            return found.reshape(shape).astype('float32')
+
+        def layer(*shape):
+            # Whole numbers with a scale a row: a quarter of the size, the same answers.
+            whole, scale, bias = take('i1', *shape), take('<f4', shape[0]), take('<f4', shape[0])
+            return whole * scale.reshape((-1,) + (1,) * (len(shape) - 1)), bias
+
+        self.mean, self.spread = take('<f2', net.SIZE), take('<f2', net.SIZE)
+        self.nets = [(layer(net.HIDDEN, net.SIZE), layer(net.HIDDEN, net.HIDDEN, net.NEAR), layer(1, net.HIDDEN, net.WIDE))
+                     for _ in range(net.NETS)]
+        if at != len(raw):
+            raise ValueError('uyandırma ağının verisi bozuk')
+
+    def score(self, features):
+        """How likely "Hey Pyn" is in the sound, 0 to 1, from Whisper base's features of it (frames, size)."""
+        import numpy as np
+        seen, total = (np.asarray(features, dtype='float32') - self.mean) / self.spread, 0.0
+        for first, second, last in self.nets:
+            found = np.maximum(seen @ first[0].T + first[1], 0).T
+            found = np.maximum(_along(found, *second), 0) + found
+            total += float(_along(found, *last).max())
+        return float(1 / (1 + np.exp(-total / len(self.nets))))
+
+
+class HeyEar:
+    """"Hey Pyn" recognised by its sound: what Whisper `base` makes of the last three seconds, read by a
+    small network of our own (beyin_v3_uyandirma). A few hundredths of a second a look, where Whisper
+    writing the same sound took most of a second and got the name wrong half the time."""
+
+    def __init__(self, model):
+        self.model, self.net = model, HeyNet()
+
+    def score(self, sound):
+        import ctranslate2
+        import numpy as np
+        heard = np.zeros(3 * RATE, dtype='float32')
+        last = np.asarray(sound, dtype='float32')[-len(heard):]
+        if len(last):
+            heard[-len(last):] = last
+        spectrum = np.ascontiguousarray(self.model.feature_extractor(heard)[None, :, :300])
+        made = self.model.model.encode(ctranslate2.StorageView.from_array(spectrum), to_cpu=True)
+        return self.net.score(np.array(made)[0].reshape(self.net.frames, -1, self.net.size).mean(1))
+
+
+def hey_ear(config, what, model, checker, report=None):
+    """What recognises "Hey Pyn" (HeyEar), on the processor whatever writes the dictation; None where
+    it is not a wake phrase or cannot be had, and Whisper's writing decides as before."""
+    if not ses.hey_wanted(config):
+        return None
+    try:
+        if checker is None:
+            checker = model if what.startswith(ses.CHECK_MODEL + ' (işlemci') else _open(ses.CHECK_MODEL, 'cpu', 'int8', report)
+        ear = HeyEar(checker)
+        if ear.score(_silence()) > ses.HEY_SURE:  # its first look, not paid for by the first "Hey Pyn"
+            raise RuntimeError('hears it in silence')
+        return ear
+    except Exception as exc:
+        log('uyandırma: "Hey Pyn" sesinden tanınamayacak, yazılışına bakılacak (%s: %s)' % (type(exc).__name__, str(exc)[:200]))
+        return None
+
+
 def release(model):
     """whisper.cpp's server stops with the helper; faster-whisper's model needs nothing."""
     if isinstance(model, Server):
@@ -3229,8 +3340,11 @@ FEED_FILE = 'akis.json'
 # How long the app has to say who it is once connected, and the most one of its messages may hold.
 FEED_HELLO_SN, FEED_MOST = 2.0, 1 << 20
 # Asked for sound and none came in this long: the app cannot record now (Windows' privacy setting,
-# no microphone, a renderer that died); the helper's own microphone for FEED_REST_SN.
-FEED_START_SN, FEED_REST_SN = 3.0, 60.0
+# no microphone, a renderer that died); the helper's own microphone for FEED_REST_SN, twice as long
+# each time it fails again, up to FEED_REST_MOST_SN: the wake listener goes back to it after that.
+FEED_START_SN, FEED_REST_SN, FEED_REST_MOST_SN = 3.0, 60.0, 900.0
+# How long the wake listener waits for a running app to connect before it opens the microphone itself.
+FEED_WAIT_SN = 8.0
 
 
 class FeedStream:
@@ -3269,7 +3383,7 @@ class AppFeed:
         self.port = self.server.getsockname()[1]
         self.guard, self.sending = threading.Lock(), threading.Lock()
         self.conn, self.listeners, self.microphone = None, [], None
-        self.device, self.asked, self.resting_until = '', None, 0.0
+        self.device, self.asked, self.resting_until, self.rest = '', None, 0.0, FEED_REST_SN
         self.closed = False
         threading.Thread(target=self._accept, daemon=True).start()
 
@@ -3277,6 +3391,22 @@ class AppFeed:
         """Whether a recording begun now takes the app's sound: it is connected and has not failed lately."""
         with self.guard:
             return self.conn is not None and now() >= self.resting_until
+
+    def connected(self):
+        """Whether the app is there at all, able to record now or not."""
+        with self.guard:
+            return self.conn is not None
+
+    def again(self):
+        """Another microphone came: the app may be able to record now, whatever it said before."""
+        with self.guard:
+            self.resting_until, self.rest = 0.0, FEED_REST_SN
+
+    def _rest(self):
+        # Under the guard: the app could not record. How long it is left alone, in seconds.
+        seconds, self.rest = self.rest, min(self.rest * 2, FEED_REST_MOST_SN)
+        self.resting_until = now() + seconds
+        return seconds
 
     def stream(self, callback, microphone=None):
         return FeedStream(self, callback, microphone)
@@ -3298,8 +3428,7 @@ class AppFeed:
                 return
             if self.asked is not None and now() - self.asked > FEED_START_SN:
                 # Asked, and nothing came: the next recording opens the microphone itself.
-                self.resting_until = now() + FEED_REST_SN
-                log('uygulamanın mikrofonundan ses gelmedi; %d sn yardımcının kendi mikrofonu' % FEED_REST_SN)
+                log('uygulamanın mikrofonundan ses gelmedi; %d sn yardımcının kendi mikrofonu' % self._rest())
             self.asked = None
         self._say(ac=False)
 
@@ -3422,7 +3551,7 @@ class AppFeed:
         with self.guard:
             if self.conn is not conn:
                 return
-            self.asked = None
+            self.asked, self.rest = None, FEED_REST_SN
             listeners = list(self.listeners)
         for take in listeners:
             take(block, len(block), None, None)
@@ -3439,8 +3568,8 @@ class AppFeed:
                 self.device = word['aygit'][:120]
         if word.get('hata'):
             with self.guard:
-                self.resting_until = now() + FEED_REST_SN
-            log('uygulama kaydedemedi (%s); %d sn yardımcının kendi mikrofonu' % (str(word['hata'])[:120], FEED_REST_SN))
+                seconds = self._rest()
+            log('uygulama kaydedemedi (%s); %d sn yardımcının kendi mikrofonu' % (str(word['hata'])[:120], seconds))
 
 
 def feed_file():
@@ -3817,6 +3946,60 @@ class PushFeed:
             self.listeners = []
 
 
+# Whether somebody speaks is asked of Silero's voice detector, which faster-whisper brings for its own
+# use. Loudness alone (five times the room's noise) took a sentence's quiet end for silence: with a
+# fan on, 33 of 60 recorded people lost the end of their sentence, and from a microphone further away
+# a third of what they said was never written (23 December). SURE begins speech, STILL carries it on.
+SPEECH_SURE, SPEECH_STILL = 0.5, 0.35
+SPEECH_BLOCK, SPEECH_BEFORE = 512, 64  # samples it reads at a time, and of those before them
+# A voice this much below the one dictating is somebody else's: a television, the next room.
+SPEECH_FAR = 0.06
+SPEECH_NET = None  # open_ear
+
+
+class Ear:
+    """Whether somebody speaks in a sound that comes in blocks of any size, as Silero's detector hears it."""
+
+    def __init__(self, net):
+        import numpy as np
+        self.net, self.speaking = net, False
+        self.rest = np.zeros(SPEECH_BEFORE, dtype='float32')
+        self.memory = [np.zeros((1, 1, 128), dtype='float32')] * 2
+
+    def hears(self, sound):
+        import numpy as np
+        self.rest = np.concatenate([self.rest, np.asarray(sound, dtype='float32')])
+        while len(self.rest) >= SPEECH_BEFORE + SPEECH_BLOCK:
+            said, *self.memory = self.net.run(None, {
+                'input': self.rest[None, :SPEECH_BEFORE + SPEECH_BLOCK], 'h': self.memory[0], 'c': self.memory[1]})
+            self.rest = self.rest[SPEECH_BLOCK:]
+            self.speaking = float(np.ravel(said)[0]) > (SPEECH_STILL if self.speaking else SPEECH_SURE)
+        return self.speaking
+
+
+def open_ear():
+    """Silero's voice detector from faster-whisper's own files, tried once. Where it cannot be had
+    (another faster-whisper, no onnxruntime), loudness decides as before; isci.log says so."""
+    global SPEECH_NET
+    import importlib.util
+    try:
+        import numpy as np
+        import onnxruntime
+        place = importlib.util.find_spec('faster_whisper').submodule_search_locations[0]  # found, not imported: that takes seconds
+        options = onnxruntime.SessionOptions()
+        options.inter_op_num_threads = options.intra_op_num_threads = 1
+        options.log_severity_level = 4
+        # Its bytes, not its path: the folder may have letters the library cannot open.
+        net = onnxruntime.InferenceSession(sorted(Path(place, 'assets').glob('silero_vad*.onnx'))[-1].read_bytes(),
+                                           sess_options=options, providers=['CPUExecutionProvider'])
+        if Ear(net).hears(np.zeros(RATE, dtype='float32')):
+            raise RuntimeError('hears speech in silence')
+        SPEECH_NET = net
+    except Exception as exc:
+        log('konuşma algılayıcısı açılamadı, ses yüksekliğine bakılıyor (%s: %s)' % (type(exc).__name__, str(exc)[:200]))
+    return SPEECH_NET is not None
+
+
 class Recorder:
     """The microphone into memory, with its level and whether someone has spoken.
 
@@ -3828,7 +4011,8 @@ class Recorder:
     def __init__(self, config):
         self.config = config
         self.stream = None
-        self.level = 0.0
+        self.level = self.loudest = self.near = 0.0
+        self.floor, self.loud, self.ear = 1.0, 0, None
         self.held = self.held_since = None
         self.guard = threading.Lock()  # the stream's thread appends while the loop cuts
         self._sentence(now())
@@ -3839,6 +4023,8 @@ class Recorder:
         self.chunks, self.count, self.run_from = [], 0, 0
         self.spoke, self.started, self.last_voice = False, at, at
         self.voice_from = self.voice_to = self.seed_to = None
+        if self.ear is None and SPEECH_NET is not None:
+            self.ear = Ear(SPEECH_NET)  # it was still being opened when the last sentence began
 
     def start(self, on_chunk=None, held=False):
         """The microphone open. `held`: what it records is held back until `go_on` gives the sound
@@ -3850,6 +4036,8 @@ class Recorder:
             import sounddevice as sd
         self.from_app = use_feed  # the wake listener waits longer for the app's first sound (wake_stall)
         self.level, self.floor, self.loud = 0.0, 1.0, 0
+        self.loudest = self.near = 0.0  # the voice dictating, and what is heard now, over a few blocks
+        self.ear = None
         self._sentence(now())
         self.on_chunk = on_chunk
         self.held = [] if held else None
@@ -3881,9 +4069,7 @@ class Recorder:
         self.chunks.append(data)
         self.count += len(data)
         self.level = float(abs(data).max()) if len(data) else 0.0
-        self.floor = min(rms, self.floor * 1.02 + 1e-6)
-        # Clearly above the room's noise: speech. Low enough for a headset mic with little gain.
-        if rms > max(0.0025, self.floor * 5):
+        if self._speech_in(data, rms):
             self.loud += 1
             if self.loud == 1:
                 self.run_from = at
@@ -3895,6 +4081,19 @@ class Recorder:
             self.last_voice = now()
         else:
             self.loud = 0
+
+    def _speech_in(self, data, rms):
+        """Whether this block is the person speaking."""
+        self.floor = min(rms, self.floor * 1.02 + 1e-6)
+        if self.ear is None:
+            # Clearly above the room's noise. Low enough for a headset mic with little gain.
+            return rms > max(0.0025, self.floor * 5)
+        share = min(1.0, len(data) / (0.15 * RATE))
+        self.near += (rms - self.near) * share
+        if not self.ear.hears(data[:, 0]):
+            return False
+        self.loudest = max(self.loudest, self.near)
+        return self.near >= self.loudest * SPEECH_FAR
 
     def go_on(self, before=None):
         """A held stream (start(held=True)) records from `before` on: that sound (samples), then
@@ -3977,11 +4176,20 @@ class Wake:
         self.recent, self.kept = collections.deque(), 0
         self.text, self.last_seen = '', ''
         self.recorder = Recorder(config)
+        self.looking = False  # "Hey Pyn" is recognised by its sound (HeyEar), and not a candidate here
+        self._quiet()
+
+    def _quiet(self):
+        # Where it is in the sound and how long nobody has spoken, in samples, and when to look for
+        # "Hey Pyn": (the sample, how sure, how long ago the phrase may have ended).
+        self.at, self.silent, self.looks = 0, RATE, []
+        self.ear = Ear(SPEECH_NET) if SPEECH_NET is not None else None
 
     def start(self):
         self.recognizer.Reset()
         self.recent.clear()
         self.kept = 0
+        self._quiet()
         self.last_audio = self.last_sound = now()
         self.sounded = False  # more than digital silence has come since it opened: it really hears
         self.came = False  # anything at all has come from this stream
@@ -4017,6 +4225,11 @@ class Wake:
     def running(self):
         return self.recorder.stream is not None
 
+    @property
+    def from_app(self):
+        """Whether it hears the desktop app's microphone, not one the helper opened."""
+        return bool(getattr(self.recorder, 'from_app', False))
+
     def _keep(self, item):
         # item: (when it came, the block)
         self.recent.append(item)
@@ -4042,6 +4255,31 @@ class Wake:
         self.recognizer.Reset()
         self.recent.clear()
         self.kept = 0
+        self._quiet()
+
+    def _follow(self, sound):
+        """Where somebody begins to speak after a moment's quiet: "Hey Pyn" is looked for there too."""
+        self.at += len(sound)
+        if self.ear is None:
+            if SPEECH_NET is None:
+                return
+            self.ear = Ear(SPEECH_NET)
+        if not self.ear.hears(sound):
+            self.silent += len(sound)
+            return
+        if self.silent >= 0.3 * RATE:
+            self.looks += [(self.at + int(after * RATE), ses.HEY_START_SURE, after - 0.6) for after in ses.HEY_START_SN]
+        self.silent = 0
+
+    def look(self):
+        """The sound "Hey Pyn" is to be looked for in now, how sure that must be and how long ago the phrase
+        may have ended: `(samples, sure, seconds)`; None while there is nothing to look at."""
+        due = [one for one in self.looks if one[0] <= self.at]
+        if not due:
+            return None
+        self.looks = [one for one in self.looks if one[0] > self.at]
+        # What it has listened to so far: blocks that came since are left for `heard`.
+        return join_audio(*[chunk[:, 0] for _at, chunk in self.recent]), min(one[1] for one in due), max(one[2] for one in due)
 
     def heard(self, seen=None):
         """What the small model made of what arrived since the last call: 'soz', 'aday' or None
@@ -4054,6 +4292,8 @@ class Wake:
                 return None
             self._keep(item)
             chunk = item[1]
+            if self.looking:
+                self._follow(chunk[:, 0])
             pcm = (np.clip(chunk[:, 0], -1, 1) * 32767).astype('<i2').tobytes()
             if self.recognizer.AcceptWaveform(pcm):
                 text = json.loads(self.recognizer.Result()).get('text', '')
@@ -4067,6 +4307,9 @@ class Wake:
             if verdict:
                 self.text, self.last_seen = text, ''
                 self.recognizer.Reset()
+                if self.looking and ses.wake_verdict(text, ses.HEY_PHRASE):
+                    self.looks += [(self.at + int(after * RATE), ses.HEY_SURE, after + 0.1) for after in ses.HEY_AFTER_SN]
+                    continue
                 return verdict
 
 
@@ -4154,7 +4397,10 @@ def serve(state, config, lines=None):
             warm(checker, config, ses.CHECK_MODEL + ' (işlemci)', lock)  # nor does the first "Hey Pyn" pay for its
             loaded['checker'] = checker
             log('süre: uyandırmayı %s doğrular, %.1f sn' % (ses.CHECK_MODEL, now() - started))
-        out(olay='denetci', hazir=checker is not None)
+        ear = hey_ear(config, what, model, checker, downloading)
+        if ear is not None:
+            loaded['hey'] = ear
+        out(olay='denetci', hazir=checker is not None or ear is not None)
 
     # The wake listener's small model, loaded on a thread of its own: loading it here kept every
     # command waiting, and it was not begun until the dictation's model was ready (the review of
@@ -4177,6 +4423,9 @@ def serve(state, config, lines=None):
                 written.put(dict(job, metin=''))
                 continue
             try:
+                if job['is'] == 'bak' or (job['is'] == 'dogrula' and job.get('hey') and 'hey' in loaded):
+                    written.put(dict(job, puan=loaded['hey'].score(job['audio']), metin=''))
+                    continue
                 checking = job['is'] == 'dogrula'
                 model = loaded.get('checker', loaded['model']) if checking else loaded['model']
                 started = now()
@@ -4199,6 +4448,19 @@ def serve(state, config, lines=None):
     # When the wake listener may try its microphone again, how long it waits after the next trouble;
     # `broken`: its small model would not load, tried again when the phrase or the switch changes.
     wake_retry = {'at': 0.0, 'wait': 5.0, 'failed': False, 'broken': False}
+    app_since = [None]  # since when the wake listener waits for the running app to connect
+
+    def app_awaited(moment):
+        """Whether the app runs and is about to connect: it looks for this helper every second or so.
+        Begun before that, the listener opened the microphone itself, Windows' indicator said "Python"
+        for as long as it listened, and at the computer's start it could be a microphone that heard
+        nothing until listening was switched off and on (the user, 23 December)."""
+        if FEED is None or FEED.connected() or not ses.app_runs():
+            app_since[0] = None
+            return False
+        if app_since[0] is None:
+            app_since[0] = moment
+        return moment - app_since[0] < FEED_WAIT_SN
     # What the listener was last told of the wake listener (`uyandirma`), so each change is said once.
     wake_said = [None]
 
@@ -4249,12 +4511,16 @@ def serve(state, config, lines=None):
                 wake.stop()
             # The two streams heard the same moment while both were open: the wake listener's
             # sound is taken up to where the dictation's own begins, not twice.
-            checking['clip'], before = split_clip(wake.clip(until=recorder.held_since))
+            clip = wake.clip(until=recorder.held_since)
+            # "Hey Pyn" already recognised: all that was said since goes in, however long the look took.
+            checking['clip'], before = split_clip(clip, now() - checking['bitti']) if 'bitti' in checking else split_clip(clip)
             recorder.go_on(before)
         mode, turn = 'kayit', turn + 1
         turns[turn] = {'continuous': continuous, 'woke': woke, 'first': True, 'checking': checking}
         if checking is None:
             out(olay='dinliyor', mikrofon=_device_name(config), tur=turn)
+        elif 'bitti' in checking:
+            confirmed()
         else:
             # Heard, and being checked: a light word at once, for the tray to show while the check
             # takes its time. 'hazirlaniyor' while the model is still loading: the check waits for
@@ -4263,15 +4529,23 @@ def serve(state, config, lines=None):
             out(olay='duydu', durum='hazirlaniyor' if checking['bekledi'] else 'bakiyor', tur=turn)
         return True
 
-    def confirmed():
-        heard = turns[turn]['checking'].get('duydu')
-        turns[turn]['checking'] = None
-        # Nothing said after the phrase yet (the window waited for): its own last word was cut as a
-        # sentence at once and written on its own, ahead of the first one said, and "Pin." could be
-        # the note (1 November). It is let go, and the sentence begins with what is said now.
+    def settle():
+        turns[turn]['yerles'] = None
         if recorder.phrase_only():
             recorder.cut()
             log('uyandırma: sözün kendisi yazılmadı, söylenecek olan bekleniyor')
+
+    def confirmed():
+        heard, known = turns[turn]['checking'].get('duydu'), 'bitti' in turns[turn]['checking']
+        turns[turn]['checking'] = None
+        # Nothing said after the phrase yet (the window waited for): its own last word was cut as a
+        # sentence at once and written on its own, ahead of the first one said, and "Pin." could be
+        # the note (1 November). It is let go, and the sentence begins with what is said now. Recognised
+        # by its sound, the phrase has only just ended: whether more follows it is seen in a moment.
+        if known:
+            turns[turn]['yerles'] = now() + PHRASE_TAIL_SN + 0.1
+        else:
+            settle()
         out(olay='dinliyor', mikrofon=_device_name(config), tur=turn)
         # When the phrase was heard (`duydu_at`, the epoch's seconds), for the listener to time the
         # window it opens from it (uyandirma_pencere); how long Whisper's check took, here.
@@ -4313,16 +4587,25 @@ def serve(state, config, lines=None):
     def back(result):
         """What Whisper wrote, said, in the order it was said."""
         nonlocal mode
+        if 'hata' in result and (result['is'] == 'bak' or result.get('hey')) and loaded.pop('hey', None) is not None:
+            log('uyandırma: "Hey Pyn" sesinden tanınamadı, yazılışına bakılacak (%s)' % result['hata'][:200])
+        if result['is'] == 'bak':
+            if result.get('puan', 0) > result['emin'] and mode == 'bos' and wake_on and wake is not None and wake.running:
+                log('uyandırma: "Hey Pyn" sesinden tanındı (%.2f)' % result['puan'])
+                begin(continuous=True, woke=True, checking={'sent': True, 'duydu': result['bakildi'], 'bitti': result['bitti']})
+            return
         info, own = turns.get(result['turn']), result['turn'] == turn
         if info is None:
             return
         if result['is'] == 'dogrula':
             if own and mode == 'kayit' and info['checking'] is not None:
-                if 'hata' not in result and ses.wake_heard(result['metin'], config['uyandirma_sozu']):
-                    log('uyandırma: küçük model "%s" duydu, Whisper doğruladı' % wake.text)
+                by = 'sesi' if 'puan' in result else 'Whisper'
+                if 'hata' not in result and (result['puan'] > ses.HEY_SURE if 'puan' in result
+                                             else ses.wake_heard(result['metin'], config['uyandirma_sozu'])):
+                    log('uyandırma: küçük model "%s" duydu, %s doğruladı' % (wake.text, by))
                     confirmed()
                 else:
-                    log('uyandırma: küçük model "%s" duydu, Whisper doğrulamadı' % wake.text)
+                    log('uyandırma: küçük model "%s" duydu, %s doğrulamadı' % (wake.text, by))
                     drop()
             return
         if 'hata' in result:
@@ -4440,11 +4723,13 @@ def serve(state, config, lines=None):
                     # Said to be waiting for the model, which is here now: the sign says what is being
                     # done, where it kept saying "still getting ready" through the check (R2N-4).
                     out(olay='duydu', durum='bakiyor', tur=turn)
-                jobs.put({'is': 'dogrula', 'turn': turn, 'audio': checking['audio'], 'son': False})
+                jobs.put({'is': 'dogrula', 'turn': turn, 'audio': checking['audio'], 'son': False, 'hey': checking.get('hey')})
             elif not checking['sent'] and moment - recorder.started > WAKE_MODEL_WAIT_SN:
                 log('uyandırma: söz duyuldu, model %d sn içinde hazır olmadı; bırakıldı' % WAKE_MODEL_WAIT_SN)
                 drop()
         elif mode == 'kayit':
+            if turns[turn].get('yerles') and moment >= turns[turn]['yerles']:
+                settle()
             if moment - last_level >= 0.1:
                 last_level = moment
                 # `konusma`: speech above the room's noise, which a quiet microphone has too.
@@ -4488,6 +4773,14 @@ def serve(state, config, lines=None):
             try:
                 if wake is None:
                     pass  # its small model would not load: said above
+                elif not wake.running and app_awaited(moment):
+                    pass
+                elif wake.running and FEED is not None and wake.from_app != FEED.usable():
+                    # The app connected, or can record again: the microphone is its from now on. Or it no
+                    # longer can: the helper's own, at once.
+                    log('uyandırma: mikrofonu artık %s tutuyor' % ('uygulama' if FEED.usable() else 'yardımcı'))
+                    wake.stop()
+                    wake_retry['at'] = moment
                 elif not wake.running:
                     wake.start()
                     inputs.update(seen=_inputs_now(), at=moment)
@@ -4501,6 +4794,8 @@ def serve(state, config, lines=None):
                     # wake phrase was switched off and on. Opened again on the microphone now.
                     log('uyandırma: Windows\'un mikrofonu değişti; yeniden açılıyor')
                     wake.stop()
+                    if FEED is not None:
+                        FEED.again()
                     _refresh_audio()
                 elif wake.stalled(moment):
                     # A headset that went away, a device that is not the microphone, or one Windows
@@ -4521,8 +4816,16 @@ def serve(state, config, lines=None):
                     # Whatever the small model heard, the phrase whole or only "not al", Whisper
                     # checks it before a window opens: held to a grammar, the small model takes
                     # talk for the phrase (seen during a game), and a window must not open over it.
+                    # "Hey Pyn" is looked for in the listener's own sound instead (HeyEar): nothing is
+                    # shown and no other stream opened for the many times it was only talk.
+                    wake.looking = 'hey' in loaded and ses.hey_wanted(config)
                     if wake.heard():
-                        begin(continuous=True, woke=True, checking={'sent': False})
+                        begin(continuous=True, woke=True, checking={
+                            'sent': False, 'hey': bool(ses.wake_verdict(wake.text, ses.HEY_PHRASE))})
+                    look = wake.look() if wake.looking and mode == 'bos' else None
+                    if look is not None:
+                        jobs.put({'is': 'bak', 'turn': None, 'son': False, 'audio': look[0], 'emin': look[1],
+                                  'bakildi': now(), 'bitti': now() - look[2]})
             except Exception as exc:
                 # The microphone could not be opened (a wireless headset not ready as Windows signs
                 # in). It used to switch the wake phrase off until always-listen was switched off and
@@ -4546,7 +4849,9 @@ def trial_wake(state, config, seconds):
     and, for a heard "not al", what Whisper writes and whether the window would open."""
     model, what = load_model(state, config)
     try:
-        wake = Wake(state, config)
+        open_ear()
+        wake, ear = Wake(state, config), hey_ear(config, what, model, None)
+        wake.looking = ear is not None
         out(olay='dinliyor', model=what, soz=config['uyandirma_sozu'], sn=seconds, mikrofon=_device_name(config))
         wake.start()
         deadline = now() + seconds
@@ -4561,6 +4866,12 @@ def trial_wake(state, config, seconds):
                 out(olay='karar', karar='aday', duyulan=wake.text, whisper=text,
                     uyanir=ses.wake_heard(text, config['uyandirma_sozu']))
                 wake.forget()
+            look = wake.look() if wake.looking else None
+            if look is not None:
+                sure = ear.score(look[0])
+                out(olay='karar', karar='bakis', puan=round(sure, 2), uyanir=sure > look[1])
+                if sure > look[1]:
+                    wake.forget()
             time.sleep(0.05)
         wake.stop()
     finally:
@@ -4741,12 +5052,15 @@ class Side:
 
     def __init__(self):
         self.floor = MEET_FLOOR
+        self.ear = None
         self._begin(0.0)
 
     def _begin(self, at, rest=None):
         """A new piece from `at` (seconds into the meeting) on; `rest`, sound of it already heard."""
         self.began, self.blocks, self.levels, self.count = at, [], [], 0
         self.loud, self.run_from, self.voice_from, self.voice_to = 0, 0, None, None
+        if self.ear is None and SPEECH_NET is not None:
+            self.ear = Ear(SPEECH_NET)
         if rest is not None:
             for start in range(0, len(rest), MEET_BLOCK):
                 self._hear(rest[start:start + MEET_BLOCK])
@@ -4759,7 +5073,7 @@ class Side:
         self.levels.append(level)
         self.count += len(block)
         self.floor = min(level, self.floor * 1.02 + 1e-6)
-        if level > max(0.0025, self.floor * 5):
+        if self.ear.hears(block) if self.ear is not None else level > max(0.0025, self.floor * 5):
             self.loud += 1
             if self.loud == 1:
                 self.run_from = at
@@ -4967,7 +5281,9 @@ def main(argv=None):
             model, what = load_model(state, config, downloading, fetching=os.environ.get(ses.LAST_TRY_ENV) != '1')
             # Fetched now, with the model, not when the listener first starts. One that would not come
             # was only in isci.log: `kur` said it was ready and every "Hey Pyn" waited on the big model.
-            if checker_wanted(what) and checker_for(config, what, downloading) is None:
+            checker = checker_for(config, what, downloading)
+            if ((checker_wanted(what) and checker is None)
+                    or (ses.hey_wanted(config) and hey_ear(config, what, model, checker, downloading) is None)):
                 print(json.dumps({'dogrulayici': 'yok'}), flush=True)
             if '(ekran kartı' in what:
                 # How long the card takes for a second of sound, its pipelines built: one slower than
@@ -4982,6 +5298,7 @@ def main(argv=None):
         print(what, flush=True)
         return 0
     if args.dene:
+        open_ear()
         model, what = load_model(state, config)
         try:
             recorder = Recorder(config)
@@ -4998,6 +5315,8 @@ def main(argv=None):
         return trial_wake(state, config, args.dene_uyandirma)
     if dosya:
         return transcribe_path(state, config, dosya)
+    # Beside the start, not before it: until it is there loudness decides, and nobody waits for it.
+    threading.Thread(target=open_ear, daemon=True).start()
     if args.sohbet:
         return converse(state, config)
     if args.toplanti:
