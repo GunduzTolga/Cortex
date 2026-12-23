@@ -1,62 +1,24 @@
 """“Hey Pyn”i yazısından değil sesinden tanıyan küçük ağ. Ağırlıklar ÜRETİLMİŞ VERİ, elle düzenleme.
 
 Whisper `base` modelinin sesten çıkardığı özelliklere bakar (3 saniye: 75 an, 512 sayı) ve sözün orada
-olma olasılığını söyler. Üç küçük ağın ortalamasıdır, numpy ile çalışır. Nasıl eğitildiği ve ölçümler:
+olma olasılığını söyler. Üç küçük ağın ortalamasıdır; hesabı ses yardımcısı yapar (beyin_v3_ses, HeyNet). Nasıl eğitildiği ve ölçümler:
 docs/superpowers/specs/2026-12-23-hey-pyn-design.md
 
 Eğitim sesleri: Supertonic ve Piper `en_US-libritts_r` ile üretilen sözler (LibriTTS-R, CC BY 4.0) ve
 Google FLEURS Türkçe kayıtları (CC BY 4.0). Hiçbir kullanıcının sesi yok.
 """
 import base64
-import functools
 import zlib
 
 FRAMES, SIZE = 75, 512  # Whisper base'in 3 saniyeden çıkardığı
 NETS, HIDDEN, NEAR, WIDE = 3, 32, 5, 11
 
 
-@functools.lru_cache(maxsize=1)
-def _weights():
-    import numpy as np
-    raw, at = zlib.decompress(base64.b85decode(''.join(DATA.split()))), 0
-
-    def take(kind, *shape):
-        nonlocal at
-        count = int(np.prod(shape))
-        found = np.frombuffer(raw, kind, count, at)
-        at += found.nbytes
-        return found.reshape(shape).astype('float32')
-
-    def layer(*shape):
-        # Whole numbers with a scale a row: a quarter of the size, the same answers.
-        whole, scale, bias = take('i1', *shape), take('<f4', shape[0]), take('<f4', shape[0])
-        return whole * scale.reshape((-1,) + (1,) * (len(shape) - 1)), bias
-
-    mean, spread = take('<f2', SIZE), take('<f2', SIZE)
-    nets = [(layer(HIDDEN, SIZE), layer(HIDDEN, HIDDEN, NEAR), layer(1, HIDDEN, WIDE)) for _ in range(NETS)]
-    if at != len(raw):
-        raise ValueError('uyandırma ağının verisi bozuk')
-    return mean, spread, nets
-
-
-def _along(sound, weight, bias):
-    """A convolution over time, the length kept."""
-    import numpy as np
-    width = weight.shape[2]
-    padded = np.pad(sound, ((0, 0), (width // 2, width // 2)))
-    return np.einsum('ctk,dck->dt', np.lib.stride_tricks.sliding_window_view(padded, width, axis=1), weight) + bias[:, None]
-
-
-def score(features):
-    """How likely “Hey Pyn” is in the sound, 0 to 1, from Whisper base's features of it (FRAMES, SIZE)."""
-    import numpy as np
-    mean, spread, nets = _weights()
-    seen, total = (np.asarray(features, dtype='float32') - mean) / spread, 0.0
-    for first, second, last in nets:
-        found = np.maximum(seen @ first[0].T + first[1], 0).T
-        found = np.maximum(_along(found, *second), 0) + found
-        total += float(_along(found, *last).max())
-    return float(1 / (1 + np.exp(-total / len(nets))))
+def numbers():
+    """The networks' numbers as bytes: the features' mean and spread (float16), then for each network its three
+    layers, each as whole numbers (int8), a scale a row and the bias (float32). The voice helper reads them
+    (HeyNet): it has numpy, the engine uses only Python's own library."""
+    return zlib.decompress(base64.b85decode(''.join(DATA.split())))
 
 
 DATA = '''

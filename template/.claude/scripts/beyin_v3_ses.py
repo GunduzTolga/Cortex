@@ -2999,14 +2999,58 @@ def checker_for(config, what, report=None):
         return None
 
 
+def _along(sound, weight, bias):
+    """A convolution over time, the length kept."""
+    import numpy as np
+    width = weight.shape[2]
+    padded = np.pad(sound, ((0, 0), (width // 2, width // 2)))
+    return np.einsum('ctk,dck->dt', np.lib.stride_tricks.sliding_window_view(padded, width, axis=1), weight) + bias[:, None]
+
+
+class HeyNet:
+    """The small networks that know "Hey Pyn" by its sound; their numbers are in beyin_v3_uyandirma."""
+
+    def __init__(self):
+        import beyin_v3_uyandirma as net
+        import numpy as np
+        self.frames, self.size = net.FRAMES, net.SIZE
+        raw, at = net.numbers(), 0
+
+        def take(kind, *shape):
+            nonlocal at
+            found = np.frombuffer(raw, kind, int(np.prod(shape)), at)
+            at += found.nbytes
+            return found.reshape(shape).astype('float32')
+
+        def layer(*shape):
+            # Whole numbers with a scale a row: a quarter of the size, the same answers.
+            whole, scale, bias = take('i1', *shape), take('<f4', shape[0]), take('<f4', shape[0])
+            return whole * scale.reshape((-1,) + (1,) * (len(shape) - 1)), bias
+
+        self.mean, self.spread = take('<f2', net.SIZE), take('<f2', net.SIZE)
+        self.nets = [(layer(net.HIDDEN, net.SIZE), layer(net.HIDDEN, net.HIDDEN, net.NEAR), layer(1, net.HIDDEN, net.WIDE))
+                     for _ in range(net.NETS)]
+        if at != len(raw):
+            raise ValueError('uyandırma ağının verisi bozuk')
+
+    def score(self, features):
+        """How likely "Hey Pyn" is in the sound, 0 to 1, from Whisper base's features of it (frames, size)."""
+        import numpy as np
+        seen, total = (np.asarray(features, dtype='float32') - self.mean) / self.spread, 0.0
+        for first, second, last in self.nets:
+            found = np.maximum(seen @ first[0].T + first[1], 0).T
+            found = np.maximum(_along(found, *second), 0) + found
+            total += float(_along(found, *last).max())
+        return float(1 / (1 + np.exp(-total / len(self.nets))))
+
+
 class HeyEar:
     """"Hey Pyn" recognised by its sound: what Whisper `base` makes of the last three seconds, read by a
     small network of our own (beyin_v3_uyandirma). A few hundredths of a second a look, where Whisper
     writing the same sound took most of a second and got the name wrong half the time."""
 
     def __init__(self, model):
-        import beyin_v3_uyandirma as net
-        self.model, self.net = model, net
+        self.model, self.net = model, HeyNet()
 
     def score(self, sound):
         import ctranslate2
@@ -3017,7 +3061,7 @@ class HeyEar:
             heard[-len(last):] = last
         spectrum = np.ascontiguousarray(self.model.feature_extractor(heard)[None, :, :300])
         made = self.model.model.encode(ctranslate2.StorageView.from_array(spectrum), to_cpu=True)
-        return self.net.score(np.array(made)[0].reshape(self.net.FRAMES, -1, self.net.SIZE).mean(1))
+        return self.net.score(np.array(made)[0].reshape(self.net.frames, -1, self.net.size).mean(1))
 
 
 def hey_ear(config, what, model, checker, report=None):

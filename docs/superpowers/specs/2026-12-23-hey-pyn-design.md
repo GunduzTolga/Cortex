@@ -37,7 +37,7 @@ ister, ses modeli onların sunucusunda eğitiliyor).
 ## Ağ
 
 512 → 32 → zaman boyunca 5'lik evrişim (artık bağlantılı) → 11'lik evrişim → en yüksek an → olasılık. Üç ağın ortalaması,
-8 bit ağırlıklarla 69 KB. numpy ile bir bakış 2 ms; kodlayıcıyla birlikte 60–170 ms (tek işlemci çekirdeği).
+8 bit ağırlıklarla 69 KB. Hesap ses yardımcısında numpy ile yapılır (motorun kendisi yalnız Python kütüphanesini kullanır), bir bakış 2 ms; kodlayıcıyla birlikte 60–170 ms (tek işlemci çekirdeği).
 
 Eğitim: 7.071 aday (1.759'u söz).
 

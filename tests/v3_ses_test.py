@@ -4543,11 +4543,10 @@ class RecorderTest(unittest.TestCase):
         self.assertEqual(wake.heard(), 'aday', '"Pyn, not al" is Whisper\'s to check, as before')
 
     def test_the_networks_own_numbers_open_and_hear_nothing_in_nothing(self):
-        import beyin_v3_uyandirma as net
-        self.assertLess(net.score(self.np.zeros((net.FRAMES, net.SIZE), dtype='float32')), 0.5)
-        mean, spread, nets = net._weights()
-        self.assertLess(net.score(self.np.tile(mean, (net.FRAMES, 1))), 0.5)
-        self.assertEqual((len(nets), mean.shape, float(spread.min()) > 0), (net.NETS, (net.SIZE,), True))
+        net = self.helper.HeyNet()
+        self.assertLess(net.score(self.np.zeros((net.frames, net.size), dtype='float32')), 0.5)
+        self.assertLess(net.score(self.np.tile(net.mean, (net.frames, 1))), 0.5)
+        self.assertEqual((len(net.nets), net.mean.shape, float(net.spread.min()) > 0), (3, (512,), True))
 
     def test_a_click_is_not_speech_and_nothing_said_is_kept_whole(self):
         recorder = self.helper.Recorder(dict(ses.DEFAULTS))
