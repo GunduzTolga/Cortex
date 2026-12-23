@@ -54,7 +54,12 @@ def _read_only(path):
 
 
 def _safe_replace(source, destination):
-    """os.replace, retried briefly only for a Windows sharing violation.
+    """os.replace with the retries of _retry_sharing."""
+    _retry_sharing(os.replace, source, destination)
+
+
+def _retry_sharing(operation, source, destination):
+    """A rename, retried briefly only for a Windows sharing violation.
 
     An antivirus scan, the search indexer or an editor can hold the target open for a few
     milliseconds there (WinError 5/32/33): four retries, 225 ms in all. A POSIX
@@ -64,7 +69,7 @@ def _safe_replace(source, destination):
     attempts = 5 if os.name == 'nt' else 1
     for attempt in range(attempts):
         try:
-            os.replace(source, destination)
+            operation(source, destination)
             return
         except PermissionError as exc:
             if (attempt == attempts - 1 or getattr(exc, 'winerror', None) not in (5, 32, 33)
@@ -98,7 +103,37 @@ def as_on_disk(root, source, names=os.listdir, same=os.path.samefile):
     return '/'.join([*spelled, name])
 
 
-def atomic(path, text):
+def publish_new(staged, path):
+    """Give a complete file in the same folder its final name, or raise FileExistsError.
+
+    Obsidian, Yakala and sync clients do not take the note writer's lock. A name one of them used
+    after the last check is never replaced, and a reader sees nothing or the whole file.
+    From AvenoxBeyin 3.30.0, MIT License, Copyright (c) 2026 Avenox.
+    """
+    if os.name == 'nt':
+        _retry_sharing(os.rename, staged, path)  # Windows refuses every existing destination.
+        return
+    try:
+        os.link(staged, path)
+    except (OSError, AttributeError):
+        # A taken name, or a volume or a Python without hard links: reserve the name, which fails
+        # when it is taken, then replace only that reservation.
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        try:
+            os.replace(staged, path)
+        except BaseException:
+            os.unlink(path)
+            raise
+    else:
+        try:
+            os.unlink(staged)
+        except OSError:
+            pass  # published; the caller's cleanup tries this name again
+
+
+def atomic(path, text, *, new=False):
+    """Write text through a temporary file. With new, a file that appeared under the name since the
+    caller's check is kept and the write raises FileExistsError."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(prefix='.beyin-', dir=path.parent)
@@ -107,7 +142,7 @@ def atomic(path, text):
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        _safe_replace(name, path)
+        (publish_new if new else _safe_replace)(name, path)
         try:
             directory = os.open(path.parent, os.O_RDONLY)
             try:
@@ -1122,7 +1157,7 @@ class SyncEngine:
                     actual = _hash(path.read_bytes()) if path.exists() else None
                     desired = _hash(intent['content'])
                     if actual == intent['old_hash']:
-                        atomic(path, intent['content'])
+                        atomic(path, intent['content'], new=actual is None)
                     elif actual != desired:
                         target = self._set_aside(entry)
                         reason = ('unfinished write superseded by a manual edit; the edit is kept and the '
@@ -1523,7 +1558,10 @@ class SyncEngine:
             # Checked again with the entry in place: an editor that saved in between keeps its bytes.
             if current() != old_hash:
                 raise RevisionConflict('source changed before replace')
-            atomic(path, content)
+            try:
+                atomic(path, content, new=old_hash is None)
+            except FileExistsError as exc:
+                raise RevisionConflict('source changed before replace') from exc
         except Exception:
             entry.unlink(missing_ok=True)
             raise

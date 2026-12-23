@@ -421,7 +421,7 @@ def _anchor_matches(text, old, crlf):
 
 
 def _apply(engine, request, committed):
-    from beyin_v3_sync import _hash, _safe_replace
+    from beyin_v3_sync import _hash, _safe_replace, publish_new
     if not isinstance(request, dict):
         raise ValueError('note-edit request must be an object')
     source = request.get('source')
@@ -508,7 +508,13 @@ def _apply(engine, request, committed):
                 raise NoteConflict('external edit detected before replace; source preserved')
             details = {'source': source, 'written_sha256': _hash(updated),
                        'backup': backup.relative_to(engine.root).as_posix() if backup else None}
-            _safe_replace(temporary, path)
+            if raw is None:
+                try:
+                    publish_new(temporary, path)
+                except FileExistsError as exc:
+                    raise NoteConflict('external edit detected before replace; source preserved') from exc
+            else:
+                _safe_replace(temporary, path)
             committed.update(details)
         finally:
             if os.path.exists(temporary):
