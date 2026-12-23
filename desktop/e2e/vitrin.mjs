@@ -318,6 +318,7 @@ try {
     fs.writeFileSync(vaultNote('beyin.py'), voiceStandIn);
     fs.writeFileSync(vaultNote('.beyin-version'), '1.0.25\n');
     await page.keyboard.press('Control+,');
+    await page.locator('[data-settings-go="voice"]').click();
     const phrase = page.locator('[data-setup-voice-phrase="ikisi"]');
     await wait(phrase, 20_000);
     // Always-listen shown on, as it is set: allowed as a person would allow it, where the app asks.
@@ -336,6 +337,7 @@ try {
   if (theme) {
     // The settings' top, where the theme is chosen.
     await page.keyboard.press('Control+,');
+    await page.locator('[data-settings-go="general"]').click();
     await wait(page.locator('[data-settings-theme]'));
     await page.waitForTimeout(500);
     await shoot('ayarlar.png');

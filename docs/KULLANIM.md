@@ -355,6 +355,8 @@ Terminalden güncelleme yalnız resmi kararlı sürüm paketinden yapılır. Pak
 
 ## Sorun giderme
 
+Bir sorun görürsen **Ayarlar › Hakkında › Sorun bildir**'e ne olduğunu yaz. **GitHub'da aç** tarayıcında dolu bir bildirim sayfası açar (herkese açıktır, göndermek sende); **Metni kopyala** aynı metni panoya alır. Eklenen tek bilgi uygulamanın, motorun ve sistemin sürümüdür.
+
 | Belirti | Çözüm |
 | --- | --- |
 | Kurulumda "Windows bilgisayarınızı korudu" | Kurulum dosyası henüz imzasız. **Ek bilgi** → **Yine de çalıştır**. |

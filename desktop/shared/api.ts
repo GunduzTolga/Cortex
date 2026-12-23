@@ -55,6 +55,9 @@ export interface AppNotice {
   detail?: string;
 }
 
+/** Where a problem is told (Settings › Hakkında). */
+export const ISSUES_PAGE = 'https://github.com/GunduzTolga/Cortex/issues';
+
 /** Where the installers are, for a person who fetches one themselves (Settings › Hakkında, README). */
 export const RELEASES_PAGE = 'https://github.com/GunduzTolga/Cortex/releases/latest';
 

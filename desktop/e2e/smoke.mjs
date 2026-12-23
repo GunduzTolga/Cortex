@@ -324,6 +324,8 @@ listen(page);
 await page.waitForLoadState('domcontentloaded');
 // Once the window is there: asked of the main process before it, an evaluation can be lost while the app starts.
 await holdBrowser();
+/** The settings' part of that name brought to the front (src/ui/SettingsDialog.tsx): one is shown at a time. */
+const settingsPart = async (name) => page.locator(`[data-settings-go="${name}"]`).click();
 /**
  * A stand-in engine taken away. The app may still be asking it something (the settings read its status when they open and
  * after every job), and Windows does not delete a file a program has open: waited for until it is let go.
@@ -956,6 +958,7 @@ check(
   the template, has no engine; the settings offer the one the app came with,
   and voice typing waits for it. Nothing is installed by the run.
 */
+await settingsPart('cortex');
 check(
   'a vault without Cortex’s memory is offered it, from the package the app came with (or told Python is needed)',
   (await shownSoon(page.locator('[data-settings-section="cortex"] [data-setup-note="none"], [data-settings-section="cortex"] [data-setup-note="no-python"]'))) &&
@@ -965,11 +968,14 @@ check(
   'opening a vault binds its engine to where the vault is now; this one has none, so nothing is done or said',
   (await page.evaluate(() => window.cortex.setup.settle())) === null && (await page.locator('[data-toast="error"]').count()) === 0,
 );
+if (process.platform === 'win32') await settingsPart('voice');
 check(
   'and voice typing waits for the memory',
   process.platform !== 'win32' || (await shownSoon(page.locator('[data-settings-section="voice"] [data-setup-note="needs-engine"]'))),
 );
 check('and Telegram is not offered before there is a memory to write into', (await page.locator('[data-settings-section="telegram"]').count()) === 0);
+check('nor has a part with nothing in it a name down the side', (await page.locator('[data-settings-go="telegram"]').count()) === 0 && (await page.locator('[data-settings-go="voice"]').count()) === (process.platform === 'win32' ? 1 : 0));
+await settingsPart('general');
 await page.waitForTimeout(400);
 await shoot('07b-settings.png');
 await page.locator('[data-settings-all-files]').click();
@@ -994,6 +1000,7 @@ check(
 );
 await page.keyboard.press('Control+,');
 check('Ctrl+, opens them too', await shownSoon(page.locator('[data-settings]')));
+await settingsPart('server');
 // Settings › Eşitleme (src/ui/ServerSection.tsx): a vault that is no git repository is not offered the sync switch; GitHub's
 // button is, which makes it one (src/ui/GithubConnect.tsx). Not pressed: nothing reaches GitHub from a run.
 check(
@@ -1017,6 +1024,7 @@ check(
     (await pairBlock.locator('[data-pair-code]').inputValue()) === '' &&
     (await pairBlock.locator('[data-pair-state="kapali"]').count()) === 1,
 );
+await settingsPart('general');
 await page.locator('[data-settings-name-icons]').click();
 await page.keyboard.press('Escape');
 check('and the emoji go again', await page.waitForFunction(() => document.querySelector('[data-tree-path="🎯 100-Command-Center"]')?.textContent?.trim() === '100-Command-Center', null, { timeout: 5_000 }).then(() => true, () => false));
@@ -1028,6 +1036,7 @@ check('and the emoji go again', await page.waitForFunction(() => document.queryS
 */
 await page.keyboard.press('Control+,');
 const mcpSection = page.locator('[data-settings-section="mcp"]');
+await settingsPart('ai');
 check(
   'the AI tools section tells a vault without Cortex’s memory to set it up first, with no line to copy',
   (await shownSoon(mcpSection.locator('[data-mcp-note="engine"]'))) && (await mcpSection.locator('[data-mcp-line]').count()) === 0,
@@ -1099,6 +1108,7 @@ print(json.dumps(out, ensure_ascii=False))
   fs.writeFileSync(vaultNote('.beyin-version'), '1.0.71\n');
   await page.keyboard.press('Control+,');
   const daily = page.locator('[data-settings-section="daily"]');
+  await settingsPart('daily');
   check(
     'the daily work is off at first, and asks for no reader',
     (await shownSoon(daily)) && (await daily.locator('[aria-checked="true"]').count()) === 0 && (await daily.locator('[data-daily-reader]').count()) === 0,
@@ -1145,6 +1155,7 @@ if (process.platform === 'win32' && (await page.evaluate(() => window.cortex.set
   fs.writeFileSync(vaultNote('beyin.py'), voiceStandIn(enginePackages));
   fs.writeFileSync(vaultNote('.beyin-version'), '1.99.0\n');
   await page.keyboard.press('Control+,');
+  await settingsPart('voice');
   const saveWords = page.locator('[data-setup-voice-command="kaydet"]');
   check(
     'installed voice typing shows the spoken commands, each one’s words there to change',
@@ -1320,6 +1331,7 @@ await shoot('15-auth.png');
 await page.keyboard.press('Escape');
 await page.locator('[data-auth-list]').waitFor({ state: 'detached' });
 await page.locator('[data-settings-open]').click();
+await settingsPart('ai');
 await page.locator('[data-settings-auth]').click();
 check('and from the settings', (await shownSoon(page.locator('[data-auth-list]'), 30_000)) && (await page.locator('[data-settings]').count()) === 0);
 await page.keyboard.press('Escape');
@@ -2075,6 +2087,7 @@ check('a page it asks to keep is answered: here, that the vault cannot keep it y
 // The settings say the link as it is, and take the leave back.
 await page.locator('[data-settings-open]').click();
 const linkSection = page.locator('[data-settings-section="browser-link"]');
+await settingsPart('browser');
 await linkSection.scrollIntoViewIfNeeded();
 check('the settings say a browser is connected', await shownSoon(linkSection.locator('[data-browser-link-state="connected"]')));
 await shoot('13e-browser-settings.png');
@@ -2317,6 +2330,7 @@ await shoot('18-office-settings.png');
 await page.keyboard.press('Escape');
 await page.keyboard.press('Control+,');
 const officeSection = page.locator('[data-settings-section="office"]');
+await settingsPart('office');
 check(
   'the app’s settings show the office’s choice: live, LM Studio, the model chosen',
   (await shownSoon(officeSection.locator('[data-settings-office-model]'))) &&
@@ -2421,6 +2435,7 @@ const chooseVaultTo = async (dir) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
   }, dir);
   await page.locator('[data-settings-open]').click();
+  await settingsPart('general');
   await page.locator('[data-settings-vault-change]').click();
   const named = await page
     .waitForFunction((name) => document.querySelector('[data-settings-vault]')?.textContent === name, path.basename(dir), { timeout: 10_000 })

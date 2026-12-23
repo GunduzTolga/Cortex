@@ -174,7 +174,7 @@ function MemoryOffNote({ cli, big }: { cli: CliId | null; big: boolean }) {
     <div className={`mx-auto mb-2 flex w-full max-w-[46rem] items-start gap-1.5 text-[11.5px] text-zinc-500 ${big ? '' : 'px-6'}`} data-chat-notice="memory-off">
       <Info size={13} className="mt-0.5 shrink-0" />
       <span className="min-w-0 flex-1">{t('chat.notice.memoryOff')}</span>
-      <button type="button" onClick={() => useApp.getState().openSettings(true)} className="shrink-0 font-semibold text-darkDelegation hover:underline" data-chat-memory-settings>
+      <button type="button" onClick={() => useApp.getState().openSettings(true, 'cortex')} className="shrink-0 font-semibold text-darkDelegation hover:underline" data-chat-memory-settings>
         {t('chat.notice.memoryOff.open')}
       </button>
       <button

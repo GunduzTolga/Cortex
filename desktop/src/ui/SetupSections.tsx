@@ -577,7 +577,8 @@ function VoiceSection({ status }: { status: SetupStatus }) {
   );
 }
 
-export function SetupSections({ open }: { open: boolean }) {
+/** The setup's status read while the settings are open, and again when the person comes back to the window. */
+export function useSetupStatus(open: boolean): SetupStatus | null {
   const status = useSetup((s) => s.status);
   const refresh = useSetup((s) => s.refresh);
   useEffect(() => {
@@ -588,11 +589,15 @@ export function SetupSections({ open }: { open: boolean }) {
     window.addEventListener('focus', back);
     return () => window.removeEventListener('focus', back);
   }, [open, refresh]);
-  if (!status || !status.vault) return null;
-  return (
-    <>
-      <EngineSection status={status} />
-      {status.voiceSupported ? <VoiceSection status={status} /> : null}
-    </>
-  );
+  return status?.vault ? status : null;
+}
+
+/** Cortex's engine in the vault, and meaning search. */
+export function CortexSetup({ status }: { status: SetupStatus | null }) {
+  return status ? <EngineSection status={status} /> : null;
+}
+
+/** Voice typing, where it is for (Windows). */
+export function VoiceSetup({ status }: { status: SetupStatus | null }) {
+  return status?.voiceSupported ? <VoiceSection status={status} /> : null;
 }
