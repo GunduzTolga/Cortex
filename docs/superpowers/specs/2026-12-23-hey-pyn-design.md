@@ -52,13 +52,23 @@ Hiçbir kullanıcının sesi yok.
 
 Sınavdaki seslerin hiçbiri eğitimde yok.
 
-| | Önce | Sonra |
+"Hey Pyn" deyince pencere açıldı mı, motorun kendi koduyla (temiz, kısık, yankılı, fanlı ve arkada konuşma olan odalar):
+
+| Ses | Önce | Sonra |
 | --- | --- | --- |
-| "Hey Pyn" deyince açıldı, Türkçe yapay sesler | 34/60 | 59/60 |
-| Aynısı, hiç duyulmamış 52 konuşmacı | küçük model yalnız 35'ini duydu | 50/52 |
-| Benzer sözde yanlış açıldı | 10/72 | 4/72 |
-| Gerçek Türkçe konuşmada yanlış açıldı | | 24 dakikada 0 |
-| Sözün bitişinden pencereye | 1,1–1,2 sn | 0,2–0,3 sn |
+| Supertonic, 3 ses | 34/60 | 38/40 |
+| Piper LibriTTS-R, 104 konuşmacıdan | ölçülmedi; Vosk 52 sözün 35'ini duydu | 66/69 |
+| Piper `tr_TR-dfki` (başka motor) | 34/60 | 22/25 |
+| MMS (sözü anlaşılmaz okuyor) | 7/60 | 9/17 |
+
+Açılmaması gerekenler:
+
+| | Sonra |
+| --- | --- |
+| Bilerek seçilmiş benzer sözler ("Hey payını al", "Hey pencereyi kapat", "Hey Kim") | 16/258 açıldı |
+| Gerçek Türkçe konuşma (FLEURS, 109 kayıt) | 24 dakikada 0 |
+
+Sözün bitişinden pencereye, baştan sona denemede: önce 1,1–1,2 sn, sonra 0,2–0,3 sn.
 
 Cümle kesme, 40 gerçek insan kaydı:
 
@@ -81,6 +91,5 @@ Sessiz odadaki fark dört kelime: aynı ses birkaç milisaniye farklı kesilince
 ## Bilinen sınırlar
 
 - Gerçek insan sesiyle "Hey Pyn" denenmedi; elde yalnız yapay sesler var.
-- "Hey payını al", "Hey parayı ver", "Hey peynir al" bazen açabiliyor.
-- Bir yapay ses (MMS) "Hey Payn"i anlaşılmaz okuyor; onda 6 sözün hiçbiri açılmadı.
+- "Hey payını al", "Hey pencereyi kapat", "Hey parayı ver" bazen açabiliyor.
 - "Pyn, not al" eski yoldan gidiyor; aynı ağ ona da öğretilebilir.
