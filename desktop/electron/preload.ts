@@ -6,6 +6,7 @@ import type { VoiceCallEvent } from '../shared/voiceCall';
 import type { CliId } from '../shared/chat';
 import type { GithubStatus } from '../shared/github';
 import type { TailnetStatus } from '../shared/pairing';
+import type { DailyStatus } from '../shared/dailyWork';
 import type { SyncStatus } from '../shared/vaultSync';
 import { plainIpcMessage, rejectionText } from '../shared/ipcError';
 
@@ -166,6 +167,11 @@ const api: CortexApi = {
     connect: (fullName) => invoke('github:connect', fullName),
     disconnect: () => invoke('github:disconnect'),
   },
+  dailyWork: {
+    status: () => invoke('dailyWork:status'),
+    set: (patch) => invoke('dailyWork:set', patch),
+    now: () => invoke('dailyWork:now'),
+  },
   vaultSync: {
     status: () => invoke('vaultSync:status'),
     setOn: (on) => invoke('vaultSync:setOn', on),
@@ -197,6 +203,7 @@ const api: CortexApi = {
   },
   on: {
     notesChanged: (handler) => subscribe('notes:changed', handler),
+    dailyWork: (handler) => listen<DailyStatus>('dailyWork:status', handler),
     vaultSync: (handler) => listen<SyncStatus>('vaultSync:status', handler),
     github: (handler) => listen<GithubStatus>('github:status', handler),
     tailnet: (handler) => listen<TailnetStatus>('tailnet:status', handler),

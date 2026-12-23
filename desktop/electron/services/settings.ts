@@ -3,6 +3,7 @@ import path from 'node:path';
 import { app } from 'electron';
 import type { ThemeChoice } from '../../shared/api';
 import type { CliId } from '../../shared/chat';
+import { type DailyPrefs, dailyPrefsOf, NO_DAILY } from '../../shared/dailyWork';
 import { HERMES_PROFILE, hermesAddress } from '../../shared/hermes';
 import type { AppLanguage } from '../../shared/language';
 import { renameRetrying } from './fileWrite';
@@ -56,6 +57,8 @@ export interface Settings {
   hermesProfile: string | null;
   /** The vault kept in step with its git remote (services/vaultSync.ts, Settings › Eşitleme); off by default. */
   vaultSync: boolean;
+  /** Pyn's daily work without a server (services/dailyWork.ts, Settings › Günlük işler); all of it off by default. */
+  daily: DailyPrefs;
   /**
    * The AI tools offered in the chat: those the person signed in to, installed or gave a key to from Cortex
    * (chooseChatTool). Null: every one installed, as before the list was kept (an install from before it, or a first run
@@ -93,7 +96,7 @@ export function tidyName(value: unknown): string | null {
   return name || null;
 }
 
-const EMPTY: Settings = { theme: 'system', vault: null, language: null, allFiles: false, nameIcons: false, userName: null, onboarded: false, background: true, voiceConsent: false, wakeConsent: false, hermesUrl: null, hermesProfile: null, vaultSync: false, chatTools: null, autoUpdate: true, browserLink: null, browserLinkToken: null };
+const EMPTY: Settings = { theme: 'system', vault: null, language: null, allFiles: false, nameIcons: false, userName: null, onboarded: false, background: true, voiceConsent: false, wakeConsent: false, hermesUrl: null, hermesProfile: null, vaultSync: false, daily: NO_DAILY, chatTools: null, autoUpdate: true, browserLink: null, browserLinkToken: null };
 
 let cache: Settings | null = null;
 let keepOff = false;
@@ -121,6 +124,7 @@ function hydrate(raw: Record<string, unknown>): Settings {
     hermesUrl: typeof raw.hermesUrl === 'string' ? hermesAddress(raw.hermesUrl) : null,
     hermesProfile: typeof raw.hermesProfile === 'string' && HERMES_PROFILE.test(raw.hermesProfile) ? raw.hermesProfile : null,
     vaultSync: raw.vaultSync === true,
+    daily: dailyPrefsOf(raw.daily),
     chatTools: Array.isArray(raw.chatTools) ? [...new Set(raw.chatTools as unknown[])].filter((id): id is CliId => CHAT_TOOLS.includes(id as CliId)) : null,
     autoUpdate: raw.autoUpdate !== false,
     // `true` and `false`, as written before there were three states: a link opened, and the `false` every install

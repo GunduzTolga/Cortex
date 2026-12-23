@@ -1,8 +1,9 @@
-import { execFile, spawn } from 'node:child_process';
+import { type ChildProcessByStdio, execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { Readable, Writable } from 'node:stream';
 import { app } from 'electron';
 import { type EngineCode, readEngineError, engineSentence } from '../../shared/engineError';
 import { COMMAND_WORDS, CPU_MODELS, HOTKEYS, PYN_VOICES, VOICE_COMMANDS, WAKE_PHRASES, hotkeyLabel } from '../../shared/setup';
@@ -559,6 +560,8 @@ export function runPython(
     python?: PythonLaunch | null;
     /** More of the environment, for this run only (the Telegram bot's key: services/telegram.ts). */
     env?: Record<string, string>;
+    /** What it reads on its own input (a model's answer for `gunluk uygula`): text, never a file or an argument. */
+    input?: string;
   },
 ): Promise<Record<string, unknown>> {
   const python = options.python === undefined ? pythonOf() : options.python;
@@ -567,9 +570,11 @@ export function runPython(
     const child = spawn(python.command, [...python.args, ...args], {
       cwd: options.cwd,
       windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       env: childEnv({ PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1', ...options.env }),
-    });
+    }) as ChildProcessByStdio<Writable | null, Readable, Readable>;
+    child.stdin?.on('error', () => undefined);
+    child.stdin?.end(options.input);
     let buffer = '';
     let written = '';
     let errors = '';
