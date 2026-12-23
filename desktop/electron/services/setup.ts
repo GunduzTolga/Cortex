@@ -7,7 +7,7 @@ import type { Readable, Writable } from 'node:stream';
 import { app } from 'electron';
 import { type EngineCode, readEngineError, engineSentence } from '../../shared/engineError';
 import { COMMAND_WORDS, CPU_MODELS, HOTKEYS, PYN_VOICES, VOICE_COMMANDS, WAKE_PHRASES, hotkeyLabel } from '../../shared/setup';
-import type { CpuModel, EngineStatus, Hotkey, NaturalLanguage, NaturalVoiceStatus, PynVoice, SetupJob, SetupPush, SetupStatus, VoiceCommands, VoiceEngine, VoiceStatus, WakePhrase } from '../../shared/setup';
+import type { CpuModel, EngineStatus, Hotkey, MeaningStatus, NaturalLanguage, NaturalVoiceStatus, PynVoice, SetupJob, SetupPush, SetupStatus, VoiceCommands, VoiceEngine, VoiceStatus, WakePhrase } from '../../shared/setup';
 import pythonPin from '../../python.json';
 import { childEnv } from './acp';
 import { refreshPath } from './clis';
@@ -133,6 +133,11 @@ const ENGINE_STEPS: Array<[RegExp, string]> = [
   [/^Konuşma motoru yükleniyor: (.+)$/, 'Installing the speech engine: $1'],
   [/^(.+) sesi indiriliyor \(yaklaşık (\d+) MB\)…$/, 'Downloading the $1 voice (about $2 MB)…'],
   [/^Ses deneniyor…$/, 'Trying the voice…'],
+  // Meaning search (`anlam kur`).
+  [/^Paketler yükleniyor \(yaklaşık (\d+) MB\)…$/, 'Installing packages (about $1 MB)…'],
+  [/^Model indiriliyor: (.+) \(yaklaşık (\d+) MB\)…$/, 'Downloading the model: $1 (about $2 MB)…'],
+  [/^Model deneniyor…$/, 'Trying the model…'],
+  [/^Notların okunması başlatılıyor…$/, 'Starting to read the notes…'],
   [/^(tr|en): (\d+),(\d) saniyelik söz (\d+),(\d+) saniyede hazırlandı$/, '$1: $2.$3 seconds of speech written in $4.$5 seconds'],
 ];
 
@@ -690,6 +695,15 @@ export async function setupStatus(): Promise<SetupStatus> {
     }
   }
   if (current !== 'voice') heardVoice(voice);
+  let meaning: MeaningStatus | null = null;
+  // An engine from before it has no such file; asked of one that has it only.
+  if (vault && python && engine.installed && !engine.legacy && fs.existsSync(path.join(vault, '.claude', 'scripts', 'beyin_v3_anlam.py'))) {
+    try {
+      meaning = meaningOf(await runPython([path.join(vault, 'beyin.py'), 'anlam', 'durum', '--json'], { cwd: vault, timeout: STATUS_TIMEOUT, python }));
+    } catch {
+      meaning = null;
+    }
+  }
   return {
     python: python !== null,
     pythonWanting: python ? null : pythonWanting(),
@@ -698,8 +712,55 @@ export async function setupStatus(): Promise<SetupStatus> {
     engine,
     voice,
     voiceSupported,
+    meaning,
     job: current,
   };
+}
+
+/** `beyin.py anlam durum` as the window holds it. */
+export function meaningOf(result: Record<string, unknown>): MeaningStatus | null {
+  if (typeof result.kurulu !== 'boolean') return null;
+  const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0);
+  return { installed: result.kurulu, downloadMb: count(result.indirme_mb), passages: count(result.parca), waiting: count(result.bekleyen) };
+}
+
+/** How meaning search stands alone, asked every few seconds while it reads the vault: the whole status asks the voice too. */
+export async function meaningStatus(): Promise<MeaningStatus | null> {
+  const vault = vaultOrNull();
+  if (!vault || current) return null;
+  try {
+    return meaningOf(await runPython([path.join(vault, 'beyin.py'), 'anlam', 'durum', '--json'], { cwd: vault, timeout: STATUS_TIMEOUT }));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Meaning search (`beyin.py anlam kur`): its model fetched, checked and tried, each step as the engine says it. The
+ * notes are read after it, in the background: minutes in a large vault, with nothing to wait for.
+ */
+export function installMeaning(): Promise<SetupStatus> {
+  return job('meaning', async (vault, step) => {
+    await runPython([path.join(vault, 'beyin.py'), 'anlam', 'kur', '--arkada', '--json'], { cwd: vault, timeout: JOB_TIMEOUT, onStep: (line) => step(engineStep(line)) });
+  });
+}
+
+/** Meaning search taken away; its end is no "set up" toast. */
+export async function removeMeaning(): Promise<SetupStatus> {
+  if (current) throw new Error(say('Başka bir kurulum sürüyor.', 'Another setup is going on.'));
+  const vault = vaultOrNull();
+  if (!vault) throw new Error(say('Önce bir kasa seç.', 'Choose a vault first.'));
+  current = 'meaning';
+  let result: Record<string, unknown>;
+  try {
+    result = await runPython([path.join(vault, 'beyin.py'), 'anlam', 'kaldir', '--json'], { cwd: vault, timeout: STATUS_TIMEOUT });
+  } finally {
+    jobEnded();
+  }
+  if (result.status === 'yarim') {
+    throw new Error(say('Anlam araması tam kaldırılamadı: bazı dosyaları kullanımda. Bilgisayarı yeniden başlatıp yeniden dene.', 'Meaning search could not all be taken away: some of its files are in use. Restart the computer and try again.'));
+  }
+  return setupStatus();
 }
 
 /**

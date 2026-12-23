@@ -13,6 +13,7 @@ Cortex'in her parçasının ayrıntılı anlatımı: masaüstü uygulaması, Not
 - [Telegram: telefondan gelen kutusuna](#telegram-telefondan-gelen-kutusuna)
 - [Kasayı eşitlemek](#kasayı-eşitlemek)
 - [Günlük işler](#günlük-işler)
+- [Anlam araması](#anlam-araması)
 - [Günlük kullanım ve komutlar](#günlük-kullanım-ve-komutlar)
 - [Gizlilik ve güvenlik](#gizlilik-ve-güvenlik)
 - [Terminalden kurulum (macOS, Linux, geliştiriciler)](#terminalden-kurulum-macos-linux-geliştiriciler)
@@ -235,6 +236,17 @@ Okuyan modelin elinde araç yoktur: bir sayfada ona yazılmış bir komut olsa b
 
 Sunucundaki bir ajan da gelen kutunu ayıklıyorsa ikisinden birini kapat; yoksa aynı kart iki yerde birden işlenebilir.
 
+## Anlam araması
+
+Cortex notları kelimeleriyle arar: "arabanın yağı ne zaman değişti" sorusu "Araba bakımı" notunu bulur, "otomobil servise ne zaman girdi" bulmaz. Anlam aramasını kurarsan ikincisi de bulunur. İsteğe bağlıdır.
+
+- **Kurmak:** **Ayarlar › Cortex › Anlam aramasını kur** (ya da `beyin.py anlam kur`). Yaklaşık 250 MB iner, sonra kasan okunur. 1.000 not 4 çekirdekli bir bilgisayarda yaklaşık 6 dakika sürer; o sırada çalışmaya devam edebilirsin.
+- **Kim yararlanır:** Pyn, Claude Code, Codex, yerel modeller ve MCP'den arayan araçlar. Ayrıca bir şey yapman gerekmez.
+- **Ne okunmaz:** özel işaretli notlar, hassas adlı klasörler, güvenilmeyen kaynaklar.
+- **Nerede çalışır:** bilgisayarında; ekran kartı istemez, kurulduktan sonra internete çıkmaz. Kullanılırken yaklaşık 0,5 GB bellek tutar, 15 dakika soru gelmezse kapanır.
+- **Sınırı:** başka kelimelerle sorulan her üç sorudan biri hâlâ notu getirmeyebilir. Bazen notlarınla ilgisi olmayan bir iletiye de kısa bir ipucu eklenir.
+- **Kaldırmak:** aynı yerden **Anlam aramasını kaldır**; model ve okunanlardan tutulan veriler silinir, notlarına dokunulmaz.
+
 ## Günlük kullanım ve komutlar
 
 Notunu yaz, asistanına ne istediğini söyle. Kaynaklar oturum açılışında ve konuşmanın uygun noktalarında yeniden indekslenir. Önemli iş sonuçları kısa, kaynak bağlantılı kayıtlarla tutulur. Sohbetin tamamı kendiliğinden kalıcı bilgiye dönüşmez; kalıcı olmasını istediğin karar ve bilgiyi nota yazdır. Bir şey ters giderse asistanına **"beyin-doktor ile kontrol et"** de.
@@ -292,6 +304,7 @@ Bunun dışındaki her istek senin açtığın bir şeyden gelir: Yakala'nın sa
 - **Sır süzgeci:** `preferences --secret-filter on`, asistanın yazdığı notlarda, makbuzlarda ve görevlerde API anahtarı ve parola gibi sırları maskeler. Varsayılan kapalıdır.
 - **Ofis'in canlı konuşmaları:** Claude Code'la açarsan son notlarının başlıkları ve kısa parçaları ona gider; LM Studio ya da Ollama'da bilgisayardan çıkmaz. Varsayılan kapalıdır.
 - **Günlük işler:** varsayılan kapalıdır. Gelen kutusunu ya da haftalık özeti açıp Claude Code'u seçersen kartların metni, benzer notların başlıkları ve o haftanın iş kayıtları sormadan ona gider; LM Studio ya da Ollama'da bilgisayardan çıkmaz. Özel kartlar yalnız ayrı anahtarı açarsan okunur. API anahtarı ve parola gibi sırlar gönderilmeden önce maskelenir. Sabah özeti hiçbir şey göndermez. [Ayrıntılar](#günlük-işler)
+- **Anlam araması:** varsayılan kurulu değildir. Kurulurken model Hugging Face'ten, üç Python paketi PyPI'den iner; sonra ağ kullanılmaz. Notların kendisi değil, sayısal izleri kasanın durum klasöründe tutulur; özel notlar bunun dışındadır. [Ayrıntılar](#anlam-araması)
 - **Yakalanan içerik:** dışarıdan gelen metin veri olarak, güvenilmeyen kaynak işaretiyle tutulur; yalnız herkese açık `http(s)` adresleri getirilir, yerel ve özel ağ adresleri reddedilir. Mail, pano ve dosya kartları `visibility: private` olarak yazılır. [Ayrıntılar](v3/YAKALA.md#güvenlik)
 - **Telegram:** isteğe bağlıdır. Bota gönderdiğin mesajlar Telegram'ın sunucularından geçer (bot sohbetleri uçtan uca şifreli değildir); Cortex kasandan hiçbir şeyi Telegram'a göndermez, sesli notları bu bilgisayarda yazıya çevirir. Uygulamada bot anahtarı Windows'un şifreli deposunda durur; terminalden `telegram kur --token` ile verilirse yalnız senin hesabının okuyabildiği bir dosyada, şifresiz durur. [Ayrıntılar](v3/TELEGRAM.md#gizlilik)
 - **Masaüstü uygulaması:** pencerenin istediği izinler (kamera, konum…) reddedilir, yazım denetimi sözlükleri indirilmez.

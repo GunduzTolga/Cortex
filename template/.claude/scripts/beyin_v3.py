@@ -1497,13 +1497,16 @@ class MemoryStore:
         return dict(event, id=event_id, status="succeeded")
 
     def retrieve(self, query, project=None, audience="internal", statuses=None, limit=5, budget_chars=8000, strict=False,
-                 explicit=False):
+                 explicit=False, meaning=False):
         # explicit=True is the `context` command alone: it also searches TASK_SEARCH_FIELDS.
         return self._retrieve(query, project, audience, statuses, limit, budget_chars, strict=strict,
-                              explicit=explicit)
+                              explicit=explicit, meaning=meaning or explicit)
 
-    def candidates(self, query, project=None, audience="internal", statuses=None, limit=32, strict=False):
+    def candidates(self, query, project=None, audience="internal", statuses=None, limit=32, strict=False, meaning=False):
         """Bounded eligible candidates before any final context packing.
+
+        meaning=True is a search someone asked for and waits on: notes near the question by what
+        they say join it where meaning search is set up (beyin_v3_anlam).
 
         Callers must build separately bounded provider cards and pack final output.
         A long leading source must not hide later candidates from a reranker.
@@ -1511,7 +1514,7 @@ class MemoryStore:
         if type(limit) is not int or not 0 <= limit <= 128:
             raise ValueError("candidate limit must be 0..128")
         return self._retrieve(query, project, audience, statuses, limit, 0,
-                              strict=strict, candidate_only=True)
+                              strict=strict, candidate_only=True, meaning=meaning)
 
     def snapshot_context(self, audience="internal", budget_chars=6000, limit=5, project=None):
         """Explicit bounded current-state snapshot; normal empty queries abstain."""
@@ -1826,7 +1829,7 @@ class MemoryStore:
         with self._connect() as db:
             return resolve_supersedes(supersedes_inputs(db))[0]
 
-    def _retrieve(self, query, project=None, audience="internal", statuses=None, limit=5, budget_chars=8000, snapshot=False, strict=False, candidate_only=False, explicit=False):
+    def _retrieve(self, query, project=None, audience="internal", statuses=None, limit=5, budget_chars=8000, snapshot=False, strict=False, candidate_only=False, explicit=False, meaning=False):
         if audience not in ("public", "internal", "private"):
             raise ValueError("invalid audience")
         if not isinstance(query, str) or type(limit) is not int or limit < 0 or type(budget_chars) is not int or budget_chars < 0:
@@ -1865,6 +1868,7 @@ class MemoryStore:
                 return [record for _, record in ranked[:limit]]
             return pack_context([record for _, record in ranked], limit, budget_chars, stale_count)
         ranked = []
+        passed = {}
         vocabularies = {}
         term_counts = {}
         name_scores = {}
@@ -1896,6 +1900,7 @@ class MemoryStore:
                         record.pop(key, None)
                     elif isinstance(record.get(key), str):
                         record[key] = redact_task_fields(record[key], self.state_dir)[0]
+            passed[record["id"]] = record
             # Aliases are source metadata, never a shortcut around eligibility gates.
             aliases = record.get("aliases", [])
             aliases = aliases if isinstance(aliases, list) else []
@@ -1934,9 +1939,26 @@ class MemoryStore:
                     rank_names = _specific_names(name_scores, matches, len(details))
             days = _named_day_hits(query, ranked) if topic_search else frozenset()
             ranked = self._weighted_rank(ranked, terms, term_counts, name_scores=rank_names, day_hits=days)
+            if meaning and terms and not snapshot and not scoped_listing:
+                ranked = self._with_meaning(query, ranked, passed, terms, vocabularies)
         if candidate_only:
             return [record for _, record in ranked[:limit]]
         return pack_context([record for _, record in ranked], limit, budget_chars, stale_count)
+
+    def _with_meaning(self, query, ranked, passed, terms, vocabularies):
+        """The words' order joined with the meaning's. Only records that `passed` every gate of this
+        search are looked at; where meaning search is not set up the order is the words' own."""
+        try:
+            from beyin_v3_anlam import exact, join, near_records
+            near = [ident for ident in near_records(self.state_dir, query) if ident in passed]
+        except Exception:
+            return ranked  # an addition can never cost the search its answer
+        if not near:
+            return ranked
+        weights = {record["id"]: weight for weight, record in ranked}
+        named = exact(terms)
+        first = [ident for ident in weights if named & vocabularies[ident]]
+        return [(weights.get(ident, 0), passed[ident]) for ident in join(list(weights), near, first)]
 
 
 # A rejected claim is proposed again when the new text restates most of it. Coverage is

@@ -115,7 +115,20 @@ export interface VoicePatch {
   pynVoice?: PynVoice;
 }
 
-export type SetupJob = 'python' | 'engine' | 'voice' | 'naturalVoice';
+export type SetupJob = 'python' | 'engine' | 'voice' | 'naturalVoice' | 'meaning';
+
+/**
+ * Meaning search as the vault's engine reports it (`beyin.py anlam durum`): a small model on this computer that finds
+ * notes by what they say, not only by the words of the question. Optional; one install for every vault.
+ */
+export interface MeaningStatus {
+  installed: boolean;
+  /** About how much installing it downloads. */
+  downloadMb: number;
+  /** Passages of this vault read so far, and those still waiting. */
+  passages: number;
+  waiting: number;
+}
 
 export interface SetupStatus {
   /** A Python the engine can run on was found - one that runs, 3.11 or newer; without one nothing below can run. */
@@ -134,6 +147,8 @@ export interface SetupStatus {
   voice: VoiceStatus | null;
   /** Voice typing is for Windows only (yakala's window and hotkey are). */
   voiceSupported: boolean;
+  /** Meaning search; null where the vault's engine has none. */
+  meaning: MeaningStatus | null;
   /** The job going on, one at a time. */
   job: SetupJob | null;
 }
@@ -258,5 +273,11 @@ export interface SetupApi {
   installNaturalVoice(): Promise<SetupStatus>;
   /** Pyn's own voice taken away; voice typing stays. */
   removeNaturalVoice(): Promise<SetupStatus>;
+  /** Meaning search alone, to follow its reading; null while a job goes on or where there is none. */
+  meaning(): Promise<MeaningStatus | null>;
+  /** Meaning search installed; this vault's notes are read after it, in the background. */
+  installMeaning(): Promise<SetupStatus>;
+  /** Taken away: its model, and what it kept of the notes. */
+  removeMeaning(): Promise<SetupStatus>;
   voice(patch: VoicePatch): Promise<SetupStatus>;
 }

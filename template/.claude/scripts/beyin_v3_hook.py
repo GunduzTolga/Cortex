@@ -443,6 +443,11 @@ def housekeeping(store):
     except Exception:
         pass
     try:
+        from beyin_v3_anlam import refresh_if_due
+        refresh_if_due(store)
+    except Exception:
+        pass
+    try:
         store.prune_events()
     except Exception:
         pass
@@ -784,6 +789,12 @@ def main():
                     return
             else:
                 store = MemoryStore(state, vault)
+            if event == 'SessionStart':
+                try:
+                    from beyin_v3_anlam import wake
+                    wake(state)  # meaning search, where it is set up: ready by the first question
+                except Exception:
+                    pass
             query = prompt_text(payload)
             project = payload.get('project')
             project = project if isinstance(project, str) and project.strip() else None

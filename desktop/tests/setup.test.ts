@@ -16,8 +16,11 @@ import {
   engineStep,
   PYTHON_INSTALL_ARGS,
   installEngine,
+  installMeaning,
   installPython,
   installVoice,
+  meaningOf,
+  meaningStatus,
   naturalOf,
   installedNameOf,
   installedVersion,
@@ -26,6 +29,7 @@ import {
   onVoiceStatus,
   pythonInstallFailure,
   readLine,
+  removeMeaning,
   repointYakala,
   restartListener,
   runPython,
@@ -699,6 +703,46 @@ test('an engine still busy after the waits is not taken for one left half done: 
   assert.deepEqual(installerRuns(vault), [], 'the package’s installer not run over an update going on');
   assert.ok(fs.existsSync(path.join(state, 'update-journal.json')));
   assert.equal(installedVersion(vault), '1.0.8');
+});
+
+test('meaning search is set up and taken away from the app: offered only by an engine that has it, its steps passed on', { skip: !hasPython }, async () => {
+  const vault = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'kasa-anlam-')));
+  fs.writeFileSync(path.join(vault, '.beyin-version'), '1.0.72\n');
+  fs.writeFileSync(
+    path.join(vault, 'beyin.py'),
+    `import json, os, sys
+here = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'kurulu')
+if sys.argv[1] != 'anlam' or sys.argv[-1] != '--json': sys.exit(2)
+if sys.argv[2] == 'kur':
+    if '--arkada' not in sys.argv: sys.exit(3)
+    for step in ('Model indiriliyor: EmbeddingGemma 2 (yaklaşık 207 MB)…', 'Notların okunması başlatılıyor…'): print(json.dumps({'adim': step}), flush=True)
+    open(here, 'w').close()
+if sys.argv[2] == 'kaldir': os.remove(here)
+print(json.dumps({'status': 'tamam', 'kurulu': os.path.exists(here), 'indirme_mb': 250, 'parca': 12, 'bekleyen': 0}))
+`,
+  );
+  updateSettings((settings) => {
+    settings.vault = vault;
+    settings.language = 'en';
+  });
+  assert.equal((await setupStatus()).meaning, null, 'an engine from before it has no such file, and is not asked');
+  fs.mkdirSync(path.join(vault, '.claude', 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(vault, '.claude', 'scripts', 'beyin_v3_anlam.py'), '');
+  assert.deepEqual((await setupStatus()).meaning, { installed: false, downloadMb: 250, passages: 12, waiting: 0 });
+  const pushed: SetupPush[] = [];
+  onSetupPush((message) => pushed.push(message));
+  assert.equal((await installMeaning()).meaning?.installed, true);
+  assert.deepEqual(pushed, [
+    { job: 'meaning', step: 'Downloading the model: EmbeddingGemma 2 (about 207 MB)…' },
+    { job: 'meaning', step: 'Starting to read the notes…' },
+    { job: 'meaning', done: true, ok: true },
+  ]);
+  assert.equal((await meaningStatus())?.passages, 12);
+  assert.equal((await removeMeaning()).meaning?.installed, false);
+  assert.equal(meaningOf({ status: 'hata' }), null);
+  updateSettings((settings) => {
+    settings.language = 'tr';
+  });
 });
 
 test('a vault opened is bound to where it is now, once; a failure is said, and tried again at the next opening', { skip: !hasPython }, async () => {
