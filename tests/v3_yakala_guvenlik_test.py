@@ -86,6 +86,52 @@ class YakalaWindowsCommandUnitTest(unittest.TestCase):
         self.assertIsNone(result)
 
 
+class YakalaToolLookupTest(unittest.TestCase):
+    """A helper is taken only from an absolute folder on PATH, never from the working folder.
+
+    From AvenoxBeyin 3.29.0 (#1627), MIT License, Copyright (c) 2026 Avenox: `yakala isle` runs with the
+    vault as its working folder, and Windows looks there first, so a yt-dlp.exe that arrived in a synced
+    vault would have been run in place of the installed one."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix='v3-yakala-arac-')
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name).resolve()
+        self.vault, self.tools = root / 'vault', root / 'araçlar'
+        self.name = 'yt-dlp' + ('.exe' if os.name == 'nt' else '')
+        for folder in (self.vault, self.tools):
+            folder.mkdir()
+            (folder / self.name).write_bytes(b'#!/bin/sh\n')
+            (folder / self.name).chmod(0o755)
+        before = os.getcwd()
+        os.chdir(self.vault)
+        self.addCleanup(os.chdir, before)
+
+    def test_a_program_in_the_working_folder_is_never_chosen(self):
+        for entries in ('.', '', './', '..' + os.sep + 'vault'):
+            path = os.pathsep.join((entries, str(self.tools)))
+            with self.subTest(path=entries), patch.dict(os.environ, PATH=path):
+                self.assertEqual(Path(yakala._which('yt-dlp')), self.tools / self.name)
+            with self.subTest(only=entries), patch.dict(os.environ, PATH=entries):
+                self.assertIsNone(yakala._which('yt-dlp'))
+
+    def test_the_first_name_found_wins_and_a_missing_one_is_none(self):
+        with patch.dict(os.environ, PATH=str(self.tools)):
+            self.assertEqual(Path(yakala._which('yok-boyle-arac', 'yt-dlp')), self.tools / self.name)
+            self.assertIsNone(yakala._which('yok-boyle-arac'))
+            self.assertEqual(Path(yakala.tools()['yt_dlp']), self.tools / self.name)
+
+    def test_windows_lookup_passes_whole_paths_with_their_extension(self):
+        asked = []
+        with patch.object(yakala.sys, 'platform', 'win32'), patch.object(yakala.os, 'pathsep', ';'), \
+                patch.object(yakala.os.path, 'isabs', lambda folder: folder.startswith('C:')), \
+                patch.object(yakala.shutil, 'which', side_effect=lambda path: asked.append(path)), \
+                patch.dict(os.environ, PATH='.;"C:/Tools";kasa;C:/Node', PATHEXT='.EXE;.CMD'):
+            self.assertIsNone(yakala._which('npx'))
+        self.assertEqual(asked, [os.path.join(folder, 'npx' + ext) for folder in ('C:/Tools', 'C:/Node')
+                                 for ext in ('.EXE', '.CMD')])
+
+
 class YakalaAddressTest(unittest.TestCase):
     """Only a public HTTP(S) address is captured as a source and fetched (#299/#302)."""
 

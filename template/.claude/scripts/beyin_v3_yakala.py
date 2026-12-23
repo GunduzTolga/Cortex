@@ -529,10 +529,27 @@ def _quote(text):
 # ---------------------------------------------------------------- extraction
 
 def _which(*names):
+    """The first of `names` found in an absolute PATH folder, as a full path; None without one.
+
+    Yakala runs with the vault as its working folder, and Windows looks there before PATH: a program
+    that arrived in a synced vault, or one reachable only through an empty or relative PATH entry,
+    must never be chosen. From AvenoxBeyin 3.29.0 (#1627), MIT License, Copyright (c) 2026 Avenox.
+    """
+    windows = sys.platform == 'win32'
+    folders = []
+    for folder in os.environ.get('PATH', os.defpath).split(os.pathsep):
+        folder = folder.strip().strip('"') if windows else folder
+        if folder and os.path.isabs(folder) and folder not in folders:
+            folders.append(folder)
+    suffixes = [ext for ext in (os.environ.get('PATHEXT') or '.COM;.EXE;.BAT;.CMD').split(os.pathsep) if ext]
     for name in names:
-        found = shutil.which(name)
-        if found:
-            return found
+        named = not windows or any(name.lower().endswith(ext.lower()) for ext in suffixes)
+        candidates = [name] if named else [name + ext for ext in suffixes]  # 3.11's which() skips PATHEXT for a full path
+        for folder in folders:
+            for candidate in candidates:
+                found = shutil.which(os.path.join(folder, candidate))
+                if found:
+                    return found
     return None
 
 
