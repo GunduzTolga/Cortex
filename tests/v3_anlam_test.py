@@ -112,6 +112,18 @@ class NotSetUp(Base):
     def test_a_code_is_told_from_a_year_and_a_day(self):
         self.assertEqual(anlam.exact({'crtx-4471', '88213', '2026', '12', 'v60', 'ocak'}), {'crtx-4471', '88213', 'v60'})
 
+    def test_taken_away_it_forgets_every_vault_that_used_it(self):
+        base = self.root / 'taban'
+        for name in ('aaaa', 'bbbb'):
+            (base / name).mkdir(parents=True)
+            (base / name / anlam.DATABASE).write_bytes(b'x')
+            (base / name / 'memory.sqlite3').write_bytes(b'x')
+        with mock.patch.dict(os.environ, {anlam.FOLDER_ENV: ''}), mock.patch.object(anlam, 'user_base', return_value=base):
+            self.assertEqual(anlam.folder(base / 'aaaa'), base / 'anlam')
+            (base / 'anlam').mkdir()
+            self.assertEqual(anlam.uninstall(base / 'aaaa')['status'], 'kaldirildi')
+        self.assertEqual(sorted(path.relative_to(base).as_posix() for path in base.rglob('*') if path.is_file()), ['aaaa/memory.sqlite3', 'bbbb/memory.sqlite3'])
+
     def test_a_hint_is_cut_at_a_word(self):
         self.assertEqual(anlam.excerpt('kısa'), 'kısa')
         cut = anlam.excerpt('kelime ' * 80)

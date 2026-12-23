@@ -433,7 +433,11 @@ def stop(state):
 
 
 def uninstall(state):
+    """`anlam kaldir`: the environment, the model, and what was kept of every vault that used them."""
     home = folder(state)
+    states = {Path(state)}
+    if home.parent == user_base():
+        states.update(path.parent for path in home.parent.glob('*/' + DATABASE))
     existed = home.exists()
     (home / MARKER).unlink(missing_ok=True)
     stop(state)
@@ -442,8 +446,9 @@ def uninstall(state):
         if not home.exists():
             break
         time.sleep(0.25)
-    for name in (DATABASE, DATABASE + '-journal', NOTED):
-        (Path(state) / name).unlink(missing_ok=True)
+    for one in states:
+        for name in (DATABASE, DATABASE + '-journal', NOTED):
+            (one / name).unlink(missing_ok=True)
     return {'status': ('yarim' if home.exists() else 'kaldirildi') if existed else 'zaten-yok', 'klasor': str(home)}
 
 
