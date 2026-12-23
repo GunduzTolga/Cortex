@@ -102,13 +102,32 @@ async function filesOf(vault: string): Promise<Array<{ path: string; time: numbe
   return out;
 }
 
-async function keep(vault: string, sha: string, bytes: Buffer): Promise<void> {
+/** What is being kept now, by its file: notes that hold the same are looked at together, and one file holds them all. */
+const keeping = new Map<string, Promise<void>>();
+
+function keep(vault: string, sha: string, bytes: Buffer): Promise<void> {
   const file = blobOf(vault, sha);
-  if (await fs.access(file).then(() => true, () => false)) return;
+  let going = keeping.get(file);
+  if (!going) {
+    going = keepAs(file, bytes).finally(() => keeping.delete(file));
+    keeping.set(file, going);
+  }
+  return going;
+}
+
+async function keepAs(file: string, bytes: Buffer): Promise<void> {
+  const there = () => fs.access(file).then(() => true, () => false);
+  if (await there()) return;
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}`;
   await fs.writeFile(temp, gzipSync(bytes), { mode: 0o600 });
-  await fs.rename(temp, file);
+  try {
+    await fs.rename(temp, file);
+  } catch (err) {
+    await fs.rm(temp, { force: true });
+    // There already, put by another Cortex: it is named by what it holds, so it is the same.
+    if (!(await there())) throw err;
+  }
 }
 
 async function contentOf(vault: string, sha: string): Promise<Buffer | null> {

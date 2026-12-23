@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -96,6 +97,20 @@ test('what is not the answer’s is not told as its: the person’s own save, th
   });
   assert.deepEqual(files, [{ path: 'Pynin.md', how: 'changed' }]);
   assert.equal(await turn(vault, 't4', () => undefined), null);
+});
+
+test('two notes that hold the same are kept once, where Windows will not have one file put over another', async (t) => {
+  // 23 December, the Windows run: both were kept at once under the one name what they hold gives; the second was refused
+  // (EPERM), the whole look with it, and the answer's changes were not shown. Two empty notes are enough for that.
+  const rename = fsp.rename.bind(fsp);
+  t.mock.method(fsp, 'rename', async (from: string, to: string) => {
+    if (fs.existsSync(to)) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    await rename(from, to);
+  });
+  const vault = vaultOf(Object.fromEntries(Array.from({ length: 12 }, (_one, n) => [`Not ${n}.md`, `aynı ${tick}`])));
+  assert.deepEqual(await turn(vault, 't-ayni', () => write(vault, 'Not 3.md', 'başka')), [{ path: 'Not 3.md', how: 'changed' }]);
+  assert.deepEqual(await undoTurn(vault, 't-ayni'), { done: 1, kept: [] });
+  assert.equal(read(vault, 'Not 3.md'), read(vault, 'Not 4.md'));
 });
 
 test('while something else writes, or another answer goes on, only what the steps name is the answer’s', async () => {
