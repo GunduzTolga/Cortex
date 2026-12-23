@@ -188,8 +188,9 @@ def index_exclusion_lines(report, pruned=False):
                      ', '.join(plain_text(name) for name in report['excluded_dirs']) +
                      (' (bu taramada ' + str(report.get('pruned', 0)) + ' klasor atlandi)' if pruned else '') + '.')
     if report.get('error'):
-        lines.append('index.json gecersiz (' + plain_text(report['error']) +
-                     '); klasor haric tutma listesi uygulanmiyor, her sey indeksleniyor.')
+        lines.append('index.json gecersiz (' + plain_text(report['error']) + '); ' +
+                     ('hatali giris uygulanmiyor, listedeki oteki klasorler haric tutuluyor.' if report.get('excluded_dirs')
+                      else 'klasor haric tutma listesi uygulanmiyor, her sey indeksleniyor.'))
     return lines
 
 

@@ -60,6 +60,8 @@ test('masks webhook addresses and more provider formats', () => {
       'pypi-AgEIcHlwaS5vcmc' + 'g'.repeat(60),
       'lin_api_' + 'h'.repeat(40),
       'dp.pt.' + 'i'.repeat(43),
+      'dp.st.prd.' + 'i'.repeat(40),
+      'dp.said.' + 'i'.repeat(44),
       'ntn_' + '3'.repeat(11) + 'j'.repeat(35),
     ],
     [
@@ -90,6 +92,7 @@ test('masks infrastructure and platform tokens', () => {
       'glsa_' + 'k'.repeat(32) + '_' + 'b'.repeat(8),
       'AGE-SECRET-KEY-1' + 'Q'.repeat(58),
       'sntryu_' + 'c'.repeat(64),
+      'sntrys_eyJ' + 'c'.repeat(60) + '=_' + 'd'.repeat(43),
       'pscale_tkn_' + 'l'.repeat(43),
       'PMAK-' + 'd'.repeat(24) + '-' + 'e'.repeat(34),
       'pul-' + 'f'.repeat(40),

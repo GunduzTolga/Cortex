@@ -46,7 +46,9 @@ const PATTERNS: RegExp[] = [
   /(?<![A-Za-z0-9_])do[opr]_v1_[a-f0-9]{64}(?![A-Za-z0-9_])/g,
   /(?<![A-Za-z0-9_])pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,1000}(?![A-Za-z0-9_-])/g,
   /(?<![A-Za-z0-9_])lin_api_[A-Za-z0-9]{40}(?![A-Za-z0-9])/g,
-  /(?<![A-Za-z0-9_])dp\.pt\.[A-Za-z0-9]{43}(?![A-Za-z0-9])/g,
+  // Doppler names the token type after dp.; a service token also names its config (dp.st.prd.<key>).
+  // This and sntrys_ below are from AvenoxBeyin 3.30.0 (#1685, #1686), MIT License, Copyright (c) 2026 Avenox.
+  /(?<![A-Za-z0-9_])dp\.(?:pt|st(?:\.[a-z0-9_-]{2,35})?|sa|said|ct|scim|audit)\.[A-Za-z0-9]{40,44}(?![A-Za-z0-9])/g,
   /(?<![A-Za-z0-9_])ntn_[0-9]{11}[A-Za-z0-9]{35}(?![A-Za-z0-9])/g,
   // Perplexity, HashiCorp Vault and Terraform Cloud, GitLab tokens other than glpat-, Grafana, age, Sentry,
   // PlanetScale (a token may hold dots but does not end in one, so a sentence's period stays outside), Postman,
@@ -58,6 +60,7 @@ const PATTERNS: RegExp[] = [
   /(?<![A-Za-z0-9_])gl(?:c_[A-Za-z0-9+/]{32,400}={0,3}|sa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8})(?![A-Za-z0-9+/=_])/g,
   /(?<![A-Za-z0-9_])AGE-SECRET-KEY-1[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}(?![A-Za-z0-9])/g,
   /(?<![A-Za-z0-9_])sntryu_[a-f0-9]{64}(?![A-Za-z0-9_])/g,
+  /(?<![A-Za-z0-9_])sntrys_eyJ[A-Za-z0-9+/]{40,400}={0,2}_[A-Za-z0-9+/]{43}(?![A-Za-z0-9+/=_])/g,
   /(?<![A-Za-z0-9_])pscale_(?:tkn|pw|oauth)_[A-Za-z0-9_=.-]{31,63}[A-Za-z0-9_=-](?![A-Za-z0-9_=-]|\.+[A-Za-z0-9_=-])/g,
   /(?<![A-Za-z0-9_])PMAK-[a-fA-F0-9]{24}-[a-fA-F0-9]{34}(?![A-Za-z0-9])/g,
   /(?<![A-Za-z0-9_])pul-[a-f0-9]{40}(?![A-Za-z0-9])/g,

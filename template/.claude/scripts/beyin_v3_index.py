@@ -74,35 +74,54 @@ def companion_key(vault, keys):
     return key if key in keys else None
 
 
+def _parse(value, vault=None):
+    """(names, problems): every entry that can be applied, first spelling of each kept, and what is
+    wrong with the rest. A value with no name list at all raises ValueError.
+
+    From AvenoxBeyin 3.28.0, MIT License, Copyright (c) 2026 Avenox; unlike there, a folder that is
+    read back through the index is named as a problem and stays indexed.
+    """
+    if not isinstance(value, dict):
+        raise ValueError('index settings accept only excluded_dirs')
+    problems = []
+    if set(value) - {'schema', 'excluded_dirs'} or value.get('schema', 1) != 1:
+        problems.append('index settings accept only excluded_dirs')
+    names = value.get('excluded_dirs', [])
+    if not isinstance(names, list):
+        raise ValueError(f'excluded_dirs must be a list of at most {MAX_EXCLUDED_DIRS} directory names')
+    if len(names) > MAX_EXCLUDED_DIRS:
+        problems.append(f'excluded_dirs must be a list of at most {MAX_EXCLUDED_DIRS} directory names')
+    seen = {}
+    for name in names:
+        if not isinstance(name, str) or not name.strip() or name != name.strip() or len(name) > MAX_NAME_CHARS:
+            problems.append('excluded_dirs entries must be directory names without surrounding spaces: ' + repr(name)[:80])
+        elif '/' in name or '\\' in name or name in ('.', '..') or any(ord(char) < 32 or ord(char) == 127 for char in name):
+            problems.append('excluded_dirs takes bare directory names, matched at any depth, not paths: ' + repr(name)[:80])
+        else:
+            seen.setdefault(dir_key(name), name)
+    for key in [key for key in seen if key in _PROTECTED_KEYS or key == companion_key(vault, seen)]:
+        problems.append('this folder is read back through the index and cannot be excluded: ' + repr(seen.pop(key))[:80])
+    return list(seen.values()), problems
+
+
 def check(value, vault=None):
     """The validated name list, first spelling of each name kept; ValueError says what is wrong.
 
-    All or nothing: one bad entry refuses the file, so a typo is reported instead of half applied.
+    All or nothing, for a list about to be written: a typo is reported instead of half applied.
+    Reading a file that is already there is not all or nothing: see read().
     """
-    if not isinstance(value, dict) or set(value) - {'schema', 'excluded_dirs'} or value.get('schema', 1) != 1:
-        raise ValueError('index settings accept only excluded_dirs')
-    names = value.get('excluded_dirs', [])
-    if not isinstance(names, list) or len(names) > MAX_EXCLUDED_DIRS:
-        raise ValueError(f'excluded_dirs must be a list of at most {MAX_EXCLUDED_DIRS} directory names')
-    result, seen = [], {}
-    for name in names:
-        if not isinstance(name, str) or not name.strip() or name != name.strip() or len(name) > MAX_NAME_CHARS:
-            raise ValueError('excluded_dirs entries must be directory names without surrounding spaces: ' + repr(name)[:80])
-        if '/' in name or '\\' in name or name in ('.', '..') or any(ord(char) < 32 or ord(char) == 127 for char in name):
-            raise ValueError('excluded_dirs takes bare directory names, matched at any depth, not paths: ' + repr(name)[:80])
-        key = dir_key(name)
-        if key not in seen:
-            seen[key] = name
-            result.append(name)
-    refused = next((key for key in seen if key in _PROTECTED_KEYS), None) or companion_key(vault, seen)
-    if refused is not None:
-        raise ValueError('this folder is read back through the index and cannot be excluded: ' + repr(seen[refused])[:80])
-    return result
+    names, problems = _parse(value, vault)
+    if problems:
+        raise ValueError(problems[0])
+    return names
 
 
 def read(state, vault=None):
-    """(names, error, present). No file: no names, no error. A file that cannot be applied:
-    no names and the reason, so the caller indexes everything and can say why."""
+    """(names, error, present). No file: no names, no error.
+
+    A file that is only partly valid still yields the names that are, with the first problem as the
+    error: one mistyped entry must not put every other folder back into the index. A file without a
+    readable list yields no names and the reason, so the caller indexes everything and can say why."""
     path = Path(state) / CONFIG_NAME
     try:
         status = os.lstat(path)
@@ -122,9 +141,10 @@ def read(state, vault=None):
     except ValueError:  # json.JSONDecodeError and UnicodeDecodeError
         return [], 'not valid JSON', True
     try:
-        return check(value, vault), None, True
+        names, problems = _parse(value, vault)
     except ValueError as exc:
         return [], str(exc), True
+    return names, (problems[0] if problems else None), True
 
 
 def exclusions(state, vault=None):
