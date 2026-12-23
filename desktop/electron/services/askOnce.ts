@@ -3,8 +3,10 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { app } from 'electron';
-import { TALK_TOOLS, type TalkTool } from '../../shared/office';
+import { isOutTool, MEETING_TOOLS, type MeetingTool } from '../../shared/meeting';
+import type { TalkTool } from '../../shared/office';
 import { childEnv } from './acp';
+import { askOut, outModels } from './askOut';
 import { programOf } from './clis';
 import { keyEnv } from './keys';
 import { baseOf, findLocal, MIN_CONTEXT } from './localModels';
@@ -27,7 +29,7 @@ const TIMEOUT = { local: 240_000, claude: 150_000 };
 export const CLAUDE_MODELS = ['haiku', 'sonnet', 'opus'];
 
 export interface AskOnce {
-  tool: TalkTool;
+  tool: MeetingTool;
   /** The model asked; null, or one no longer there, for the server's loaded one (or Claude Code's quickest). */
   model: string | null;
   system: string;
@@ -40,8 +42,9 @@ export interface AskOnce {
 
 const say = (tr: string, en: string) => (readSettings().language === 'en' ? en : tr);
 
-export async function modelsOf(tool: TalkTool): Promise<{ models: string[]; loaded: string[]; contexts: Record<string, number> }> {
+export async function modelsOf(tool: MeetingTool): Promise<{ models: string[]; loaded: string[]; contexts: Record<string, number> }> {
   if (tool === 'claude') return { models: CLAUDE_MODELS, loaded: [], contexts: {} };
+  if (isOutTool(tool)) return { models: await outModels(tool), loaded: [], contexts: {} };
   const found = await findLocal(tool);
   const loaded = found.loaded.filter((one) => found.models.includes(one));
   return { models: [...loaded, ...found.models.filter((one) => !loaded.includes(one))], loaded, contexts: found.contexts };
@@ -171,7 +174,8 @@ function askClaude(model: string, asked: AskOnce): Promise<string> {
 }
 
 export async function askOnce(asked: AskOnce): Promise<string> {
-  if (!TALK_TOOLS.includes(asked.tool)) throw new Error(say('Bu araçla tek seferlik soru sorulamaz.', 'This tool cannot be asked once.'));
+  if (!MEETING_TOOLS.includes(asked.tool)) throw new Error(say('Bu araçla tek seferlik soru sorulamaz.', 'This tool cannot be asked once.'));
+  if (isOutTool(asked.tool)) return askOut(asked.tool, asked);
   const { model } = await modelFor(asked.tool, asked.model);
   if (asked.tool === 'claude') return askClaude(model, asked);
   let said = await askLocal(asked.tool, model, asked, false);

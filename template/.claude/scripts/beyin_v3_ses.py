@@ -1960,6 +1960,8 @@ def status(state):
             'sohbet': True,
             # Pyn's own voice in that call (`dogal-ses kur`): an engine before it does not say either.
             'dogal_ses': natural_status(state, config),
+            # A meeting written down (`toplanti`): an engine before it does not say either.
+            'toplanti': True,
             # The card writes with an earlier version's larger model file: `kur` again fetches the lighter one.
             'eski_model': engine == 'vulkan' and installed(state) and ggml_earlier(state)}
 
@@ -2154,16 +2156,17 @@ def transcribe_file(state, path, run=subprocess.run, timeout=1800):
     return clean_spoken(str(answer.get('metin') or ''), load_config(state).get('ipucu')), None
 
 
-def start_call(state, run=subprocess.run):
+def start_call(state, run=subprocess.run, mode='--sohbet'):
     """`sohbet`: the desktop app's voice call. The helper starts in its call mode (`--sohbet`, the
     helper's converse) on this process's own stdin, stdout and stderr: the app writes what its
     microphone hears and reads what was said, a JSON line at a time, and ends the call by closing
-    stdin, which ends the helper wherever this process is. Its exit code is this one's."""
+    stdin, which ends the helper wherever this process is. Its exit code is this one's. `toplanti`
+    starts it the same way in its meeting mode (`--toplanti`, the helper's meet)."""
     for stream in (sys.stdout, sys.stderr):
         if stream is not None:
             stream.flush()
     try:
-        done = run(worker_command(state, '--sohbet'), stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
+        done = run(worker_command(state, mode), stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
                    env=worker_env(state), creationflags=NO_WINDOW)
     except OSError as exc:
         raise SystemExit('Ses yardımcısı başlamadı: ' + str(exc)[:200]) from None
@@ -2407,6 +2410,7 @@ def main(argv=None, vault=None, state=None):
     sub.add_parser('kur', help='Sanal ortamı, paketleri ve modelleri kur (yaklaşık 2 GB indirir)')
     sub.add_parser('durum', help='Kurulu mu, hangi model, uyandırma açık mı')
     sub.add_parser('kaldir', help='Sanal ortamı ve modelleri sil')
+    sub.add_parser('toplanti', help='Masaüstü uygulamasının toplantı notu: uygulama başlatır, iki sesi stdin\'den verir')
     sub.add_parser('sohbet', help='Masaüstü uygulamasının sesli sohbeti: uygulama başlatır, sesi ve komutları stdin\'den verir')
     natural = sub.add_parser('dogal-ses', help='Sesli sohbette Pyn\'in doğal sesi (Supertonic 3, bu bilgisayarda): kur ya da kaldır')
     natural.add_argument('islem', choices=('kur', 'kaldir'))
@@ -2461,10 +2465,10 @@ def main(argv=None, vault=None, state=None):
         stop_listener()  # on Windows nothing in use can be deleted: its helper runs from the folder
         result = uninstall(state)
         result['dinleyici'] = restart_listener(state)
-    elif args.command == 'sohbet':
+    elif args.command in ('sohbet', 'toplanti'):
         if not installed(state):
             raise SystemExit('Sesle yazma kurulu değil. Kurmak için: beyin.py ses kur')
-        return start_call(state)
+        return start_call(state, mode='--' + args.command)
     elif args.command == 'dogal-ses' and args.islem == 'kur':
         # As `kur`: the listener's helper is not running while pip writes into the environment it runs from.
         stop_listener()
@@ -3497,6 +3501,18 @@ CALL_QUIET_SN = 10.0
 # long the call's `hazir` waits for the voice to load beside Whisper.
 SAY_MOST = 2000
 PIECE_SN = 1.0
+# A meeting (`--toplanti`, meet). A pause of MEET_PAUSE_SN ends a piece; once one has gone on for
+# MEET_LONG_SN a shorter one does, and one longer than MEET_LONGEST_SN is cut at its quietest moment in
+# the last MEET_LOOK_SN: Whisper reads thirty seconds at once. Sound that stops coming for MEET_GAP_SN
+# is not joined to what follows. What waits to be written is told every MEET_TOLD_SN of it, and past
+# MEET_WAITING_SN (115 MB) no more is taken.
+MEET_SIDES = ('ben', 'karsi')
+MEET_BLOCK = 480
+MEET_PAUSE_SN, MEET_LONG_SN, MEET_SOON_SN, MEET_LONGEST_SN, MEET_LOOK_SN = 0.8, 14.0, 0.35, 28.0, 4.0
+MEET_QUIET_SN, MEET_GAP_SN = 3.0, 1.0
+# The room's noise until it is heard: a meeting joined while somebody speaks has their first word too.
+MEET_FLOOR = 0.002
+MEET_TOLD_SN, MEET_WAITING_SN = 10.0, 3600.0
 VOICE_WAIT_SN = 20.0
 # What `--konus-dene` says in each language.
 TRIAL_SAID = {'tr': 'Merhaba, seni dinliyorum.', 'en': "Hello, I'm listening."}
@@ -3747,6 +3763,21 @@ def try_voices(state):
     return 0
 
 
+def pushed(text):
+    """A block of sound the app wrote to stdin (base64 of 16-bit samples) as samples; None for anything else."""
+    import base64
+    import binascii
+    import numpy as np
+    if not isinstance(text, str) or len(text) > FEED_MOST:
+        return None
+    try:
+        raw = base64.b64decode(text, validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    raw = raw[:len(raw) - len(raw) % 2]
+    return np.frombuffer(raw, dtype='<i2').astype('float32') / 32768.0 if raw else None
+
+
 class PushFeed:
     """A voice call's sound (converse): the desktop app writes what its microphone hears to stdin, a
     JSON line a block (`{"ses": base64 of 16-bit little-endian samples at 16 kHz}`), and the Recorder
@@ -3772,19 +3803,10 @@ class PushFeed:
 
     def push(self, text):
         """One block of the app's sound; anything that is not one is passed over."""
-        import base64
-        import binascii
-        import numpy as np
-        if not isinstance(text, str) or len(text) > FEED_MOST:
+        block = pushed(text)
+        if block is None:
             return
-        try:
-            raw = base64.b64decode(text, validate=True)
-        except (binascii.Error, ValueError):
-            return
-        raw = raw[:len(raw) - len(raw) % 2]
-        if not raw:
-            return
-        block = (np.frombuffer(raw, dtype='<i2').astype('float32') / 32768.0).reshape(-1, 1)
+        block = block.reshape(-1, 1)
         with self.guard:
             listeners = list(self.listeners)
         for take in listeners:
@@ -4712,6 +4734,197 @@ def converse(state, config, lines=None, talker=None):
     return 0
 
 
+class Side:
+    """One side of a meeting (meet): its sound cut into pieces of speech by its own pauses. Everything is
+    counted in samples, not by the clock: a piece says when in the meeting it was spoken however late
+    its sound is read, and an hour's sound given in a minute is cut as it was live."""
+
+    def __init__(self):
+        self.floor = MEET_FLOOR
+        self._begin(0.0)
+
+    def _begin(self, at, rest=None):
+        """A new piece from `at` (seconds into the meeting) on; `rest`, sound of it already heard."""
+        self.began, self.blocks, self.levels, self.count = at, [], [], 0
+        self.loud, self.run_from, self.voice_from, self.voice_to = 0, 0, None, None
+        if rest is not None:
+            for start in range(0, len(rest), MEET_BLOCK):
+                self._hear(rest[start:start + MEET_BLOCK])
+
+    def _hear(self, block):
+        # Speech as the Recorder tells it: clearly above the room's noise, without a break.
+        level = float((block ** 2).mean() ** 0.5)
+        at = self.count
+        self.blocks.append(block)
+        self.levels.append(level)
+        self.count += len(block)
+        self.floor = min(level, self.floor * 1.02 + 1e-6)
+        if level > max(0.0025, self.floor * 5):
+            self.loud += 1
+            if self.loud == 1:
+                self.run_from = at
+            if self.loud >= 3 and self.count - self.run_from >= MIN_VOICE_SN * RATE and self.voice_from is None:
+                self.voice_from = self.run_from
+            self.voice_to = self.count
+        else:
+            self.loud = 0
+
+    def take(self, sound, at):
+        """Sound that began `at` seconds into the meeting; the pieces it finished, `(samples, from, to)`."""
+        done = []
+        if self.count and at - (self.began + self.count / RATE) > MEET_GAP_SN:
+            done += self.end()  # the sound stopped for a while: what follows is not joined to it
+        for start in range(0, len(sound), MEET_BLOCK):
+            if not self.count:
+                self.began = at + start / RATE
+            self._hear(sound[start:start + MEET_BLOCK])
+            if self.voice_from is None:
+                if self.count > MEET_QUIET_SN * RATE and not self.loud:
+                    self._keep_last()
+                continue
+            quiet, length = (self.count - self.voice_to) / RATE, (self.count - self.voice_from) / RATE
+            if quiet >= (MEET_PAUSE_SN if length < MEET_LONG_SN else MEET_SOON_SN):
+                done += self.cut()
+            elif length >= MEET_LONGEST_SN:
+                done += self.cut(self._quietest())
+        return done
+
+    def end(self):
+        """What was said so far, and nothing carried on: a pause of the meeting, or its end."""
+        done = self.cut()
+        self._begin(0.0)
+        return done
+
+    def _quietest(self):
+        """Where one who does not pause is cut: the quietest moment of the last seconds, not inside a word."""
+        first = max(1, len(self.levels) - int(MEET_LOOK_SN * RATE / MEET_BLOCK))
+        at = min(range(first, len(self.levels) - 1), key=lambda i: sum(self.levels[i - 1:i + 2]))
+        return sum(len(block) for block in self.blocks[:at])
+
+    def _keep_last(self):
+        # Nobody speaks: only the moment before the next word is kept.
+        kept = join_audio(*self.blocks)[-int(LEAD_SN * RATE):]
+        self._begin(self.began + (self.count - len(kept)) / RATE, kept)
+
+    def cut(self, upto=None):
+        """What was said so far as a piece, in a list; none where nobody spoke. `upto` (samples), the rest goes on."""
+        if self.voice_from is None:
+            self._begin(self.began + self.count / RATE)
+            return []
+        sound, first = join_audio(*self.blocks), max(0, self.voice_from - int(LEAD_SN * RATE))
+        last = min(self.voice_to + int(TAIL_SN * RATE), self.count if upto is None else upto)
+        piece = (sound[first:last], self.began + self.voice_from / RATE, self.began + min(self.voice_to, last) / RATE)
+        if upto is None:
+            self._keep_last()
+        else:
+            self._begin(self.began + upto / RATE, sound[upto:])
+        return [piece]
+
+
+def meet(state, config, lines=None):
+    """`--toplanti`: a meeting written down for the desktop app. Its sound arrives on stdin (`lines`), a
+    JSON object a line: `{"ses": …, "kim": "ben" | "karsi", "an": 12.3}`, a block of the microphone or of
+    what the computer plays, and when in the meeting it began, in seconds. Each side is cut by its own
+    pauses (Side) and the pieces are written one after another by dictation's Whisper, silence never given
+    to it. `{"komut": "dur"}` ends the pieces being spoken (a pause of the meeting); `bitir`, the meeting is
+    over: what waits is written, then `bitti`. The end of stdin, or `kapat`, gives up what waits.
+
+    Events: `yukleniyor` (`mikrofon`, the setting's name for the app to record from); `hazir`; `metin`, a
+    piece written (`no`, `kim`, `bas` and `son` in seconds); `atlandi`, one that could not be; `geride`,
+    how many seconds of speech wait to be written, as it changes; `dolu`, more waits than is kept
+    (MEET_WAITING_SN), and no more sound is taken; `hata`. The sound is kept in memory until it is
+    written and nowhere else; what was said goes only to the app."""
+    import numpy as np
+    # The microphone at once, not once Whisper is ready: the meeting is recorded from its first second.
+    out(olay='yukleniyor', mikrofon=config.get('mikrofon'))
+    sides, jobs, lock = {one: Side() for one in MEET_SIDES}, queue.Queue(), threading.Lock()
+    waits = {'sn': 0.0, 'soylenen': 0}
+    guard, given_up, full = threading.Lock(), threading.Event(), False
+
+    def wait_for(seconds):
+        with guard:
+            waits['sn'] = max(0.0, waits['sn'] + seconds)
+            told = int(waits['sn'] / MEET_TOLD_SN) * int(MEET_TOLD_SN)
+            if told != waits['soylenen']:
+                waits['soylenen'] = told
+                out(olay='geride', sn=told)
+            return waits['sn']
+
+    def write():
+        try:
+            started = now()
+            model, what = load_model(state, config, lambda done, total: out(olay='indiriliyor', mb=done >> 20, toplam=total >> 20))
+            warm(model, config, what, lock)
+            log('süre: toplantı için model hazır, %s, %.1f sn' % (what, now() - started))
+            out(olay='hazir', aciklama=what)
+        except Exception as exc:
+            log('toplantı: model açılamadı: %s: %s' % (type(exc).__name__, str(exc)[:300]))
+            kind, sentence = ses.load_trouble(exc)
+            out(olay='hata', neden='model', tur=kind, mesaj=sentence)
+            return
+        number = 0
+        try:
+            while True:
+                job = jobs.get()
+                if job is None or given_up.is_set():
+                    return
+                who, sound, begins, ends = job
+                try:
+                    text = ses.clean_spoken(transcribe(model, sound.astype('float32') / 32767.0, config, lock), config.get('ipucu'))
+                    if text:
+                        number += 1
+                        out(olay='metin', no=number, kim=who, bas=round(begins, 1), son=round(ends, 1), metin=text)
+                except Exception as exc:
+                    log('toplantı: yazılamadı: %s' % str(exc)[:300])
+                    out(olay='atlandi', kim=who, bas=round(begins, 1), son=round(ends, 1), neden=str(exc)[:300])
+                wait_for(-len(sound) / RATE)
+        finally:
+            release(model)
+
+    writer = threading.Thread(target=write, daemon=True)
+    writer.start()
+
+    def give(who, pieces):
+        waiting = 0.0
+        for sound, begins, ends in pieces:
+            # Kept as 16-bit while it waits: half the memory (a minute is 1.9 MB).
+            jobs.put((who, (np.clip(sound, -1.0, 1.0) * 32767).astype('int16'), begins, ends))
+            waiting = wait_for(len(sound) / RATE)
+        return waiting
+
+    over = False
+    for line in (_stdin_lines() if lines is None else lines):
+        try:
+            said = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(said, dict):
+            continue
+        who, at = said.get('kim'), said.get('an')
+        if 'ses' in said:
+            sound = pushed(said['ses'])
+            if full or sound is None or who not in sides or not isinstance(at, (int, float)) or isinstance(at, bool):
+                continue
+            if give(who, sides[who].take(sound, float(at))) > MEET_WAITING_SN:
+                full = True
+                out(olay='dolu')
+        elif said.get('komut') in ('dur', 'bitir'):
+            for one, side in sides.items():
+                give(one, side.end())
+            if said['komut'] == 'bitir':
+                over = True
+                break
+        elif said.get('komut') == 'kapat':
+            break
+    if not over:
+        given_up.set()
+    jobs.put(None)
+    writer.join(None if over else 5)
+    if over:
+        out(olay='bitti')
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('--state', required=True)
@@ -4721,6 +4934,7 @@ def main(argv=None):
     parser.add_argument('--dene-uyandirma', type=float)
     parser.add_argument('--dosya')
     parser.add_argument('--sohbet', action='store_true')
+    parser.add_argument('--toplanti', action='store_true')
     parser.add_argument('--konus-dene', action='store_true')
     args = parser.parse_args(argv)
     keep_speed()  # heard and written at full speed on a laptop's battery too
@@ -4786,6 +5000,8 @@ def main(argv=None):
         return transcribe_path(state, config, dosya)
     if args.sohbet:
         return converse(state, config)
+    if args.toplanti:
+        return meet(state, config)
     if args.konus_dene:
         return try_voices(state)
     return serve(state, config)

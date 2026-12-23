@@ -13,6 +13,7 @@ import stat
 import tempfile
 import sys
 import time
+import unicodedata
 
 # Keep adjacent installed modules importable when this file is loaded by path.
 _MODULE_DIR = str(Path(__file__).resolve().parent)
@@ -70,6 +71,31 @@ def _safe_replace(source, destination):
                     or _read_only(destination)):
                 raise
             time.sleep(0.015 * (2 ** attempt))
+
+
+def as_on_disk(root, source, names=os.listdir, same=os.path.samefile):
+    """A vault path with its folders spelled as the disk has them.
+
+    Windows and macOS take `notes/` and a vault's own `Notes/` for one folder. A new note asked for under
+    `notes/` went into `Notes/`, sync read it from there under that name, and the write failed with its file
+    in place: the note "was not there" (the desktop app's Windows run, 23 December). macOS also reads one
+    name written in two Unicode forms as one. Where a folder is there as asked, or is not there at all, the
+    path is left as it is; on a disk that tells `notes` from `Notes` they stay two folders.
+    """
+    *folders, name = source.split('/')
+    at, spelled = Path(root), []
+    for folder in folders:
+        try:
+            there = names(at)
+            if folder not in there:
+                alike = unicodedata.normalize('NFC', folder).casefold()
+                folder = next((one for one in there if unicodedata.normalize('NFC', one).casefold() == alike
+                               and same(at / one, at / folder)), folder)
+        except OSError:
+            pass  # not there yet: made as asked
+        spelled.append(folder)
+        at = at / folder
+    return '/'.join([*spelled, name])
 
 
 def atomic(path, text):
@@ -1600,6 +1626,7 @@ class SyncEngine:
         validate_source_name(source)  # Before the journal intent: nothing is written.
         if not source.startswith(('notes/', 'knowledge/')) or not source.endswith('.md'):
             raise ValueError('new semantic notes belong under notes/ or knowledge/')
+        source = as_on_disk(self.root, source)
         self._refuse_excluded(source)
         metadata = dict(metadata or {})
         for field in ('project', 'kind', 'status', 'updated_at'):
@@ -1663,6 +1690,7 @@ class SyncEngine:
         if not isinstance(source, str) or not source.startswith('tasks/') or not source.endswith('.md'):
             raise ValueError('task-create source must be a tasks/ Markdown path')
         validate_source_name(source)  # Before the journal intent: nothing is written.
+        source = as_on_disk(self.root, source)
         if not isinstance(text, str) or not text.strip() or not isinstance(metadata, dict):
             raise ValueError('task body and metadata required')
         # Same rule as note-create, before the journal intent.

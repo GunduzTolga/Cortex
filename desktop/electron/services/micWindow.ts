@@ -1,6 +1,7 @@
 import { BrowserWindow, ipcMain, session } from 'electron';
 import path from 'node:path';
 import { type Capture, MicLink, micMayAsk, micMayCheck, micUrlAllowed } from './micCapture';
+import type { MeetingSound } from './meeting';
 import type { CallMicrophone } from './voiceCall';
 import { readSettings } from './settings';
 
@@ -37,6 +38,8 @@ let sessionHeld = false;
  */
 let linkWants: Recording | null = null;
 let call: { sound: (samples: Float32Array) => void; trouble: (why: string) => void } | null = null;
+/** A meeting being written down (services/meeting.ts): the microphone, and beside it what the computer plays. */
+let meeting: { microphone: string | null; system: boolean; sound: Parameters<MeetingSound['start']>[1]; trouble: Parameters<MeetingSound['start']>[2] } | null = null;
 /** What the window was last told to record; null while it records nothing. */
 let recording: Recording | null = null;
 
@@ -46,8 +49,13 @@ function holdMicSession(): Electron.Session {
   sessionHeld = true;
   const isOwn = (contents: Electron.WebContents | null) => !!contents && !!win && !win.isDestroyed() && contents === win.webContents;
   own.setPermissionRequestHandler((contents, permission, answer, details) =>
-    answer(micMayAsk(permission, (details as Electron.MediaAccessPermissionRequest).mediaTypes, isOwn(contents))),
+    answer(micMayAsk(permission, (details as Electron.MediaAccessPermissionRequest).mediaTypes, isOwn(contents), meeting?.system)),
   );
+  // What the computer plays, and no picture of it: only to this window, and only while a meeting asks for it.
+  own.setDisplayMediaRequestHandler((request, answer) => {
+    const asks = !!win && !win.isDestroyed() && request.frame === win.webContents.mainFrame;
+    answer(asks && meeting?.system && request.audioRequested && !request.videoRequested ? { audio: 'loopback' } : {});
+  });
   own.setPermissionCheckHandler((contents, permission, _origin, details) => micMayCheck(permission, details.mediaType, isOwn(contents)));
   own.setDevicePermissionHandler(() => false);
   own.webRequest.onBeforeRequest((details, answer) => answer({ cancel: !micUrlAllowed(details.url) }));
@@ -84,6 +92,7 @@ function make(): BrowserWindow {
     // The page died: the helper is told, records itself for a while, and the next request makes a new window.
     link?.word({ hata: 'kayıt penceresi kapandı' });
     call?.trouble('kayıt penceresi kapandı');
+    meeting?.trouble('me', 'kayıt penceresi kapandı');
     if (win === made) {
       win = null;
       recording = null;
@@ -109,6 +118,7 @@ function listen(): void {
     ready = true;
     if (pending) event.sender.send('mic:start', pending.microphone, pending.echo);
     pending = null;
+    if (meeting?.system) event.sender.send('mic:system-start');
   });
 
   ipcMain.on('mic:sound', (event, data: unknown) => {
@@ -117,6 +127,17 @@ function listen(): void {
     if (!samples) return;
     link?.sound(samples);
     call?.sound(samples);
+    meeting?.sound('me', samples);
+  });
+
+  ipcMain.on('mic:system-sound', (event, data: unknown) => {
+    if (fromWindow(event) && data instanceof Float32Array) meeting?.sound('other', data);
+  });
+
+  ipcMain.on('mic:system-word', (event, word: unknown) => {
+    if (!fromWindow(event) || !word || typeof word !== 'object') return;
+    const { hata } = word as Record<string, unknown>;
+    if (typeof hata === 'string' && hata) meeting?.trouble('other', hata.slice(0, 200));
   });
 
   ipcMain.on('mic:word', (event, word: unknown) => {
@@ -127,6 +148,7 @@ function listen(): void {
       link?.word({ hata: hata.slice(0, 200) });
       call?.trouble(hata.slice(0, 200));
       recording = null;
+      meeting?.trouble('me', hata.slice(0, 200));
     }
   });
 }
@@ -150,7 +172,7 @@ function record(wanted: Recording): void {
  * after (the voice call ended: no wake listener waits on a warm window, and a hidden window left open is a window more).
  */
 function release(now = false): void {
-  if (call) return;
+  if (call || meeting) return;
   if (linkWants) {
     // The helper goes on with the plain sound it was given before the call.
     record(linkWants);
@@ -174,7 +196,7 @@ const windowCapture: Capture = {
   start(microphone) {
     linkWants = { microphone, echo: false };
     // During a call it hears what the call does: the window records one way at a time.
-    if (!call) record(linkWants);
+    if (!call && !meeting) record(linkWants);
   },
   stop() {
     linkWants = null;
@@ -199,12 +221,34 @@ export const callMicrophone: CallMicrophone = {
   },
 };
 
+/** A meeting's sound: the microphone as the wake listener takes it, plain, and what the computer plays. */
+export const meetingSound: MeetingSound = {
+  start({ microphone, system }, sound, trouble) {
+    listen();
+    const had = meeting?.system;
+    meeting = { microphone, system, sound, trouble };
+    record({ microphone, echo: false });
+    if (win && !win.isDestroyed() && ready && system && !had) win.webContents.send('mic:system-start');
+  },
+  again(side) {
+    if (!meeting) return;
+    if (side === 'me') record({ microphone: meeting.microphone, echo: false });
+    else if (meeting.system && win && !win.isDestroyed() && ready) win.webContents.send('mic:system-start');
+  },
+  stop() {
+    if (!meeting) return;
+    meeting = null;
+    if (win && !win.isDestroyed() && ready) win.webContents.send('mic:system-stop');
+    release(true);
+  },
+};
+
 /** The window closed once the helper has not wanted sound for IDLE_CLOSE. */
 function closeWhenIdle(): void {
   if (idle) clearTimeout(idle);
   idle = setTimeout(() => {
     idle = null;
-    if (link?.wanted || call) return;
+    if (link?.wanted || call || meeting) return;
     const closing = win;
     win = null;
     if (closing && !closing.isDestroyed()) closing.destroy();

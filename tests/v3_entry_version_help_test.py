@@ -19,7 +19,7 @@ import unittest
 
 from v3_package_helpers import install, isolated_env, run_python
 
-TURKISH_HELP = ('ses', 'telegram', 'esitle', 'tema', 'eslestir', 'gunluk', 'anlam')
+TURKISH_HELP = ('ses', 'telegram', 'esitle', 'tema', 'eslestir', 'gunluk', 'anlam', 'toplanti')
 
 
 class EntryCase(unittest.TestCase):

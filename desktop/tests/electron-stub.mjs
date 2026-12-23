@@ -231,8 +231,9 @@ export const net = {
   },
 };
 export const contextBridge = { exposeInMainWorld: noop };
+export const powerSaveBlocker = { start: () => 1, stop: noop };
 export const ipcRenderer = { invoke: async () => undefined, on: noop, removeListener: noop };
 // One 1920x1080 screen, its taskbar at the foot.
 export const nativeTheme = { themeSource: 'system' };
 export const screen = { getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }] };
-export default { app, ipcMain, dialog, shell, safeStorage, BrowserWindow, Menu, nativeImage, Tray, session, net, contextBridge, ipcRenderer, screen, nativeTheme, WebContentsView };
+export default { app, ipcMain, dialog, shell, safeStorage, BrowserWindow, Menu, nativeImage, Tray, session, net, contextBridge, ipcRenderer, powerSaveBlocker, screen, nativeTheme, WebContentsView };

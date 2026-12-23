@@ -18,6 +18,7 @@ import { startTailnet } from './services/tailnet';
 import { startMicrophoneWord, stopMicrophoneWord } from './services/microphone';
 import { startMicCapture, stopMicCapture } from './services/micWindow';
 import { endVoiceCall } from './services/voiceCall';
+import { inMeeting, leaveMeeting, onMeetingNotice } from './services/meeting';
 import { keepStartWithWindows, listeningNow, startTray, trayNotice } from './services/tray';
 import { WINDOW_DEFAULT, WINDOW_MIN, keepWindowState, readWindowState, windowSizesFor } from './services/windowState';
 import { SHOW_ANYWAY_MS, failedLoadStep } from './services/pageLoad';
@@ -381,7 +382,7 @@ function createWindow(showNow = true): void {
   window.on('close', (event) => {
     if (quitting || HIDDEN || !readSettings().background) {
       // Closed for good with a setup going on: asked first (`quitWhenSetupAllows`). Not when Windows signs out.
-      if (!quitting && !HIDDEN && setupBusy()) {
+      if (!quitting && !HIDDEN && (setupBusy() || inMeeting())) {
         event.preventDefault();
         void quitWhenSetupAllows();
         return;
@@ -446,7 +447,28 @@ function createWindow(showNow = true): void {
  */
 let askingToQuit = false;
 async function quitWhenSetupAllows(): Promise<void> {
-  if (setupBusy() && !askingToQuit) {
+  if (askingToQuit) return;
+  if (inMeeting()) {
+    // What was written of it is kept and offered at the next start; what waits to be written is only in memory.
+    askingToQuit = true;
+    const english = readSettings().language === 'en';
+    try {
+      const { response } = await dialog.showMessageBox({
+        type: 'question',
+        title: 'Cortex',
+        message: english ? 'A meeting is being written down.' : 'Bir toplantı yazıya dökülüyor.',
+        detail: english ? 'Quitting stops it. What was written until now is kept, and its note can be made when Cortex is opened again.' : 'Çıkarsan durur. Buraya kadar yazılanlar saklanır; notunu Cortex’i yeniden açınca hazırlayabilirsin.',
+        buttons: english ? ['Go on with the meeting', 'Quit'] : ['Toplantıya devam et', 'Çık'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      });
+      if (response === 0) return;
+    } finally {
+      askingToQuit = false;
+    }
+  }
+  if (setupBusy()) {
     askingToQuit = true;
     const english = readSettings().language === 'en';
     let response: number;
@@ -469,8 +491,6 @@ async function quitWhenSetupAllows(): Promise<void> {
       window?.hide();
       await whenSetupIdle();
     }
-  } else if (askingToQuit) {
-    return;
   }
   quitting = true;
   app.quit();
@@ -623,7 +643,7 @@ if (!app.requestSingleInstanceLock()) {
     onPairingAsked(browserAsked);
     onBrowsersThere(
       leaveWatch({
-        state: () => ({ startedHidden: START_HIDDEN, background: readSettings().background, seen, busy: quitting || chatsRunning() || setupBusy() !== null }),
+        state: () => ({ startedHidden: START_HIDDEN, background: readSettings().background, seen, busy: quitting || chatsRunning() || inMeeting() || setupBusy() !== null }),
         quit: () => void quitWhenSetupAllows(),
         after: LEAVE_AFTER_MS,
       }),
@@ -640,6 +660,9 @@ if (!app.requestSingleInstanceLock()) {
         // What a server's timers did (services/dailyWork.ts), where the person switched it on.
         warmUndo(readSettings().vault); // the first answer then finds the vault looked at already (services/undo.ts)
         onDailyNotice(trayNotice);
+        onMeetingNotice((title, body) => {
+          if (!BrowserWindow.getFocusedWindow()) trayNotice(title, body);
+        });
         startDailyWork();
       });
     }
@@ -657,7 +680,7 @@ app.on('window-all-closed', () => {
 app.on('before-quit', (event) => {
   // Quit from elsewhere (the menu's Exit) while a setup runs: asked first, as from the icon. Windows signing
   // out has set `quitting` already (the window's query-session-end), and is not held up.
-  if (!quitting && !HIDDEN && setupBusy()) {
+  if (!quitting && !HIDDEN && (setupBusy() || inMeeting())) {
     event.preventDefault();
     void quitWhenSetupAllows();
     return;
@@ -667,6 +690,7 @@ app.on('before-quit', (event) => {
   stopBrowserLink();
   stopMicrophoneWord();
   endVoiceCall();
+  leaveMeeting();
   stopMicCapture();
   stopWatching();
 });

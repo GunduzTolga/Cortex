@@ -450,10 +450,36 @@ elif args[:2] == ['ses', 'sohbet']:
             break
     talk.write('bitti\n')
     talk.close()
+elif args[:2] == ['ses', 'toplanti']:
+    # A meeting (the helper's meet): a line of the person's once a second of their sound has come; over, it ends.
+    def say(**event):
+        sys.stdout.write(json.dumps(event, ensure_ascii=False) + '\n')
+        sys.stdout.flush()
+    say(olay='yukleniyor', mikrofon=None)
+    say(olay='hazir', aciklama='small (işlemci)')
+    heard = 0
+    for line in sys.stdin:
+        word = json.loads(line)
+        if 'ses' in word:
+            heard += 1
+            if heard == 33:
+                say(olay='metin', no=1, kim=word['kim'], bas=0.2, son=1.0, metin='Açılış beş ocakta kalsın.')
+        elif word.get('komut') == 'bitir':
+            say(olay='bitti')
+            break
+        elif word.get('komut') == 'kapat':
+            break
+elif args[:1] == ['toplanti']:
+    # The note is the engine's own (template/.claude/scripts/beyin_v3_toplanti.py).
+    from pathlib import Path
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, ${JSON.stringify(path.resolve('..', 'template', '.claude', 'scripts'))})
+    import beyin_v3_toplanti
+    sys.exit(beyin_v3_toplanti.main(args[1:], vault=Path(__file__).resolve().parent, state=Path(folder) / 'durum'))
 elif args[:1] == ['ses']:
     print(json.dumps({'kurulu': True, 'acik': True, 'uyandirma': False, 'otomatik_dinle': True, 'motor': 'vulkan',
                       'model': 'large-v3-turbo (ekran kartı, Vulkan)', 'komutlar': commands, 'adla_kaydet': ['gönder', 'tamam'], 'uyandirma_sozu': phrase,
-                      'sohbet': True, 'dogal_ses': natural_status()}, ensure_ascii=False))
+                      'sohbet': True, 'toplanti': True, 'dogal_ses': natural_status()}, ensure_ascii=False))
 else:
     print('bilinmeyen komut', file=sys.stderr)
     sys.exit(2)
@@ -492,7 +518,7 @@ const windowAlone = await page.evaluate(async () => {
   });
   return { node: typeof require + typeof process, bridge: Object.keys(window.cortex).sort(), fetched, image, opened: window.open('https://example.com/') === null };
 });
-check('the page has no node in it, and only the bridge', windowAlone.node === 'undefinedundefined' && windowAlone.bridge.join(',') === 'bootstrap,browserLink,browserPanel,chat,dailyWork,github,hermes,mcp,notes,office,on,settings,setup,tailnet,telegram,update,vault,vaultSync,voiceCall');
+check('the page has no node in it, and only the bridge', windowAlone.node === 'undefinedundefined' && windowAlone.bridge.join(',') === 'bootstrap,browserLink,browserPanel,chat,dailyWork,github,hermes,mcp,meeting,notes,office,on,settings,setup,tailnet,telegram,update,vault,vaultSync,voiceCall');
 check('it reaches nothing on the network: no request, no image', windowAlone.fetched === 'blocked' && windowAlone.image === 'blocked');
 check('and opens no window of its own', windowAlone.opened && app.windows().length === 1);
 
@@ -1008,6 +1034,29 @@ check(
   (await shownSoon(page.locator('[data-github-start]'))) && (await page.locator('[data-server-sync]').count()) === 0 &&
     (await page.locator('[data-server-pyn]').count()) === 1,
 );
+// Its code, as GitHub would give one: pressing the button puts it on the clipboard. It said so and did not, for the page's
+// own clipboard call is one of the permissions the window is refused (until 23 December).
+await setInMain(({ ipcMain, BrowserWindow, clipboard }) => {
+  const asked = ['github:start', 'github:openVerify'];
+  globalThis.cortexGithub = { was: new Map(asked.map((one) => [one, ipcMain._invokeHandlers.get(one)])), text: clipboard.readText(), tell: (state) => BrowserWindow.getAllWindows()[0].webContents.send('github:status', { offered: true, state, login: null, repo: null, detail: null, step: null }) };
+  for (const one of asked) ipcMain.removeHandler(one);
+  ipcMain.handle('github:start', () => (globalThis.cortexGithub.tell('waiting'), { userCode: 'WDJB-MJHT', verifyUrl: 'https://github.com/login/device', expiresIn: 900 }));
+  ipcMain.handle('github:openVerify', () => undefined);
+});
+await page.locator('[data-github-start]').click();
+const codeShown = await shownSoon(page.locator('[data-github-code]', { hasText: 'WDJB-MJHT' }));
+await page.locator('[data-github-open]').click();
+await page.waitForTimeout(300);
+check('GitHub’s code is on the screen, and on the clipboard once its button is pressed', codeShown && (await app.evaluate(({ clipboard }) => clipboard.readText())) === 'WDJB-MJHT');
+await setInMain(({ ipcMain, clipboard }) => {
+  const { was, text, tell } = globalThis.cortexGithub;
+  for (const [one, handler] of was) {
+    ipcMain.removeHandler(one);
+    ipcMain.handle(one, handler);
+  }
+  clipboard.writeText(text);
+  tell('off');
+});
 // "Kodla bağlan" (src/ui/ServerSection.tsx, electron/services/tailnet.ts): nothing paired, the code goes in a field that
 // does not show it; a paste that is not a code is refused in one sentence, before any helper is downloaded or started,
 // and the field is emptied - the code is not kept in the window either.
@@ -1344,7 +1393,8 @@ check('a message gets its answer streamed in, its words first', await shownSoon(
 check('the chat is listed, named by its first words', await shownSoon(page.locator('[data-chat-item]', { hasText: 'merhaba Pyn' })));
 check(
   'its steps folded into one line of activity, its context as a ring',
-  (await page.locator('[data-chat-fold="activity"]').count()) === 1 && (await page.locator('[data-chat-context]').count()) === 1,
+  // Its words come first and its steps after them: waited for, or a slow machine is looked at too soon.
+  (await shownSoon(page.locator('[data-chat-fold="activity"]'))) && (await shownSoon(page.locator('[data-chat-context]'))) && (await page.locator('[data-chat-fold="activity"]').count()) === 1 && (await page.locator('[data-chat-context]').count()) === 1,
 );
 check('and nothing on the page names where the vault is', !namesWhere(await page.evaluate(() => document.body.innerHTML)));
 await shoot('10-pyn.png');
@@ -1904,6 +1954,49 @@ if (process.platform === 'win32' && (await page.evaluate(() => window.cortex.set
     (await shownSoon(page.locator('[data-chat-input]'))) && (await page.locator('[data-voice-call]').count()) === 0 && (await soon(() => talkLog().includes('bitti'), 10_000)),
     talkLog().join(' '),
   );
+  /*
+    A meeting written down (shared/meeting.ts), from the same window and with the same stand-in microphone: the words
+    alone, so no model is asked. The computer's own sound is left out: Chromium's stand-in screen takes its place here.
+  */
+  await page.locator('[data-meeting-toggle]').click();
+  const begin = page.locator('[data-meeting-begin]');
+  // Who writes the note is asked only where several tools are ready; here one is, or none, and the words alone are taken.
+  const several = page.locator('[data-meeting-tool="none"]');
+  if (await several.count()) await several.click();
+  else if (await page.locator('[data-meeting-only-words="false"]').count()) await page.locator('[data-meeting-only-words="false"]').click();
+  await page.locator('[data-meeting-system]').click();
+  await page.locator('[data-meeting-name]').fill('Shop opening');
+  const early = await begin.isEnabled();
+  await page.locator('[data-meeting-told]').check();
+  check('a meeting begins only once the person says the others were told', !early && (await begin.isEnabled()));
+  await shoot('13g-toplanti-basla.png');
+  await begin.click();
+  check(
+    'it is written down in a bar over every view, each line as it is said, and no voice call is offered beside it',
+    (await shownSoon(page.locator('[data-meeting-bar="recording"] [data-meeting-said]', { hasText: 'Açılış beş ocakta kalsın.' }), 20_000)) && (await talk.count()) === 0,
+  );
+  await shoot('13g-toplanti.png');
+  await page.locator('[data-meeting-notes-toggle]').click();
+  await page.locator('[data-meeting-notes]').fill('who has the sign?');
+  await page.locator('[data-meeting-pause="pause"]').click();
+  check('paused, it does not listen, and goes on when told', (await shownSoon(page.locator('[data-meeting-bar="paused"]'))) && (await page.locator('[data-meeting-pause="resume"]').click(), await shownSoon(page.locator('[data-meeting-bar="recording"]'))));
+  await page.locator('[data-meeting-finish]').click();
+  const words = await shownSoon(page.locator('[data-meeting-review="words"]'), 30_000);
+  check('over, what would be kept is shown, and nothing is in the vault yet', words && !fs.existsSync(vaultNote('notes/meetings')));
+  await shoot('13g-toplanti-not.png');
+  await page.locator('[data-meeting-save]').click();
+  const savedAt = Date.now();
+  const saved = () => (fs.existsSync(vaultNote('notes/meetings')) ? fs.readdirSync(vaultNote('notes/meetings')) : []);
+  check(
+    'saved, the words are a note of the vault, marked as not to be taken for a source, and what the person wrote is one beside it',
+    (await soon(() => saved().length === 2, 60_000)) &&
+      saved().some((one) => /"trust": "untrusted"[\s\S]*Açılış beş ocakta kalsın\./.test(fs.readFileSync(vaultNote(`notes/meetings/${one}`), 'utf8'))) &&
+      saved().some((one) => /## My notes\s+who has the sign\?/.test(fs.readFileSync(vaultNote(`notes/meetings/${one}`), 'utf8'))) && (await page.locator('[data-meeting-bar]').waitFor({ state: 'detached', timeout: 10_000 }).then(() => true, () => false)),
+    // What the app said of it, where it did not come: the log of a run is all there is to read of another machine.
+    `${saved().join(' ')} | ${((Date.now() - savedAt) / 1000).toFixed(1)} s | ${(await page.locator('[data-toast]').allInnerTexts()).join(' / ').replace(/\s+/g, ' ')}`,
+  );
+  await page.locator('[data-app-view="pyn"]').click();
+  fs.rmSync(vaultNote('notes/meetings'), { recursive: true, force: true });
   await takeAway(vaultNote('beyin.py'));
   fs.rmSync(vaultNote('.beyin-version'));
   fs.rmSync(talkDir, { recursive: true, force: true });

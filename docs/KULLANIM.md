@@ -7,6 +7,7 @@ Cortex'in her parçasının ayrıntılı anlatımı: masaüstü uygulaması, Not
 - [Kurulum ekranı](#kurulum-ekranı)
 - [Masaüstü uygulaması](#masaüstü-uygulaması)
 - [Cone Browser bağlantısı](#cone-browser-bağlantısı)
+- [Toplantı notu](#toplantı-notu)
 - [Örnek kasa: Cortex'i birine göstermek](#örnek-kasa-cortexi-birine-göstermek)
 - [Not al ve sesle yazma](#not-al-ve-sesle-yazma)
 - [Pyn ile sesli sohbet](#pyn-ile-sesli-sohbet)
@@ -116,6 +117,28 @@ Cone Browser ayrı bir üründür. Kuruluysa, tarayıcıdaki Pyn sorularını bu
 - **Cortex kapalıysa:** Cone Browser, Cortex'i arka planda başlatabilir; pencere açılmaz. Ayarlar → Genel → *Sağ altta çalışmaya devam et* kapalıysa böyle başlayan Cortex, tarayıcı gidince kendiliğinden kapanır.
 
 Bağlantı için ağ portu açılmaz. İzin vermediğin program Pyn'e soru soramaz ve cevap alamaz; Windows'ta bağlantı noktasına başka bir kullanıcı hesabının ulaşıp ulaşamadığı henüz doğrulanmadı. Teknik ayrıntılar ve güven sınırı: [docs/v3/BROWSER-LINK.md](v3/BROWSER-LINK.md).
+
+## Toplantı notu
+
+Pyn toplantıyı yazıya döker; bitince özetini, kararları, kimin ne yapacağını ve açık kalanları çıkarır. Windows'ta, **Sesle yazma** kuruluysa Pyn ekranının sağ üstünde **Toplantı** düğmesi olur.
+
+1. **Toplantı**'ya bas. Ad yazabilir, boş bırakabilirsin.
+2. **Bilgisayarın sesi de alınsın** açıkken Teams, Zoom ya da Meet'teki karşı taraf da duyulur. Aynı masadaysanız kapat.
+3. Notu, Cortex'e eklediğin model yazar: LM Studio, Ollama, Claude Code, Codex, OpenCode, Gemini ya da Qwen. Birden fazlası hazırsa hangisinin yazacağını seçersin. LM Studio ve Ollama ile hiçbir şey bilgisayarından çıkmaz; ötekilerde söylenenlerin **yazısı** o şirketin sunucularına gider, pencere hangisi olduğunu yazar. **Yalnız döküm** özet çıkarmaz.
+4. Toplantıdakilere söyle, **Katılanlara haber verdim**'i işaretle ve **Başlat**.
+5. Toplantı boyunca üstte bir şerit durur: süre, iki tarafın sesi, son söylenen, **Not yaz**, **Duraklat** ve **Bitir**. **Not yaz**'a önemli bulduklarını kısaca yazarsan ("bütçe kaça çıktı?") Pyn notu bunlara göre çıkarır; yazdıkların da notta kalır.
+6. Bitirince not ekrana gelir. **Kasaya kaydet** demeden kasana bir şey yazılmaz; yalnız işaretlediğin işler görev olur.
+
+Bilmen iyi olur:
+
+- **Ses hiçbir dosyaya yazılmaz.** Yalnız yazısı kalır. Döküm ayrı bir notta durur; Pyn onu sorularını cevaplarken kaynak saymaz.
+- **Özeti gözden geçir.** Model yanlış anlayabilir; küçük yerel modeller daha çok yanılır. Her karar ve işin yanında söylendiği dakika yazar.
+- **Kulaklık tak.** Hoparlörden çıkan ses mikrofona da girer. Cortex bu tekrarları ayıklar ama kulaklıkla döküm daha temiz olur.
+- **Teams'te sesini kapatman Cortex'i durdurmaz.** Yanındakiyle konuşacaksan **Duraklat**'a bas.
+- **Karşı taraftan ses gelmiyorsa** toplantı uygulamasının hoparlörü, Windows'un varsayılan çıkışıyla aynı olmalı.
+- **Cortex yarıda kapanırsa** o ana kadar yazılanlar durur; yeniden açınca üstte **Notunu hazırla** çıkar.
+- Karşı taraftaki kişiler birbirinden ayrılmaz, hepsi "Karşı taraf" yazılır.
+- **İzin almak senin sorumluluğun.** Aleni olmayan bir konuşmayı katılanların rızası olmadan kaydetmek suç olabilir (TCK 133); şirketinin de kuralı olabilir.
 
 ## Örnek kasa: Cortex'i birine göstermek
 
@@ -317,6 +340,7 @@ Bunun dışındaki her istek senin açtığın bir şeyden gelir: Yakala'nın sa
 - **Günlük işler:** varsayılan kapalıdır. Gelen kutusunu ya da haftalık özeti açıp Claude Code'u seçersen kartların metni, benzer notların başlıkları ve o haftanın iş kayıtları sormadan ona gider; LM Studio ya da Ollama'da bilgisayardan çıkmaz. Özel kartlar yalnız ayrı anahtarı açarsan okunur. API anahtarı ve parola gibi sırlar gönderilmeden önce maskelenir. Sabah özeti hiçbir şey göndermez. [Ayrıntılar](#günlük-işler)
 - **Anlam araması:** varsayılan kurulu değildir. Kurulurken model Hugging Face'ten, üç Python paketi PyPI'den iner; sonra ağ kullanılmaz. Notların kendisi değil, sayısal izleri kasanın durum klasöründe tutulur; özel notlar bunun dışındadır. [Ayrıntılar](#anlam-araması)
 - **Yakalanan içerik:** dışarıdan gelen metin veri olarak, güvenilmeyen kaynak işaretiyle tutulur; yalnız herkese açık `http(s)` adresleri getirilir, yerel ve özel ağ adresleri reddedilir. Mail, pano ve dosya kartları `visibility: private` olarak yazılır. [Ayrıntılar](v3/YAKALA.md#güvenlik)
+- **Toplantı notu:** isteğe bağlıdır. Ses bu bilgisayarda yazıya çevrilir ve hiçbir dosyaya yazılmaz. Yazısı, sen kaydedene ya da silene kadar uygulamanın veri klasöründe durur. Notu Claude Code, Codex, OpenCode, Gemini ya da Qwen yazacaksa bu yazı ve toplantıda yazdığın notlar o şirketin sunucularına gider; LM Studio, Ollama ve **Yalnız döküm** ile bilgisayarda kalır.
 - **Telegram:** isteğe bağlıdır. Bota gönderdiğin mesajlar Telegram'ın sunucularından geçer (bot sohbetleri uçtan uca şifreli değildir); Cortex kasandan hiçbir şeyi Telegram'a göndermez, sesli notları bu bilgisayarda yazıya çevirir. Uygulamada bot anahtarı Windows'un şifreli deposunda durur; terminalden `telegram kur --token` ile verilirse yalnız senin hesabının okuyabildiği bir dosyada, şifresiz durur. [Ayrıntılar](v3/TELEGRAM.md#gizlilik)
 - **Geri alma:** kasandaki metin dosyalarının son hâli ve son cevapların değiştirdiği sürümler, uygulamanın bu bilgisayardaki kendi klasöründe sıkıştırılmış olarak tutulur. Özel notlar da buna dahildir; hiçbiri dışarı gönderilmez ve eşitlenmez.
 - **Masaüstü uygulaması:** pencerenin istediği izinler (kamera, konum…) reddedilir, yazım denetimi sözlükleri indirilmez.

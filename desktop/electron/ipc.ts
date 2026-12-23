@@ -26,7 +26,8 @@ import * as undo from './services/undo';
 import * as vaultSync from './services/vaultSync';
 import * as vaultNotes from './services/vaultNotes';
 import { installUpdate, onUpdateTrouble, pendingUpdate, quietFile, startUpdates, updatesSwitchedOn, updatesWanted } from './services/updater';
-import { callMicrophone, isMicWindow } from './services/micWindow';
+import * as meeting from './services/meeting';
+import { callMicrophone, isMicWindow, meetingSound } from './services/micWindow';
 import * as voiceCall from './services/voiceCall';
 
 /**
@@ -344,6 +345,7 @@ export function registerIpc(): void {
   handle('browserPanel:state', () => browserPanel.panelState());
   // The voice call (services/voiceCall.ts, shared/voiceCall.ts): the wake listener rests while it holds the microphone.
   handle('voiceCall:start', () => {
+    if (meeting.inMeeting()) throw new Error('A meeting is being written down: finish it first.');
     try {
       voiceCall.startVoiceCall(
         setup.voiceCallLaunch(),
@@ -369,6 +371,27 @@ export function registerIpc(): void {
     if (typeof text === 'string' && typeof number === 'number') voiceCall.sayInVoiceCall(text, number, language === 'en' ? 'en' : 'tr');
   });
   handle('voiceCall:hush', () => voiceCall.hushVoiceCall());
+  // A meeting written down (services/meeting.ts, shared/meeting.ts): the wake listener rests while it is recorded.
+  meeting.onMeeting(
+    (status) => broadcast('meeting:event', status),
+    (levels) => broadcast('meeting:level', levels),
+    (on) => callHoldsMicrophone(on || voiceCall.inVoiceCall()),
+  );
+  handle('meeting:status', () => meeting.meetingStatus());
+  handle('meeting:start', (name, prefs) => {
+    if (voiceCall.inVoiceCall()) throw new Error('A voice call is going on: end it first.');
+    meeting.startMeeting(name, prefs, () => setup.voiceCallLaunch('toplanti'), meetingSound);
+  });
+  handle('meeting:models', (tool) => meeting.meetingModels(tool));
+  handle('meeting:jot', (notes) => meeting.jotMeeting(notes));
+  handle('meeting:pause', () => meeting.pauseMeeting());
+  handle('meeting:resume', () => meeting.resumeMeeting());
+  handle('meeting:finish', () => meeting.finishMeeting());
+  handle('meeting:note', (tool, model) => meeting.noteMeeting(tool, model));
+  handle('meeting:save', (choice) => meeting.saveMeeting(choice));
+  handle('meeting:discard', () => meeting.discardMeeting());
+  handle('meeting:takeUp', (id, tool, model) => meeting.takeUpMeeting(id, tool, model));
+  handle('meeting:drop', (id) => meeting.dropMeeting(id));
   handle('chat:clis', () => chat.listChatClis());
   handle('chat:list', () => {
     const chats = chat.listChats();

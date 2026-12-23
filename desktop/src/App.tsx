@@ -10,6 +10,9 @@ import { useT } from './i18n/useT';
 import { AuthDialog } from './chat/AuthDialog';
 import { ChatView } from './chat/ChatView';
 import { useChat, waitingChats } from './chat/chatStore';
+import { MeetingBar } from './meeting/MeetingBar';
+import { MeetingReview } from './meeting/MeetingReview';
+import { MeetingStart } from './meeting/MeetingStart';
 import { NotesView } from './notes/NotesView';
 import { GraphView } from './notes/GraphView';
 import { OfficeView } from './office/OfficeView';
@@ -370,6 +373,7 @@ function VaultScreen({ name, missing }: { name: string; missing: boolean }) {
           <LanguageSwitch />
         </div>
       </div>
+      <MeetingBar />
       <div className="relative min-h-0 flex-1">
         {missing ? (
           <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center" data-vault-missing>
@@ -410,6 +414,8 @@ function VaultScreen({ name, missing }: { name: string; missing: boolean }) {
       </div>
       <SettingsDialog />
       <AuthDialog />
+      <MeetingStart />
+      <MeetingReview />
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Copy, FolderGit2, Github, Plus, RefreshCw, Unlink } from 'lucide-react';
 import { type GithubCode, type GithubRepos, type GithubStatus, REPO_NAME, type VaultConnected } from '@shared/github';
 import { useT } from '../i18n/useT';
+import { copyText } from './copyText';
 import { Button, Spinner, inputClass } from './ui';
 
 /**
@@ -74,11 +75,7 @@ export function GithubConnect({ onConnected }: { onConnected?: () => void }) {
     });
   const copyAndOpen = async () => {
     if (!code) return;
-    try {
-      await navigator.clipboard.writeText(code.userCode);
-    } catch {
-      /* typed by hand: the code is on the screen */
-    }
+    copyText(code.userCode);
     await window.cortex.github.openVerify();
   };
   const connect = (fullName: string) =>

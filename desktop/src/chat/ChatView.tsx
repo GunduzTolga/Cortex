@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Download, Globe, Info, PencilLine, Plus, ShieldQuestion, Trash2, X } from 'lucide-react';
+import { BookOpen, Download, Globe, Info, PencilLine, Plus, ShieldQuestion, Trash2, Users, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 // Pyn greeting in a new chat: the logo itself; the seal (it, on its paper disc) stays the app's icon.
 import face from '../../../tema/ananas/marka/pyn-logo-512.png';
@@ -11,6 +11,7 @@ import { noteFor, useNotes } from '../notes/notesStore';
 import { useConfirm, usePrompt } from '../notes/NotesMenus';
 import { useApp } from '../store/app';
 import { useSetup } from '../store/setup';
+import { useMeeting } from '../meeting/meetingStore';
 import { VoiceCallDock } from './VoiceCall';
 import { useVoiceCall } from './voiceCallStore';
 import { useView } from '../store/view';
@@ -224,7 +225,11 @@ export function ChatView({ visible }: { visible: boolean }) {
   const addedPage = useBrowserPanel((s) => s.page);
   // A voice call takes the message field's place; one is offered where the engine's voice typing holds calls.
   const calling = useVoiceCall((s) => s.phase !== 'off');
-  const canTalk = useSetup((s) => Boolean(s.status?.voice?.installed && s.status.voice.calls));
+  // Not in a meeting: one of them has the microphone.
+  const inMeeting = useMeeting((s) => Boolean(s.status && ['starting', 'recording', 'paused', 'finishing'].includes(s.status.phase)));
+  const canTalk = useSetup((s) => Boolean(s.status?.voice?.installed && s.status.voice.calls)) && !inMeeting;
+  const canMeet = useSetup((s) => Boolean(s.status?.voice?.installed && s.status.voice.meets));
+  const meetingOff = useMeeting((s) => s.status?.phase === 'off');
 
   useEffect(() => {
     void useChat.getState().boot();
@@ -369,6 +374,12 @@ export function ChatView({ visible }: { visible: boolean }) {
       <main className={browserShown ? 'relative flex w-[min(30rem,42%)] min-w-[22rem] shrink-0 flex-col' : 'relative flex min-w-0 flex-1 flex-col'} data-chat-main>
         {!browserShown ? (
           <div className="absolute right-4 top-3 z-10 flex gap-1.5">
+            {canMeet && meetingOff && !calling ? (
+              <button type="button" onClick={() => useMeeting.getState().ask(true)} title={t('meeting.toggle.title')} className={corner} data-meeting-toggle>
+                <Users size={13} />
+                {t('meeting.toggle')}
+              </button>
+            ) : null}
             <button type="button" onClick={() => void useBrowserPanel.getState().show()} title={t('browser.toggle.title')} className={corner} data-browser-toggle>
               <Globe size={13} />
               {t('browser.toggle')}

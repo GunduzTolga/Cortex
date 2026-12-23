@@ -818,6 +818,10 @@ def main(argv=None):
             # Pyn's daily work without a server (inbox, morning summary, week); the caller only carries text to a model.
             import beyin_v3_gunluk as gunluk
             return gunluk.main(argv[1:] + (['--json'] if force_json and '--json' not in argv else []), vault=vault, state=state)
+        if argv and argv[0] == 'toplanti':
+            # A meeting's note from its transcript; the desktop app carries text to a model and back.
+            import beyin_v3_toplanti as toplanti
+            return toplanti.main(argv[1:] + (['--json'] if force_json and '--json' not in argv else []), vault=vault, state=state)
         if argv and argv[0] == 'anlam':
             # Meaning search: an optional local model beside the word search; its own small CLI.
             import beyin_v3_anlam as anlam

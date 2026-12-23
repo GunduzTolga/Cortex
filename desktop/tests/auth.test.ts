@@ -43,6 +43,10 @@ test('each tool’s own word on its sign-in is read: Claude Code’s JSON, Codex
   assert.deepEqual(codexStatus('Logged in using ChatGPT'), { signedIn: true, detail: 'ChatGPT' });
   assert.deepEqual(codexStatus('Logged in using an API key - sk-***'), { signedIn: true, detail: 'API key' });
   assert.deepEqual(codexStatus('Not logged in'), { signedIn: false, detail: null });
+  // Codex 0.180: another sentence for a key, a line after it, and a warning before; said unknown until 23 December.
+  assert.deepEqual(codexStatus('WARNING: proceeding, even though…\nAPI key configured - sk-test***1234\nAuthentication is checked when you send a request.', 0), { signedIn: true, detail: 'API key' });
+  assert.deepEqual(codexStatus('Signed in some new way', 0), { signedIn: true, detail: null }, 'a sentence not known yet: its exit code says it');
+  assert.deepEqual(codexStatus('Something else went wrong', 1), { signedIn: null, detail: null });
 });
 
 /** A stand-in for a tool Cortex downloaded: a script its record names, run by Electron's node, writing down how it was asked. */

@@ -216,8 +216,10 @@ export class MicLink {
 */
 
 /** A permission request: the microphone alone, from the recording window. */
-export function micMayAsk(permission: string, mediaTypes: readonly string[] | undefined, own: boolean): boolean {
-  return own && permission === 'media' && !!mediaTypes?.length && mediaTypes.every((type) => type === 'audio');
+export function micMayAsk(permission: string, mediaTypes: readonly string[] | undefined, own: boolean, meeting = false): boolean {
+  if (!own || permission !== 'media') return false;
+  // What the computer plays is asked for with no type named; it is given by micWindow.ts, as sound only, or not at all.
+  return mediaTypes?.length ? mediaTypes.every((type) => type === 'audio') : meeting && !!mediaTypes;
 }
 
 /** A permission check (listing the microphones by name asks one): sound, or a kind Chromium does not say. */
