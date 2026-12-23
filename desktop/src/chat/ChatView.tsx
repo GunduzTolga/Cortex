@@ -36,6 +36,8 @@ import { escapeLayers } from '../ui/escapeLayers';
  */
 
 const SUGGESTIONS: Key[] = ['chat.suggest.continue', 'chat.suggest.inbox', 'chat.suggest.today'];
+/** In the sample vault, questions its notes answer. */
+const SAMPLE_SUGGESTIONS: Key[] = ['chat.suggest.sample.opening', 'chat.suggest.sample.prices', 'chat.suggest.sample.machine'];
 
 /** The chats in the groups a person looks for them in: today, yesterday, this week, before. */
 function groupsOf(chats: ChatSummary[]): Array<{ label: Key; chats: ChatSummary[] }> {
@@ -196,6 +198,7 @@ function MemoryOffNote({ cli, big }: { cli: CliId | null; big: boolean }) {
 
 export function ChatView({ visible }: { visible: boolean }) {
   const t = useT();
+  const sample = useApp((s) => s.vault.sample === true);
   const askFirst = useConfirm();
   const toast = useApp((s) => s.toast);
   const state = useChat();
@@ -406,7 +409,7 @@ export function ChatView({ visible }: { visible: boolean }) {
                   <MemoryOffNote cli={cli} big />
                   {composer(true)}
                   <div className="mt-3 flex flex-wrap gap-2">
-                    {SUGGESTIONS.map((one) => (
+                    {(sample ? SAMPLE_SUGGESTIONS : SUGGESTIONS).map((one) => (
                       // A suggestion fills the field, and does not send: the person reads it first.
                       <button
                         key={one}

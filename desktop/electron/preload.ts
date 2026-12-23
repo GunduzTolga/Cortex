@@ -60,6 +60,8 @@ const api: CortexApi = {
     status: () => invoke('vault:status'),
     choose: () => invoke('vault:choose'),
     createDefault: () => invoke('vault:createDefault'),
+    openSample: () => invoke('vault:openSample'),
+    leaveSample: () => invoke('vault:leaveSample'),
   },
   notes: {
     index: (whole?: boolean) => invoke('notes:index', whole === true),

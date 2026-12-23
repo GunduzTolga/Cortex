@@ -18,6 +18,7 @@ import * as tailnet from './services/tailnet';
 import { captureToInbox } from './services/inbox';
 import * as mcp from './services/mcp';
 import * as officeTalk from './services/officeTalk';
+import { makeSample, rememberOwn } from './services/sampleVault';
 import * as setup from './services/setup';
 import * as telegram from './services/telegram';
 import * as dailyWork from './services/dailyWork';
@@ -219,9 +220,12 @@ export function registerIpc(): void {
 
   handle('vault:status', () => vaultStatus());
   // A folder taken as the vault, chosen or made, and everything held to the vault left moved to it.
-  const adoptVault = async (dir: string) => {
+  // `own`: the sample vault is what is taken, and this the one to go back to.
+  const adoptVault = async (dir: string, own: string | null = null) => {
     const before = readSettings().vault;
-    const status = await setVault(dir);
+    await setVault(dir);
+    rememberOwn(own);
+    const status = await vaultStatus();
     const changed = before !== readSettings().vault;
     // The notes screen reads the vault now chosen, watched from its next read (services/vaultNotes.ts).
     if (changed) {
@@ -254,6 +258,17 @@ export function registerIpc(): void {
   });
   // The first run's vault, made in Documents without a dialog (services/vault.ts, defaultVaultDir).
   handle('vault:createDefault', async () => adoptVault(await defaultVaultDir(app.getPath('documents'))));
+  // The sample vault, to show Cortex with (services/sampleVault.ts); Cortex's memory is set up in it as it opens.
+  handle('vault:openSample', async () => {
+    const own = readSettings().sampleFrom ?? readSettings().vault;
+    const status = await adoptVault(await makeSample(app.getPath('documents')), own);
+    void setup.vaultSettled().then(() => setup.installEngine()).then(() => dailyWork.startDailyWork(), () => undefined); // what failed is said by the job itself
+    return status;
+  });
+  handle('vault:leaveSample', async () => {
+    const own = readSettings().sampleFrom;
+    return own ? adoptVault(own) : vaultStatus();
+  });
 
   // The whole vault, for the person's own notes screen (services/vaultNotes.ts): a reader nothing else is given.
   // A change on disk: read again by the window, and in step with the vault's remote a little after (services/vaultSync.ts).

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
-import { dailyPrefsOf, type DailyBrief, type DailyPrefs, type DailySorted, type DailyStatus, type DailyTask } from '../../shared/dailyWork';
+import { dailyPrefsOf, NO_DAILY, type DailyBrief, type DailyPrefs, type DailySorted, type DailyStatus, type DailyTask } from '../../shared/dailyWork';
 import { engineFailureText } from '../../shared/engineError';
 import { askOnce, modelFor } from './askOnce';
 import { readSettings, updateSettings } from './settings';
@@ -123,7 +123,7 @@ export function dailyStatus(): DailyStatus {
   const { lastRunAt, sorted } = memory();
   // Yesterday's summary is not today's: gone until the engine has read the day anew.
   if (brief && brief.day !== dayOf(new Date())) brief = null;
-  return { prefs: readSettings().daily, running: running !== null, lastRunAt, trouble, sorted, brief };
+  return { prefs: prefsNow(), running: running !== null, lastRunAt, trouble, sorted, brief };
 }
 
 const count = (value: unknown) => (typeof value === 'number' && value > 0 ? value : 0);
@@ -169,6 +169,12 @@ export function noticeOf(day: DailyBrief, english: boolean): { title: string; bo
 
 /** Whether the engine's summary is read: for the morning card's tasks, and for what the inbox leaves aside. */
 const looks = (prefs: DailyPrefs) => prefs.brief || prefs.inbox;
+
+/** In the sample vault the day is shown and no model is asked, whatever the person chose for their own. */
+function prefsNow(): DailyPrefs {
+  const { daily, sampleFrom } = readSettings();
+  return sampleFrom ? { ...NO_DAILY, brief: true } : daily;
+}
 
 /** What stops a run, said to the person; what is not one of these is a fault of one card, not of the run. */
 class Stop extends Error {}
@@ -288,7 +294,8 @@ function announce(day: DailyBrief): void {
 /** One round of everything switched on; asked while one goes on, that one. */
 function round(): Promise<void> {
   if (running) return running;
-  const { vault, daily } = readSettings();
+  const { vault } = readSettings();
+  const daily = prefsNow();
   if (!vault || !(daily.inbox || daily.week || daily.brief)) return Promise.resolve();
   stopping = new AbortController();
   const { signal } = stopping;
@@ -361,7 +368,7 @@ export function startDailyWork(): void {
 /** Something in the vault changed: the summary read again a little after - a task done is not still said to be late. */
 let changed: ReturnType<typeof setTimeout> | null = null;
 export function dailyFilesChanged(): void {
-  if (!looks(readSettings().daily) || running) return;
+  if (!looks(prefsNow()) || running) return;
   if (changed) clearTimeout(changed);
   changed = setTimeout(() => {
     changed = null;
@@ -371,7 +378,8 @@ export function dailyFilesChanged(): void {
 }
 
 async function readAgain(): Promise<void> {
-  const { vault, daily } = readSettings();
+  const { vault } = readSettings();
+  const daily = prefsNow();
   if (!vault || !looks(daily) || running || !installedVersion(vault)) return;
   try {
     const day = briefOf(await runPython([path.join(vault, 'beyin.py'), 'gunluk', 'ozet', ...(daily.privateCards ? ['--ozel'] : []), '--json'], { cwd: vault, timeout: ENGINE_TIMEOUT_MS }));

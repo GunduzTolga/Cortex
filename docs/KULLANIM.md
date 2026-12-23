@@ -7,6 +7,7 @@ Cortex'in her parçasının ayrıntılı anlatımı: masaüstü uygulaması, Not
 - [Kurulum ekranı](#kurulum-ekranı)
 - [Masaüstü uygulaması](#masaüstü-uygulaması)
 - [Cone Browser bağlantısı](#cone-browser-bağlantısı)
+- [Örnek kasa: Cortex'i birine göstermek](#örnek-kasa-cortexi-birine-göstermek)
 - [Not al ve sesle yazma](#not-al-ve-sesle-yazma)
 - [Pyn ile sesli sohbet](#pyn-ile-sesli-sohbet)
 - [Yakala: tek tuşla beyne at](#yakala-tek-tuşla-beyne-at)
@@ -115,6 +116,15 @@ Cone Browser ayrı bir üründür. Kuruluysa, tarayıcıdaki Pyn sorularını bu
 - **Cortex kapalıysa:** Cone Browser, Cortex'i arka planda başlatabilir; pencere açılmaz. Ayarlar → Genel → *Sağ altta çalışmaya devam et* kapalıysa böyle başlayan Cortex, tarayıcı gidince kendiliğinden kapanır.
 
 Bağlantı için ağ portu açılmaz. İzin vermediğin program Pyn'e soru soramaz ve cevap alamaz; Windows'ta bağlantı noktasına başka bir kullanıcı hesabının ulaşıp ulaşamadığı henüz doğrulanmadı. Teknik ayrıntılar ve güven sınırı: [docs/v3/BROWSER-LINK.md](v3/BROWSER-LINK.md).
+
+## Örnek kasa: Cortex'i birine göstermek
+
+**Ayarlar › Genel › Örnek kasayı aç**, uydurma bir kahve markasının notlarıyla dolu ayrı bir kasa açar: projeler, kararlar, toplantılar, bugüne göre tarihlenmiş görevler. Kendi notların ekranda görünmez.
+
+- Belgeler'de **Cortex Örnek** adıyla durur. Her açılışta baştan kurulur; önceki hâli geri dönüşüm kutusuna gider.
+- Yazma kutusunun altında, notların cevapladığı üç soru hazır bekler.
+- Üstteki **Kendi kasana dön** seni bıraktığın kasaya götürür. O zamana kadar Telegram'dan gönderdiklerin bekler; günlük işler model çağırmaz.
+- Kısayolla aldığın notlar o sırada açık olan kasaya, yani örnek kasaya yazılır.
 
 ## Not al ve sesle yazma
 

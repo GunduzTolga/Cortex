@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import type { AppUpdate } from '@shared/api';
 import { appLanguage } from '@shared/language';
 import { engineAction } from '@shared/setup';
-import { BookOpen, Building2, FolderOpen, MessageCircle, Network, Settings } from 'lucide-react';
+import { BookOpen, Building2, FolderOpen, MessageCircle, Network, Settings, Undo2 } from 'lucide-react';
 import logo from '../../tema/ananas/marka/pyn-logo-512.png';
 import smallLogo from '../../tema/ananas/marka/pyn-logo-96.png';
 import { translate, type Key } from './i18n';
@@ -194,6 +194,7 @@ function Welcome() {
 
 function VaultScreen({ name, missing }: { name: string; missing: boolean }) {
   const t = useT();
+  const sample = useApp((state) => state.vault.sample === true);
   const view = useView((state) => state.view);
   const shown = useView((state) => state.shown);
   const setView = useView((state) => state.setView);
@@ -339,6 +340,12 @@ function VaultScreen({ name, missing }: { name: string; missing: boolean }) {
           </button>
         ))}
         <div className="ml-auto flex min-w-0 items-center gap-3">
+          {sample ? (
+            <button type="button" onClick={() => void useApp.getState().sampleVault(false, t('app.vault.failed'))} className="flex shrink-0 items-center gap-1.5 rounded-full border border-darkDelegation/25 bg-gold/20 px-2.5 py-0.5 text-[11px] font-semibold text-darkDelegation hover:border-darkDelegation" data-sample-leave>
+              <Undo2 size={12} />
+              {t('app.sample.leave')}
+            </button>
+          ) : null}
           <span className="truncate text-[11px] text-zinc-400" data-vault-name>
             {name}
           </span>

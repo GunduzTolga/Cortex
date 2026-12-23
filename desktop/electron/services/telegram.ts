@@ -163,6 +163,8 @@ let failures = 0;
 
 /** The listener started, if there is a key, a vault with an engine, and a Python; nothing when one runs already. */
 export function startTelegram(): boolean {
+  // The sample vault is open: the person's notes wait at Telegram for their own (services/sampleVault.ts).
+  if (readSettings().sampleFrom) return false;
   if (child || retry) return Boolean(child);
   const vault = vaultOrNull();
   const python = pythonOf();

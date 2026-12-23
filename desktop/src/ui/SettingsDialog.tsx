@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { Bot, Brain, Building2, Check, CloudCog, FolderOpen, Globe, Info, KeyRound, ListChecks, Mic, Send, SlidersHorizontal, Sunrise } from 'lucide-react';
+import { Bot, Brain, Building2, Check, CloudCog, FolderOpen, Globe, Info, KeyRound, ListChecks, Mic, Presentation, Send, SlidersHorizontal, Sunrise } from 'lucide-react';
 import { RELEASES_PAGE } from '@shared/api';
 import { useChat } from '../chat/chatStore';
 import { useT } from '../i18n/useT';
@@ -140,6 +140,7 @@ export function SettingsDialog() {
                 </Button>
               </Row>
             ) : null}
+            {vault ? <SampleRow close={close} /> : null}
           </Section>
           <Section title={t('settings.notes')} data="notes">
             <Switch checked={settings.allFiles} onChange={(on) => void set({ allFiles: on })} label={t('settings.allFiles')} hint={t('settings.allFiles.hint')} data-settings-all-files />
@@ -217,6 +218,31 @@ export function SettingsDialog() {
         </Part>
       </div>
     </Modal>
+  );
+}
+
+/** The sample vault (electron/services/sampleVault.ts): opened to show Cortex to somebody, and left again. */
+function SampleRow({ close }: { close: () => void }) {
+  const t = useT();
+  const sample = useApp((s) => s.vault.sample === true);
+  return (
+    <>
+      <Row label={t('settings.sample')}>
+        <Button
+          tone="ghost"
+          className="h-8 shrink-0"
+          onClick={() => {
+            close();
+            void useApp.getState().sampleVault(!sample, t('app.vault.failed'));
+          }}
+          data-settings-sample={sample ? 'leave' : 'open'}
+        >
+          <Presentation size={13} />
+          {t(sample ? 'app.sample.leave' : 'settings.sample.open')}
+        </Button>
+      </Row>
+      <p className="px-3 text-[11.5px] leading-relaxed text-zinc-500">{t('settings.sample.hint')}</p>
+    </>
   );
 }
 

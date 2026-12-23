@@ -49,6 +49,8 @@ interface AppState {
   chooseVault(failed: string): Promise<void>;
   /** `Cortex` made in Documents and taken as the vault (the first run's default); false where it could not be. */
   createDefaultVault(failed: string): Promise<boolean>;
+  /** The sample vault opened, to show Cortex with, or the person's own again. */
+  sampleVault(open: boolean, failed: string): Promise<void>;
   refreshVault(): Promise<void>;
   /** Returns the toast's id, for one that goes when what it says is over (dismissToast). */
   toast(toast: Omit<Toast, 'id'>): string;
@@ -112,6 +114,16 @@ export const useApp = create<AppState>((set, get) => ({
       if (status) set((state) => ({ vault: status, vaultSeq: state.vaultSeq + 1 }));
     } catch (err) {
       get().toast({ tone: 'error', title: failed, detail: messageOf(err) });
+    }
+  },
+
+  async sampleVault(open, failed) {
+    await leaveOpenNotes();
+    try {
+      const status = open ? await window.cortex.vault.openSample() : await window.cortex.vault.leaveSample();
+      set((state) => ({ vault: status, vaultSeq: state.vaultSeq + 1 }));
+    } catch (err) {
+      get().toast({ tone: 'error', title: failed, detail: refusal(messageOf(err)) });
     }
   },
 
