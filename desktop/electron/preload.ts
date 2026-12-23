@@ -153,6 +153,8 @@ const api: CortexApi = {
   meeting: {
     status: () => invoke('meeting:status'),
     start: (name, prefs) => invoke('meeting:start', name, prefs),
+    models: (tool) => invoke('meeting:models', tool),
+    jot: (notes) => invoke('meeting:jot', notes),
     pause: () => invoke('meeting:pause'),
     resume: () => invoke('meeting:resume'),
     finish: () => invoke('meeting:finish'),

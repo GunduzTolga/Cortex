@@ -1,10 +1,11 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { FileText, Pause, Play, Square } from 'lucide-react';
+import { FileText, Pause, PenLine, Play, Square } from 'lucide-react';
 import { clockOf, type MeetingSide } from '@shared/meeting';
 import { useT } from '../i18n/useT';
 import { useConfirm } from '../notes/NotesMenus';
 import { Button, Spinner } from '../ui/ui';
 import { useMeeting } from './meetingStore';
+import { MeetingNotes } from './MeetingNotes';
 import { useWriter } from './MeetingWriter';
 
 /**
@@ -43,7 +44,8 @@ export function MeetingBar() {
   const askFirst = useConfirm();
   const status = useMeeting((s) => s.status);
   const { listen, run, review } = useMeeting.getState();
-  const { tool, ready } = useWriter();
+  const { tool, model } = useWriter();
+  const [writing, setWriting] = useState(false);
   useEffect(() => listen(), [listen]);
   const clock = useClock(status?.seconds ?? 0, status?.countingFrom ?? null);
   if (!status) return null;
@@ -79,7 +81,7 @@ export function MeetingBar() {
       <>
         <FileText size={14} className="shrink-0 text-zinc-500" />
         <span className="min-w-0 flex-1 truncate">{t('meeting.unfinished', { name: left.name || t('meeting.unnamed'), when: `${day} ${hour.slice(0, 5)}` })}</span>
-        <Button tone="ghost" className="h-7" disabled={!ready} onClick={() => void run(() => api.takeUp(left.id, tool, useMeeting.getState().prefs.model))} data-meeting-take-up>
+        <Button tone="ghost" className="h-7" onClick={() => void run(() => api.takeUp(left.id, tool, model))} data-meeting-take-up>
           {t('meeting.unfinished.make')}
         </Button>
         <Button
@@ -100,7 +102,7 @@ export function MeetingBar() {
     const silent = status.silent.me ?? status.silent.other;
     const said = status.last ? `${t(status.last.side === 'me' ? 'meeting.me' : 'meeting.other')}: ${status.last.text}` : null;
     const note = status.loading ? (status.loading.total ? t('meeting.fetching', { mb: status.loading.mb, total: status.loading.total }) : t('meeting.loading')) : (said ?? t('meeting.waiting'));
-    return row(
+    const bar = row(
       phase,
       <>
         <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${phase === 'recording' ? 'animate-pulse bg-red-500' : 'bg-zinc-300'}`} aria-hidden />
@@ -118,6 +120,10 @@ export function MeetingBar() {
           {phase === 'paused' ? t('meeting.paused') : phase === 'starting' ? t('meeting.starting') : (trouble ?? silent ?? note)}
         </span>
         {status.behind >= 60 ? <span className="shrink-0 text-[11px] text-zinc-500" data-meeting-behind>{t('meeting.behind', { count: Math.round(status.behind / 60) })}</span> : null}
+        <Button tone="ghost" className="h-7" aria-expanded={writing} onClick={() => setWriting(!writing)} title={t('meeting.notes.hint')} data-meeting-notes-toggle>
+          <PenLine size={12} />
+          {t('meeting.notes.write')}
+        </Button>
         {phase !== 'starting' ? (
           <Button tone="ghost" className="h-7" onClick={() => void run(() => (phase === 'paused' ? api.resume() : api.pause()))} data-meeting-pause={phase === 'paused' ? 'resume' : 'pause'}>
             {phase === 'paused' ? <Play size={12} /> : <Pause size={12} />}
@@ -129,6 +135,12 @@ export function MeetingBar() {
           {t('meeting.finish')}
         </Button>
       </>,
+    );
+    return (
+      <>
+        {bar}
+        {writing ? <MeetingNotes kept={status.notes} /> : null}
+      </>
     );
   }
 

@@ -1,7 +1,6 @@
 import { create } from 'zustand';
 import { messageOf } from '@shared/ipcError';
-import { type MeetingPrefs, type MeetingSide, type MeetingStatus, meetingPrefsOf } from '@shared/meeting';
-import type { TalkTool } from '@shared/office';
+import { type MeetingPrefs, type MeetingSide, type MeetingStatus, type MeetingTool, meetingPrefsOf } from '@shared/meeting';
 import { openNote } from '../chat/noteLinks';
 import { translate, type Key } from '../i18n';
 import { refusal, useApp } from '../store/app';
@@ -14,12 +13,11 @@ import { refusal, useApp } from '../store/app';
 
 const KEY = 'cortex.meeting.v1';
 
-function load(): { prefs: MeetingPrefs; chosen: boolean } {
+function load(): MeetingPrefs {
   try {
-    const raw = localStorage.getItem(KEY);
-    return { prefs: meetingPrefsOf(JSON.parse(raw ?? '{}')), chosen: raw !== null };
+    return meetingPrefsOf(JSON.parse(localStorage.getItem(KEY) ?? '{}'));
   } catch {
-    return { prefs: meetingPrefsOf(null), chosen: false };
+    return meetingPrefsOf(null);
   }
 }
 
@@ -27,8 +25,8 @@ interface MeetingState {
   status: MeetingStatus | null;
   levels: Record<MeetingSide, number>;
   prefs: MeetingPrefs;
-  /** Whether the person has chosen once; until then the first model that is ready is offered. */
-  chosen: boolean;
+  /** This meeting's words are written and no note is made of them; asked anew each time, a model added since is not passed by. */
+  wordsOnly: boolean;
   /** The window that starts a meeting is open. */
   asking: boolean;
   /** The note is on the screen; closed, it waits in the bar. */
@@ -38,7 +36,8 @@ interface MeetingState {
   ask(open: boolean): void;
   review(open: boolean): void;
   choose(patch: Partial<MeetingPrefs>): void;
-  start(name: string): Promise<boolean>;
+  onlyWords(on: boolean): void;
+  start(name: string, tool: MeetingTool | null, model: string | null): Promise<boolean>;
   save(choice: { name: string; tasks: number[]; transcript: boolean; isPrivate: boolean }): Promise<void>;
   /** Any of the rest, its refusal said in a toast. */
   run(work: () => Promise<unknown>): Promise<boolean>;
@@ -49,7 +48,8 @@ const say = (key: Key, values?: Record<string, string | number>) => translate(us
 export const useMeeting = create<MeetingState>((set, get) => ({
   status: null,
   levels: { me: 0, other: 0 },
-  ...load(),
+  prefs: load(),
+  wordsOnly: false,
   asking: false,
   reviewing: false,
 
@@ -65,12 +65,13 @@ export const useMeeting = create<MeetingState>((set, get) => ({
     return () => offs.forEach((off) => off());
   },
 
-  ask: (asking) => set({ asking }),
+  ask: (asking) => set({ asking, ...(asking ? { wordsOnly: false } : {}) }),
+  onlyWords: (wordsOnly) => set({ wordsOnly }),
   review: (reviewing) => set({ reviewing }),
 
   choose(patch) {
     const prefs = { ...get().prefs, ...patch };
-    set({ prefs, chosen: true });
+    set({ prefs, ...(patch.tool ? { wordsOnly: false } : {}) });
     try {
       localStorage.setItem(KEY, JSON.stringify(prefs));
     } catch {
@@ -78,8 +79,8 @@ export const useMeeting = create<MeetingState>((set, get) => ({
     }
   },
 
-  async start(name) {
-    const began = await get().run(() => window.cortex.meeting.start(name, get().prefs));
+  async start(name, tool, model) {
+    const began = await get().run(() => window.cortex.meeting.start(name, { ...get().prefs, tool, model }));
     if (began) set({ asking: false });
     return began;
   },
@@ -103,7 +104,7 @@ export const useMeeting = create<MeetingState>((set, get) => ({
   },
 }));
 
-/** Who writes the note: what was chosen last, or, never chosen, the first model that is ready (one on this computer before Claude). */
-export function writerOf(prefs: MeetingPrefs, chosen: boolean, tools: ReadonlyArray<{ id: TalkTool; state: string }>): TalkTool | null {
-  return chosen ? prefs.tool : (tools.find((one) => one.state === 'ready')?.id ?? null);
+/** Who writes the note: the one tool that is ready; of several, the one picked last, else the first (one on this computer before the others). */
+export function writerOf(prefs: MeetingPrefs, wordsOnly: boolean, ready: readonly MeetingTool[]): MeetingTool | null {
+  return wordsOnly ? null : (ready.find((one) => one === prefs.tool) ?? ready[0] ?? null);
 }

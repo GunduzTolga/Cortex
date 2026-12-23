@@ -127,6 +127,7 @@ const TURKISH_ALREADY = new Set([
   path.join('electron', 'services', 'setup.ts'),
   path.join('electron', 'services', 'officeTalk.ts'),
   path.join('electron', 'services', 'askOnce.ts'),
+  path.join('electron', 'services', 'askOut.ts'),
   path.join('electron', 'services', 'dailyWork.ts'),
   path.join('electron', 'services', 'meeting.ts'),
   path.join('electron', 'services', 'telegram.ts'),

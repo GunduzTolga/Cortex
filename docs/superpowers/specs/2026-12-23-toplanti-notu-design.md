@@ -13,8 +13,10 @@ verildi, kim ne yapacak. Ses bilgisayardan çıkmaz.
 - **Ses diske hiç yazılmaz.** Konuşma parça parça bellekte tutulur, yazıya dökülünce atılır. Silinecek bir kayıt
   dosyası olmadığı için unutulan bir kayıt da olmaz.
 - **Duymak yerel Whisper**, sesle yazmanın kurduğu. Yeni indirme yok.
-- **Özet, seçili modele sorulur.** Claude Code seçiliyse dökümün yazısı Anthropic'e gider, yerel model seçiliyse hiçbir
-  şey bilgisayardan çıkmaz. Başlatma penceresi hangisi olduğunu yazar.
+- **Özet, eklenmiş modele sorulur.** Geliştiricinin isteği: "hangi model ekliyse o yazsın.. birden fazla model varsa o
+  zaman seçilir". Tek araç hazırsa soru yok, adı yazılır. Yerel modelde hiçbir şey bilgisayardan çıkmaz; ötekilerde
+  dökümün yazısı o şirkete gider ve pencere hangisi olduğunu yazar.
+- **Kişinin kendi notları özeti yönlendirir.** Fikir Granola ve Anarlog'dan (fastrepl/anarlog, MIT); kod alınmadı.
 - **Önce yalnız Windows.** Electron bilgisayarın sesini Windows'ta kendiliğinden veriyor (`audio: 'loopback'`); macOS 14.2
   ve sonrası ayrı bir izin anahtarı istiyor, Linux desteklenmiyor. Sesle yazma da şu an yalnız Windows'ta.
 
@@ -90,6 +92,18 @@ kaybolan yok. Gerçek insan sesi, aksan ve kötü mikrofonla henüz denenmedi.
   kanıt olarak girmez, ama kişi açıp okuyabilir. Kaydederken **Dökümü de sakla** kapatılabilir.
 - Görevler motorun kendi görev yazma yolundan geçer.
 - `private` seçilirse iki not da `visibility: private` olur: aramada, MCP'de ve telefonda görünmez.
+
+## Araçsız sormak
+
+- **OpenCode, Gemini, Qwen:** saklanan anahtarla aracın kendi OpenAI uyumlu adresine gidilir. Program başlamaz; yönlendirme
+  hata sayılır, anahtar başka yere gitmez.
+- **Codex:** `codex exec`, salt okunur korumalı alanda, kişinin ayarları ve kancaları okunmadan. Kabuk, tarayıcı, eklenti
+  gibi özellikler Codex'in kendi listesindeki adlarla kapatılır. 23 Aralık'ta Codex 0.180 ile sahte bir sunucuya karşı
+  ölçüldü: istekte kabuk yoktu; yamayla dosya yazması istendi, reddedildi, dosya oluşmadı.
+
+**Gerçek modelle not (Qwen3 4B, Q4, ekran kartsız 4 çekirdek).** 82-91 saniye. Karar, Deniz'in işi ve açık konu doğru.
+Karşı tarafın işi iki denemede de atlandı; bir denemede "Kerem ile konuşmadan karar vermeyelim" ters yazıldı. Kişi
+"bütçe kaça çıktı?" yazınca tutar özete girdi. Büyük modellerle ölçülmedi.
 
 ## Yapılmayacaklar
 

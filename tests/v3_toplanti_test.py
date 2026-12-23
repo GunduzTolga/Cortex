@@ -98,6 +98,38 @@ class PromptTest(unittest.TestCase):
         self.assertEqual(toplanti.check(MEETING, '{"ozet": ""}', self.state), (None, 'ozet yok'))
 
 
+class OwnWordsTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix='v3-toplanti-')
+        self.addCleanup(folder.cleanup)
+        self.vault, self.state = Path(folder.name) / 'kasa', Path(folder.name) / 'durum'
+        (self.vault / 'notes/kisiler').mkdir(parents=True)
+
+    def test_what_the_person_wrote_goes_with_every_part_and_into_the_note_as_it_was(self):
+        notes = '- bütçe!\n\n- [ ] tabela rengi?'
+        long = dict(MEETING, notlar=notes, satirlar=[line('ben', n * 10, n * 10 + 5, 'Konu %d üzerine uzun uzun konuştuk.' % n) for n in range(100)])
+        parts = toplanti.prepare(long, self.state, chars=2000)['parcalar']
+        self.assertGreater(len(parts), 1)
+        self.assertTrue(all('- bütçe!' in part['istem'] for part in parts))
+        self.assertNotIn('KİŞİNİN NOTLARI ', toplanti.prepare(MEETING, self.state)['parcalar'][0]['istem'])
+        made = toplanti.write(self.vault, self.state, dict(MEETING, notlar=notes), toplanti.check(MEETING, ANSWER, self.state)[0])
+        self.assertIn('## Notlarım\n\n' + notes + '\n', (self.vault / made['not']).read_text(encoding='utf-8'))
+
+    def test_the_persons_notes_are_kept_where_nobody_was_heard_and_no_model_answered(self):
+        made = toplanti.write(self.vault, self.state, dict(MEETING, satirlar=[], notlar='elle yazdım', sn=1800), None)
+        text = (self.vault / made['not']).read_text(encoding='utf-8')
+        self.assertIn('elle yazdım', text)
+        self.assertIn('· 30 dk', text)
+        self.assertIsNone(made['dokum'])
+
+    def test_only_the_people_who_may_have_been_named_are_told_and_no_private_one(self):
+        for name, head in (('Kerem Uslu', ''), ('Defne Aras', ''), ('Selin Koç', '---\nvisibility: private\n---\n')):
+            (self.vault / 'notes/kisiler' / (name + '.md')).write_text(head + '# ' + name + '\n', encoding='utf-8')
+        said = dict(MEETING, satirlar=[line('ben', 0, 5, "Kerim'le konuşalım, Selin de gelsin. Bütçe bekler.")])
+        prompt = toplanti.prepare(said, self.state, vault=self.vault)['parcalar'][0]['istem']
+        self.assertIn('KASADAKİ KİŞİLER: Kerem Uslu\n', prompt)
+
+
 class WriteTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory(prefix='v3-toplanti-')

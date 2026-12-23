@@ -16,7 +16,7 @@ export function MeetingStart() {
   const [name, setName] = useState('');
   const [told, setTold] = useState(false);
   const [busy, setBusy] = useState(false);
-  const { tool, ready } = useWriter();
+  const { tool, model } = useWriter();
   const { ask, choose, start } = useMeeting.getState();
   // Each meeting has its own people: that they were told is not kept from the one before.
   useEffect(() => {
@@ -27,9 +27,7 @@ export function MeetingStart() {
   }, [open]);
   const begin = async () => {
     setBusy(true);
-    // The writer offered is the one meant, chosen or not.
-    choose({ tool });
-    await start(name);
+    await start(name, tool, model);
     setBusy(false);
   };
   return (
@@ -44,7 +42,7 @@ export function MeetingStart() {
           <Button tone="quiet" onClick={() => ask(false)}>
             {t('auth.cancel')}
           </Button>
-          <Button tone="primary" disabled={!told || !ready || busy} onClick={() => void begin()} data-meeting-begin>
+          <Button tone="primary" disabled={!told || busy} onClick={() => void begin()} data-meeting-begin>
             <Mic size={13} />
             {t('meeting.begin')}
           </Button>
@@ -56,7 +54,7 @@ export function MeetingStart() {
         <div className="px-3">
           <input className={inputClass} value={name} maxLength={120} onChange={(event) => setName(event.target.value)} placeholder={t('meeting.name')} aria-label={t('meeting.name')} data-meeting-name />
         </div>
-        <Switch checked={prefs.system} onChange={(system) => choose({ system, tool })} label={t('meeting.system')} hint={t('meeting.system.hint')} data-meeting-system />
+        <Switch checked={prefs.system} onChange={(system) => choose({ system })} label={t('meeting.system')} hint={t('meeting.system.hint')} data-meeting-system />
         <MeetingWriter />
         <div className="mx-3 rounded-xl border border-zinc-200 bg-paper-2 px-3.5 py-3">
           <p className="text-[12.5px] font-semibold text-darkDelegation">{t('meeting.tell')}</p>

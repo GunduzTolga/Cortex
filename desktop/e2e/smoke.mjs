@@ -1034,6 +1034,29 @@ check(
   (await shownSoon(page.locator('[data-github-start]'))) && (await page.locator('[data-server-sync]').count()) === 0 &&
     (await page.locator('[data-server-pyn]').count()) === 1,
 );
+// Its code, as GitHub would give one: pressing the button puts it on the clipboard. It said so and did not, for the page's
+// own clipboard call is one of the permissions the window is refused (until 23 December).
+await setInMain(({ ipcMain, BrowserWindow, clipboard }) => {
+  const asked = ['github:start', 'github:openVerify'];
+  globalThis.cortexGithub = { was: new Map(asked.map((one) => [one, ipcMain._invokeHandlers.get(one)])), text: clipboard.readText(), tell: (state) => BrowserWindow.getAllWindows()[0].webContents.send('github:status', { offered: true, state, login: null, repo: null, detail: null, step: null }) };
+  for (const one of asked) ipcMain.removeHandler(one);
+  ipcMain.handle('github:start', () => (globalThis.cortexGithub.tell('waiting'), { userCode: 'WDJB-MJHT', verifyUrl: 'https://github.com/login/device', expiresIn: 900 }));
+  ipcMain.handle('github:openVerify', () => undefined);
+});
+await page.locator('[data-github-start]').click();
+const codeShown = await shownSoon(page.locator('[data-github-code]', { hasText: 'WDJB-MJHT' }));
+await page.locator('[data-github-open]').click();
+await page.waitForTimeout(300);
+check('GitHub’s code is on the screen, and on the clipboard once its button is pressed', codeShown && (await app.evaluate(({ clipboard }) => clipboard.readText())) === 'WDJB-MJHT');
+await setInMain(({ ipcMain, clipboard }) => {
+  const { was, text, tell } = globalThis.cortexGithub;
+  for (const [one, handler] of was) {
+    ipcMain.removeHandler(one);
+    ipcMain.handle(one, handler);
+  }
+  clipboard.writeText(text);
+  tell('off');
+});
 // "Kodla bağlan" (src/ui/ServerSection.tsx, electron/services/tailnet.ts): nothing paired, the code goes in a field that
 // does not show it; a paste that is not a code is refused in one sentence, before any helper is downloaded or started,
 // and the field is emptied - the code is not kept in the window either.
@@ -1936,7 +1959,10 @@ if (process.platform === 'win32' && (await page.evaluate(() => window.cortex.set
   */
   await page.locator('[data-meeting-toggle]').click();
   const begin = page.locator('[data-meeting-begin]');
-  await page.locator('[data-meeting-tool="none"]').click();
+  // Who writes the note is asked only where several tools are ready; here one is, or none, and the words alone are taken.
+  const several = page.locator('[data-meeting-tool="none"]');
+  if (await several.count()) await several.click();
+  else if (await page.locator('[data-meeting-only-words="false"]').count()) await page.locator('[data-meeting-only-words="false"]').click();
   await page.locator('[data-meeting-system]').click();
   await page.locator('[data-meeting-name]').fill('Shop opening');
   const early = await begin.isEnabled();
@@ -1949,6 +1975,8 @@ if (process.platform === 'win32' && (await page.evaluate(() => window.cortex.set
     (await shownSoon(page.locator('[data-meeting-bar="recording"] [data-meeting-said]', { hasText: 'Açılış beş ocakta kalsın.' }), 20_000)) && (await talk.count()) === 0,
   );
   await shoot('13g-toplanti.png');
+  await page.locator('[data-meeting-notes-toggle]').click();
+  await page.locator('[data-meeting-notes]').fill('who has the sign?');
   await page.locator('[data-meeting-pause="pause"]').click();
   check('paused, it does not listen, and goes on when told', (await shownSoon(page.locator('[data-meeting-bar="paused"]'))) && (await page.locator('[data-meeting-pause="resume"]').click(), await shownSoon(page.locator('[data-meeting-bar="recording"]'))));
   await page.locator('[data-meeting-finish]').click();
@@ -1958,8 +1986,10 @@ if (process.platform === 'win32' && (await page.evaluate(() => window.cortex.set
   await page.locator('[data-meeting-save]').click();
   const saved = () => (fs.existsSync(vaultNote('notes/meetings')) ? fs.readdirSync(vaultNote('notes/meetings')) : []);
   check(
-    'saved, the words are a note of the vault, marked as not to be taken for a source',
-    (await soon(() => saved().length === 1, 20_000)) && /"trust": "untrusted"[\s\S]*Açılış beş ocakta kalsın\./.test(fs.readFileSync(vaultNote(`notes/meetings/${saved()[0]}`), 'utf8')) && (await page.locator('[data-meeting-bar]').waitFor({ state: 'detached', timeout: 10_000 }).then(() => true, () => false)),
+    'saved, the words are a note of the vault, marked as not to be taken for a source, and what the person wrote is one beside it',
+    (await soon(() => saved().length === 2, 20_000)) &&
+      saved().some((one) => /"trust": "untrusted"[\s\S]*Açılış beş ocakta kalsın\./.test(fs.readFileSync(vaultNote(`notes/meetings/${one}`), 'utf8'))) &&
+      saved().some((one) => /## My notes\s+who has the sign\?/.test(fs.readFileSync(vaultNote(`notes/meetings/${one}`), 'utf8'))) && (await page.locator('[data-meeting-bar]').waitFor({ state: 'detached', timeout: 10_000 }).then(() => true, () => false)),
     saved().join(' '),
   );
   await page.locator('[data-app-view="pyn"]').click();

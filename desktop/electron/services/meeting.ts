@@ -4,9 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { app, powerSaveBlocker } from 'electron';
 import { engineFailureText } from '../../shared/engineError';
-import { type MeetingDraft, type MeetingItem, type MeetingPrefs, type MeetingSide, type MeetingStatus, type MeetingTask, meetingPrefsOf } from '../../shared/meeting';
-import type { TalkTool } from '../../shared/office';
-import { askOnce, modelFor } from './askOnce';
+import { type MeetingDraft, type MeetingItem, type MeetingPrefs, type MeetingSide, type MeetingStatus, type MeetingTask, type MeetingTool, isOutTool, meetingPrefsOf } from '../../shared/meeting';
+import { askOnce, modelFor, modelsOf } from './askOnce';
 import { RATE } from './micCapture';
 import { readSettings } from './settings';
 import { runPython } from './setup';
@@ -47,6 +46,9 @@ const LEVEL_EVERY_MS = 120;
 /** No sound at all from what the computer plays for this long: the meeting's app may play through another device. */
 const QUIET_MS = 45_000;
 const END_WAIT_MS = 3_000;
+const NOTES_MOST = 8_000;
+/** Claude's for a note, where the person names none: its quickest one is for smaller things (askOnce.ts). */
+const CLAUDE_MODEL = 'sonnet';
 
 interface Line {
   kim: 'ben' | 'karsi';
@@ -64,10 +66,12 @@ interface Meeting {
   startedAt: string;
   lines: Line[];
   gaps: Gap[];
+  /** The person's own words, as last written. */
+  notes: string;
 }
 
 const none = (): MeetingStatus => ({
-  phase: 'off', name: '', seconds: 0, countingFrom: null, system: false, loading: null, behind: 0, lines: 0, last: null, part: null, draft: null, silent: {}, trouble: null, unfinished: [],
+  phase: 'off', name: '', seconds: 0, countingFrom: null, system: false, loading: null, behind: 0, lines: 0, notes: '', last: null, part: null, draft: null, silent: {}, trouble: null, unfinished: [],
 });
 
 let now: MeetingStatus = none();
@@ -163,6 +167,7 @@ function readKept(id: string): Meeting | null {
     startedAt: head.startedAt,
     lines: rows.flatMap((row) => (row.satir ? [row.satir as Line] : [])),
     gaps: rows.flatMap((row) => (row.atlanan ? [row.atlanan as Gap] : [])),
+    notes: rows.reduce((last, row) => (typeof row.notlar === 'string' ? row.notlar : last), ''),
   };
 }
 
@@ -178,7 +183,7 @@ function unfinished(): MeetingStatus['unfinished'] {
   for (const name of names) {
     const one = name.endsWith('.jsonl') ? readKept(name.slice(0, -6)) : null;
     if (!one) continue;
-    if (!one.lines.length) forget(one.id);
+    if (!one.lines.length && !one.notes) forget(one.id);
     else if (one.vault === readSettings().vault) found.push({ id: one.id, name: one.name, startedAt: one.startedAt, lines: one.lines.length });
   }
   return found.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
@@ -330,7 +335,7 @@ function helperEnded(why: string | null): void {
 /** It cannot go on: what was written until now is made into a note; with nothing written, there is only why. */
 function stopped(trouble: string): void {
   letGo();
-  if (meeting?.lines.length) {
+  if (meeting?.lines.length || meeting?.notes) {
     void makeNote(trouble);
     return;
   }
@@ -417,11 +422,26 @@ export function startMeeting(name: unknown, choice: unknown, launch: () => CallL
   restarts = 0;
   otherEver = false;
   startHelper();
-  meeting = { id: randomBytes(6).toString('hex'), vault, name: typeof name === 'string' ? name.trim().slice(0, 120) : '', startedAt: localTime(new Date()), lines: [], gaps: [] };
+  meeting = { id: randomBytes(6).toString('hex'), vault, name: typeof name === 'string' ? name.trim().slice(0, 120) : '', startedAt: localTime(new Date()), lines: [], gaps: [], notes: '' };
   fs.mkdirSync(folder(), { recursive: true, mode: 0o700 });
   keep({ toplanti: { vault, name: meeting.name, startedAt: meeting.startedAt } });
   now = none();
   change({ phase: 'starting', name: meeting.name, system: prefs.system, loading: { mb: 0, total: 0 } });
+}
+
+/** The person's own notes, kept as they are written: a computer that goes off loses none of them. */
+export function jotMeeting(notes: unknown): void {
+  if (!meeting || typeof notes !== 'string' || notes === meeting.notes) return;
+  meeting.notes = notes.slice(0, NOTES_MOST);
+  keep({ notlar: meeting.notes });
+  change({ notes: meeting.notes });
+}
+
+export async function meetingModels(tool: unknown): Promise<{ models: string[]; loaded: string[] }> {
+  const { tool: one } = meetingPrefsOf({ tool });
+  if (!one) return { models: [], loaded: [] };
+  const { models, loaded } = await modelsOf(one);
+  return { models, loaded };
 }
 
 export function pauseMeeting(): void {
@@ -471,7 +491,7 @@ function engine(vault: string, args: string[], input: Record<string, unknown>): 
   return runPython([path.join(vault, 'beyin.py'), 'toplanti', ...args, '--dil', language(), '--file', '-', '--json'], { cwd: vault, timeout: ENGINE_TIMEOUT_MS, input: JSON.stringify(input) });
 }
 
-const given = (one: Meeting) => ({ ad: one.name, basladi: one.startedAt, kisi: readSettings().userName, satirlar: one.lines, atlanan: one.gaps });
+const given = (one: Meeting) => ({ ad: one.name, basladi: one.startedAt, kisi: readSettings().userName, satirlar: one.lines, atlanan: one.gaps, notlar: one.notes, sn: Math.round(now.seconds) });
 
 /** The words made into a note by the chosen model; without one, or where it fails, the words alone are there to keep. */
 async function makeNote(before: string | null = null): Promise<void> {
@@ -487,8 +507,10 @@ async function makeNote(before: string | null = null): Promise<void> {
   cleaned = null;
   change({ phase: 'noting', draft: null, part: null, behind: 0, loading: null, trouble: before });
   try {
-    const { tool, model } = prefs;
-    const roomy = tool ? (await modelFor(tool, model).catch(() => ({ roomy: false }))).roomy : true;
+    const { tool } = prefs;
+    const model = prefs.model ?? (tool === 'claude' ? CLAUDE_MODEL : null);
+    // Only a model server on this computer may have been loaded with little room.
+    const roomy = !tool || isOutTool(tool) || (await modelFor(tool, model).catch(() => ({ roomy: false }))).roomy;
     going();
     const made = await engine(mine.vault, ['hazirla', '--metin', String(roomy ? CHARS.roomy : CHARS.small)], { toplanti: given(mine) });
     going();
@@ -548,7 +570,7 @@ export function noteMeeting(tool: unknown, model: unknown): void {
   void makeNote();
 }
 
-const pickOf = (tool: unknown, model: unknown): { tool: TalkTool | null; model: string | null } => {
+const pickOf = (tool: unknown, model: unknown): { tool: MeetingTool | null; model: string | null } => {
   const picked = meetingPrefsOf({ tool, model });
   return { tool: picked.tool, model: picked.model };
 };
@@ -598,7 +620,7 @@ export function takeUpMeeting(id: unknown, tool: unknown, model: unknown): void 
   if (!kept || kept.vault !== readSettings().vault) throw new MeetingRefusal(say('Bu toplantı artık yok.', 'That meeting is gone.'));
   meeting = kept;
   prefs = { ...prefs, ...pickOf(tool, model) };
-  now = { ...none(), name: kept.name, lines: kept.lines.length, seconds: Math.max(0, ...kept.lines.map((one) => one.son)) };
+  now = { ...none(), name: kept.name, notes: kept.notes, lines: kept.lines.length, seconds: Math.max(0, ...kept.lines.map((one) => one.son)) };
   void makeNote();
 }
 

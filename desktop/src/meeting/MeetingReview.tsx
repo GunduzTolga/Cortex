@@ -48,7 +48,7 @@ export function MeetingReview() {
   const [picked, setPicked] = useState<number[]>([]);
   const [isPrivate, setPrivate] = useState(false);
   const [saving, setSaving] = useState(false);
-  const { tool, ready } = useWriter();
+  const { tool, model } = useWriter();
   const draft = status?.draft ?? null;
   useEffect(() => {
     setName(status?.name ?? '');
@@ -57,7 +57,8 @@ export function MeetingReview() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft, open]);
   if (!status || !open) return null;
-  const empty = status.lines === 0;
+  // Nobody was heard; what the person wrote themselves is kept all the same.
+  const empty = status.lines === 0 && !status.notes;
 
   const discard = async () => {
     if (empty || (await askFirst({ title: t('meeting.discard.title'), detail: t('meeting.discard.detail'), action: t('meeting.discard') }))) void run(() => window.cortex.meeting.discard());
@@ -77,7 +78,7 @@ export function MeetingReview() {
           {empty ? null : (
             <Button
               tone="primary"
-              disabled={saving || (!draft && !transcript)}
+              disabled={saving || (!draft && !transcript && !status.notes)}
               onClick={async () => {
                 setSaving(true);
                 await save({ name, tasks: picked, transcript, isPrivate });
@@ -142,11 +143,11 @@ export function MeetingReview() {
           </>
         ) : empty ? null : (
           <div className="-mx-3 space-y-2" data-meeting-again-part>
-            <p className="px-3 text-[13px] leading-relaxed text-zinc-600">{t('meeting.words', { count: status.lines })}</p>
-            <MeetingWriter />
-            {tool ? (
+            {status.lines ? <p className="px-3 text-[13px] leading-relaxed text-zinc-600">{t('meeting.words', { count: status.lines })}</p> : null}
+            {status.lines ? <MeetingWriter /> : null}
+            {status.lines && tool ? (
               <div className="px-3">
-                <Button tone="ghost" disabled={!ready} onClick={() => void run(() => window.cortex.meeting.note(tool, useMeeting.getState().prefs.model))} data-meeting-again>
+                <Button tone="ghost" onClick={() => void run(() => window.cortex.meeting.note(tool, model))} data-meeting-again>
                   <RotateCw size={12} />
                   {t('meeting.again')}
                 </Button>
@@ -154,9 +155,16 @@ export function MeetingReview() {
             ) : null}
           </div>
         )}
+        {status.notes ? (
+          <Part title={t('meeting.notes')}>
+            <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-zinc-600" data-meeting-own-notes>
+              {status.notes}
+            </p>
+          </Part>
+        ) : null}
         {empty ? null : (
           <div className="-mx-3 border-t border-zinc-100 pt-2">
-            <Switch checked={transcript} onChange={(on) => choose({ transcript: on, tool })} label={t('meeting.transcript')} hint={t('meeting.transcript.hint')} data-meeting-transcript />
+            <Switch checked={transcript} onChange={(on) => choose({ transcript: on })} label={t('meeting.transcript')} hint={t('meeting.transcript.hint')} data-meeting-transcript />
             <Switch checked={isPrivate} onChange={setPrivate} label={t('meeting.private')} hint={t('meeting.private.hint')} data-meeting-private />
           </div>
         )}

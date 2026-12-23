@@ -117,6 +117,7 @@ test('both sides are heard, the note is shown first, and only what was ticked be
     assert.deepEqual(meeting.meetingStatus().last, { side: 'me', text: 'Ben yarın ararım.' });
     assert.ok(log().some((one) => one.kim === 'karsi' && one.ses === 480 && typeof one.an === 'number'));
 
+    meeting.jotMeeting('- belediye?\n- tabela kimde');
     meeting.pauseMeeting();
     assert.equal(sound.from, null, 'paused, nothing is heard');
     const at = meeting.meetingStatus().seconds;
@@ -133,13 +134,16 @@ test('both sides are heard, the note is shown first, and only what was ticked be
     const { draft } = meeting.meetingStatus();
     assert.equal(questions.length, 1);
     assert.match(questions[0], /Deniz: Ben yarın ararım\./);
+    assert.match(questions[0], /KİŞİNİN NOTLARI [0-9a-f]+\n- belediye\?\n- tabela kimde\n/, 'and what the person wrote themselves');
     assert.deepEqual(draft?.decisions.map((one) => one.text), ['Açılış 5 Ocak’ta.']);
     assert.deepEqual(draft?.tasks.map((one) => [one.who, one.text]), [['Deniz', 'Belediyeyi ara'], ['Karşı taraf', 'Tabelayı sipariş et']]);
     assert.ok(!fs.existsSync(path.join(vault, 'notes')), 'nothing is in the vault until the person says so');
 
     const saved = await meeting.saveMeeting({ name: 'Açılış', tasks: [0], transcript: true, isPrivate: false });
     assert.equal(saved.tasks, 1);
-    assert.match(fs.readFileSync(path.join(vault, saved.path), 'utf8'), /- \*\*Karşı taraf:\*\* Tabelayı sipariş et/);
+    const note = fs.readFileSync(path.join(vault, saved.path), 'utf8');
+    assert.match(note, /- \*\*Karşı taraf:\*\* Tabelayı sipariş et/);
+    assert.match(note, /## Notlarım\n\n- belediye\?\n- tabela kimde\n/);
     assert.deepEqual(fs.readdirSync(path.join(vault, 'tasks')), ['belediyeyi-ara.md']);
     assert.equal(fs.readdirSync(path.join(vault, 'notes', 'toplantilar')).length, 2, 'the note and its transcript');
     assert.deepEqual([meeting.meetingStatus().phase, kept()], ['off', []], 'nothing of it is left in the app');
@@ -206,6 +210,8 @@ test('closed in the middle, what was written is offered at the next start, in th
   await phase('recording');
   sound.give('other', piece());
   await until('a line', () => meeting.meetingStatus().lines === 1);
+  meeting.jotMeeting('ilk');
+  meeting.jotMeeting('son hâli');
   meeting.forgetMeeting(); // as a start after closing
   const [left] = meeting.meetingStatus().unfinished;
   assert.deepEqual([left.name, left.lines], ['Açılış', 1]);
@@ -215,7 +221,7 @@ test('closed in the middle, what was written is offered at the next start, in th
   updateSettings((settings) => Object.assign(settings, { vault }));
   meeting.takeUpMeeting(left.id, null, null);
   await phase('review');
-  assert.equal(meeting.meetingStatus().lines, 1);
+  assert.deepEqual([meeting.meetingStatus().lines, meeting.meetingStatus().notes], [1, 'son hâli']);
   meeting.discardMeeting();
   assert.deepEqual(kept(), []);
   assert.throws(() => meeting.takeUpMeeting('../../settings', null, null), /artık yok/);
@@ -244,10 +250,12 @@ test('nobody spoke: said, with nothing to save', async () => {
   meeting.discardMeeting();
 });
 
-test('the choices are read as what they can be, and the first model that is ready is offered', () => {
+test('the choices are read as what they can be, and who writes is the one that is ready', () => {
   assert.deepEqual(meetingPrefsOf({ system: 'x', transcript: false, tool: 'rm', model: 3 }), { system: true, transcript: false, tool: null, model: null });
-  const tools = [{ id: 'lmstudio', state: 'off' }, { id: 'ollama', state: 'ready' }, { id: 'claude', state: 'ready' }] as const;
-  assert.equal(writerOf(meetingPrefsOf({}), false, tools), 'ollama', 'one on this computer before Claude');
-  assert.equal(writerOf(meetingPrefsOf({}), true, tools), null, 'none, where the person chose none');
+  assert.equal(writerOf(meetingPrefsOf({}), false, ['codex']), 'codex', 'the one there is writes, whichever it is');
+  assert.equal(writerOf(meetingPrefsOf({ tool: 'opencode' }), false, ['ollama', 'claude', 'opencode']), 'opencode', 'of several, the one picked last');
+  assert.equal(writerOf(meetingPrefsOf({ tool: 'opencode' }), false, ['ollama', 'claude']), 'ollama', 'gone since, one on this computer before the others');
+  assert.equal(writerOf(meetingPrefsOf({ tool: 'claude' }), true, ['claude']), null, 'the words alone, where the person wants that');
+  assert.equal(writerOf(meetingPrefsOf({}), false, []), null);
   assert.deepEqual([clockOf(7), clockOf(247.9), clockOf(3729)], ['0:07', '4:07', '1:02:09']);
 });

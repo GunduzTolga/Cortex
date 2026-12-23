@@ -1,4 +1,4 @@
-import { TALK_TOOLS, type TalkTool } from './office';
+import { TALK_TOOL_NAME, TALK_TOOLS, type TalkTool } from './office';
 
 /**
  * A meeting written down and made into a note (electron/services/meeting.ts). Two sounds are heard apart: the person's
@@ -10,6 +10,17 @@ import { TALK_TOOLS, type TalkTool } from './office';
 
 export type MeetingSide = 'me' | 'other';
 
+/** The tools beyond the office's that can be asked once with nothing in their hands (electron/services/askOut.ts). */
+export type OutTool = 'codex' | 'opencode' | 'gemini' | 'qwen';
+export type MeetingTool = TalkTool | OutTool;
+export const OUT_TOOLS: readonly OutTool[] = ['codex', 'opencode', 'gemini', 'qwen'];
+/** Whether a tool is asked by askOut.ts, not one of the office's. */
+export const isOutTool = (tool: MeetingTool): tool is OutTool => (OUT_TOOLS as readonly string[]).includes(tool);
+export const MEETING_TOOLS: readonly MeetingTool[] = [...TALK_TOOLS, ...OUT_TOOLS];
+export const MEETING_TOOL_NAME: Record<MeetingTool, string> = { ...TALK_TOOL_NAME, codex: 'Codex', opencode: 'OpenCode', gemini: 'Gemini', qwen: 'Qwen' };
+/** Whom the words of a meeting go to, by who writes its note; none for a model on this computer. */
+export const MEETING_GOES_TO: Partial<Record<MeetingTool, string>> = { claude: 'Anthropic', codex: 'OpenAI', opencode: 'OpenCode', gemini: 'Google', qwen: 'Qwen' };
+
 /** Who makes the note, and what is heard; chosen as a meeting starts and kept for the next. */
 export interface MeetingPrefs {
   /** What the computer plays too, not the microphone alone (a meeting around one table). */
@@ -17,7 +28,7 @@ export interface MeetingPrefs {
   /** The words themselves kept beside the note. */
   transcript: boolean;
   /** The model that writes the note; null, only the words are kept. */
-  tool: TalkTool | null;
+  tool: MeetingTool | null;
   model: string | null;
 }
 
@@ -29,7 +40,7 @@ export function meetingPrefsOf(raw: unknown): MeetingPrefs {
   return {
     system: given.system !== false,
     transcript: given.transcript !== false,
-    tool: TALK_TOOLS.includes(given.tool as TalkTool) ? (given.tool as TalkTool) : null,
+    tool: MEETING_TOOLS.includes(given.tool as MeetingTool) ? (given.tool as MeetingTool) : null,
     model: typeof given.model === 'string' && given.model && given.model.length <= 200 ? given.model : null,
   };
 }
@@ -77,6 +88,8 @@ export interface MeetingStatus {
   behind: number;
   /** Lines written so far, and the last of them. */
   lines: number;
+  /** What the person wrote themselves while it went on: what the note is built around. */
+  notes: string;
   last: { side: MeetingSide; text: string } | null;
   /** The parts of a long meeting the model has read, of how many. */
   part: { done: number; of: number } | null;
@@ -92,18 +105,22 @@ export interface MeetingApi {
   status(): Promise<MeetingStatus>;
   /** Begins at once; refused where voice typing is not set up, or while a voice call goes on. */
   start(name: string, prefs: MeetingPrefs): Promise<void>;
+  /** The models an added tool offers, its usual one first. */
+  models(tool: MeetingTool): Promise<{ models: string[]; loaded: string[] }>;
+  /** The person's own notes, as they write them. */
+  jot(notes: string): Promise<void>;
   pause(): Promise<void>;
   resume(): Promise<void>;
   /** Over: what waits is written, then the note is made. */
   finish(): Promise<void>;
   /** The note made again, by this model (null, none: only the words). */
-  note(tool: TalkTool | null, model: string | null): Promise<void>;
+  note(tool: MeetingTool | null, model: string | null): Promise<void>;
   /** Written into the vault: the note, its words where `transcript`, the tasks of these numbers. The note's path. */
   save(choice: { name: string; tasks: number[]; transcript: boolean; isPrivate: boolean }): Promise<{ path: string; tasks: number }>;
   /** Everything of it thrown away; nothing was written into the vault. */
   discard(): Promise<void>;
   /** One Cortex closed in the middle of: its note made, or it thrown away. */
-  takeUp(id: string, tool: TalkTool | null, model: string | null): Promise<void>;
+  takeUp(id: string, tool: MeetingTool | null, model: string | null): Promise<void>;
   drop(id: string): Promise<void>;
 }
 

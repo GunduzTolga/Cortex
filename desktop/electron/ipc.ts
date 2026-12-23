@@ -382,6 +382,8 @@ export function registerIpc(): void {
     if (voiceCall.inVoiceCall()) throw new Error('A voice call is going on: end it first.');
     meeting.startMeeting(name, prefs, () => setup.voiceCallLaunch('toplanti'), meetingSound);
   });
+  handle('meeting:models', (tool) => meeting.meetingModels(tool));
+  handle('meeting:jot', (notes) => meeting.jotMeeting(notes));
   handle('meeting:pause', () => meeting.pauseMeeting());
   handle('meeting:resume', () => meeting.resumeMeeting());
   handle('meeting:finish', () => meeting.finishMeeting());
