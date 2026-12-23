@@ -36,6 +36,8 @@ export interface VoiceStatus {
   earlierModel?: boolean;
   /** The engine holds a voice call with the desktop app (`ses sohbet`); false from one before it. */
   calls?: boolean;
+  /** The engine writes a meeting down (`ses toplanti`); false from one before it. */
+  meets?: boolean;
   /** Pyn's own voice in that call (`ses dogal-ses`); null from an engine before it. */
   natural?: NaturalVoiceStatus | null;
 }

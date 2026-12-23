@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { CortexApi } from '../shared/api';
 import type { BrowserLinkStatus } from '../shared/browserLink';
 import type { PanelState } from '../shared/browserPanel';
+import type { MeetingSide, MeetingStatus } from '../shared/meeting';
 import type { VoiceCallEvent } from '../shared/voiceCall';
 import type { CliId } from '../shared/chat';
 import type { GithubStatus } from '../shared/github';
@@ -149,6 +150,18 @@ const api: CortexApi = {
     say: (text, number, language) => invoke('voiceCall:say', text, number, language),
     hush: () => invoke('voiceCall:hush'),
   },
+  meeting: {
+    status: () => invoke('meeting:status'),
+    start: (name, prefs) => invoke('meeting:start', name, prefs),
+    pause: () => invoke('meeting:pause'),
+    resume: () => invoke('meeting:resume'),
+    finish: () => invoke('meeting:finish'),
+    note: (tool, model) => invoke('meeting:note', tool, model),
+    save: (choice) => invoke('meeting:save', choice),
+    discard: () => invoke('meeting:discard'),
+    takeUp: (id, tool, model) => invoke('meeting:takeUp', id, tool, model),
+    drop: (id) => invoke('meeting:drop', id),
+  },
   browserLink: {
     status: () => invoke('browserLink:status'),
     setOn: (on) => invoke('browserLink:setOn', on),
@@ -217,6 +230,8 @@ const api: CortexApi = {
     browserLink: (handler) => listen<BrowserLinkStatus>('browserLink:status', handler),
     browserPanel: (handler) => listen<PanelState>('browserPanel:state', handler),
     voiceCall: (handler) => listen<VoiceCallEvent>('voiceCall:event', handler),
+    meeting: (handler) => listen<MeetingStatus>('meeting:event', handler),
+    meetingLevel: (handler) => listen<Record<MeetingSide, number>>('meeting:level', handler),
     chat: (handler) => listen('chat:event', handler),
     authChanged: (handler) => listen<CliId | null>('chat:authChanged', (cli) => handler(typeof cli === 'string' ? cli : null)),
     toolsFound: (handler) => subscribe('chat:toolsFound', handler),

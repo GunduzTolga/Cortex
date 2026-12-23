@@ -4829,13 +4829,14 @@ def meet(state, config, lines=None):
     to it. `{"komut": "dur"}` ends the pieces being spoken (a pause of the meeting); `bitir`, the meeting is
     over: what waits is written, then `bitti`. The end of stdin, or `kapat`, gives up what waits.
 
-    Events: `yukleniyor`; `hazir` (`mikrofon`, the setting's name for the app to record from); `metin`, a
+    Events: `yukleniyor` (`mikrofon`, the setting's name for the app to record from); `hazir`; `metin`, a
     piece written (`no`, `kim`, `bas` and `son` in seconds); `atlandi`, one that could not be; `geride`,
     how many seconds of speech wait to be written, as it changes; `dolu`, more waits than is kept
     (MEET_WAITING_SN), and no more sound is taken; `hata`. The sound is kept in memory until it is
     written and nowhere else; what was said goes only to the app."""
     import numpy as np
-    out(olay='yukleniyor')
+    # The microphone at once, not once Whisper is ready: the meeting is recorded from its first second.
+    out(olay='yukleniyor', mikrofon=config.get('mikrofon'))
     sides, jobs, lock = {one: Side() for one in MEET_SIDES}, queue.Queue(), threading.Lock()
     waits = {'sn': 0.0, 'soylenen': 0}
     guard, given_up, full = threading.Lock(), threading.Event(), False
@@ -4855,7 +4856,7 @@ def meet(state, config, lines=None):
             model, what = load_model(state, config, lambda done, total: out(olay='indiriliyor', mb=done >> 20, toplam=total >> 20))
             warm(model, config, what, lock)
             log('süre: toplantı için model hazır, %s, %.1f sn' % (what, now() - started))
-            out(olay='hazir', aciklama=what, mikrofon=config.get('mikrofon'))
+            out(olay='hazir', aciklama=what)
         except Exception as exc:
             log('toplantı: model açılamadı: %s: %s' % (type(exc).__name__, str(exc)[:300]))
             kind, sentence = ses.load_trouble(exc)

@@ -171,6 +171,9 @@ test('the recording window may have the microphone and nothing else, and load on
   assert.ok(!micMayAsk('media', ['video'], true));
   assert.ok(!micMayAsk('media', [], true));
   assert.ok(!micMayAsk('media', undefined, true));
+  assert.ok(micMayAsk('media', [], true, true), 'the computer’s sound, while a meeting asks for it');
+  assert.ok(!micMayAsk('media', [], false, true));
+  assert.ok(!micMayAsk('media', ['video'], true, true), 'never a picture');
   for (const other of ['notifications', 'clipboard-read', 'display-capture', 'geolocation']) assert.ok(!micMayAsk(other, ['audio'], true), other);
   assert.ok(micMayCheck('media', 'audio', true));
   assert.ok(micMayCheck('media', 'unknown', true), 'listing the microphones by name');

@@ -95,6 +95,7 @@ test('the voice status is the engine’s, the model by its name only', () => {
     cpuModel: null,
     earlierModel: false,
     calls: false,
+    meets: false,
     natural: null,
   });
   assert.equal(voiceOf({ kurulu: true, sohbet: true })?.calls, true, 'an engine that holds a voice call says so');
