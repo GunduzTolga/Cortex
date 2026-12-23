@@ -131,6 +131,23 @@ class RulesScopingTest(unittest.TestCase):
         self.assertIn('Kural', companion.filter_scoped_rules(text, 'arsiv'))
         self.assertNotIn('Other', companion.filter_scoped_rules(text, 'arşiv'))
 
+    def test_the_first_rule_of_a_file_saved_with_a_bom_is_read_as_a_rule(self):
+        # Notepad and Windows PowerShell 5.1 start the file with a BOM. The line behind it was not taken
+        # for a rule, so a rule scoped to one project reached every other project's opening.
+        text = '- [scope: backend] Yalnız arka uç kuralı.\n- [scope: web] Web kuralı.\n- Genel kural.\n'
+        kept = '- [scope: web] Web kuralı.\n- Genel kural.\n'
+        self.assertEqual(companion.excerpt('Kurallar.md', text, project='web'), kept)
+        self.assertEqual(companion.excerpt('Kurallar.md', '\ufeff' + text, project='web'), kept)
+        shown = companion.excerpt('Kurallar.md', '\ufeff' + text)
+        self.assertEqual((shown, len(companion.rule_starts(shown))), (text, 3))
+        (self.vault / COMPANION / 'Kurallar.md').write_text(text, encoding='utf-8-sig')
+        from beyin_v3_sync import SyncEngine
+        engine = SyncEngine(self.vault, self.state)
+        engine.sync()
+        opening = companion.context(engine.store, 8000, 'session-1', 'claude', project='web')
+        self.assertIn('Web kuralı', opening)
+        self.assertNotIn('Yalnız arka uç kuralı', opening)
+
     def test_path_traversal_project_is_safely_ignored(self):
         self.seed('# Kurallar\n- Global kural\n')
 

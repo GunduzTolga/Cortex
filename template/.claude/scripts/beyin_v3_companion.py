@@ -336,15 +336,15 @@ def live_headings(text, pattern):
 
 
 def excerpt(name, text, project=None):
+    # A file saved by Notepad starts with a BOM, which is not part of its first heading or rule: with
+    # it the active threads heading went unseen, and a rule scoped to one project reached the others.
+    # From AvenoxBeyin 3.24.0 (#1412) and 3.29.0 (#1619), MIT License, Copyright (c) 2026 Avenox.
+    text = text.removeprefix('\ufeff')
     if name == 'Threads.md':
         # Same active headings compaction recognizes (beyin_v3_compact.ACTIVE), so a
         # '## Açık konular' file does not inject its closed threads too (#153).
         # A heading inside a fenced example (a sample `## Closed Threads`) is not a boundary.
-        # A Threads.md saved by Notepad starts with a BOM, which is not part of its first
-        # heading: without this the active heading went unseen and closed threads came along.
-        # From AvenoxBeyin 3.24.0 (#1412), MIT License, Copyright (c) 2026 Avenox.
-        bom = 1 if text.startswith('\ufeff') else 0
-        live = [(start + bom, line) for start, line in unfenced_lines(text[bom:])]
+        live = list(unfenced_lines(text))
         active = next((start for start, line in live if re.match(
             r'(?i)## (?:(?:Active|Open)(?: Threads)?|Aktif[^\n]*|A[çc][ıi]k(?:[ \t][^\n]*)?)\s*$', line)), None)
         if active is not None:
@@ -353,7 +353,6 @@ def excerpt(name, text, project=None):
             return text[active:closed]
     if name == 'Journal.md':
         # A date heading in a code example is no entry: it took the newest entry's place.
-        text = text.removeprefix('\ufeff')
         entries = live_headings(text, r'## ([^\n]+)')
         dated = [(moment, i) for i, item in enumerate(entries) if (moment := stamp(item[1]))]
         if entries:
@@ -377,7 +376,6 @@ def excerpt(name, text, project=None):
             index = next((edge for edge in edges if edge in undated), index)
             return text[entries[index].start():entries[index + 1].start() if index + 1 < len(entries) else len(text)]
     if name == 'Last-Session.md':
-        text = text.removeprefix('\ufeff')
         previous = next(iter(live_headings(text, r'(?i)## (?:Previous|Önceki)')), None)
         if previous:
             head = text[:previous.start()]
