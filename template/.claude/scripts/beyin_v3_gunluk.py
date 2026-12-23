@@ -446,10 +446,10 @@ def apply(vault, state, card_id, raw, now=None, engine=None):
             lines += ['', '## İlgili', '', *('- ' + _link(path) for path in links)]
         lines += ['', '## Kaynak', '', *(['- <' + url + '>'] if url else []), '- ' + card_link]
         path = _free(vault, NOTE_FOLDER, note['baslik'])
-        engine.note_create(path, '\n'.join(lines), {
+        made = engine.note_create(path, '\n'.join(lines), {
             'kind': 'fact', 'title': note['baslik'], 'visibility': visibility, 'kaynak_guveni': 'guvenilmeyen',
             'updated_at': today.isoformat(), 'tags': ['gelen-kutusu']})
-        wrote('not', path)
+        wrote('not', made['source'])  # its folder as the disk spells it (beyin_v3_sync.as_on_disk)
     if checked['gorev'] and 'gorev' not in done:
         task = checked['gorev']
         path = _free(vault, 'tasks', task['baslik'])
@@ -459,8 +459,8 @@ def apply(vault, state, card_id, raw, now=None, engine=None):
             fields['next_action'] = task['sonraki_adim']
         if task['son_tarih']:
             fields['due_at'] = task['son_tarih']
-        engine.task_create(path, '# ' + task['baslik'] + '\n\n' + checked['ozet'] + '\n\nKaynak: ' + card_link, fields)
-        wrote('gorev', path)
+        made = engine.task_create(path, '# ' + task['baslik'] + '\n\n' + checked['ozet'] + '\n\nKaynak: ' + card_link, fields)
+        wrote('gorev', made['source'])
     yakala.finish(vault, card_id, [done[key] for key in ('not', 'gorev') if key in done], checked['ozet'])
     memory['denemeler'].pop(card_id, None)
     memory['yazilan'].pop(card_id, None)

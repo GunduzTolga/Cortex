@@ -319,9 +319,9 @@ def write(vault, state, meeting, draft, language='tr', transcript=True, private=
         for line in sorted([*lines, *gaps], key=lambda one: one['bas']):
             text = '_(' + said['atlanan'] + ')_' if line['metin'] is None else words(line['metin'], 4000)
             body.append('**' + minute(line['bas']) + ' ' + names[line['kim']] + ':** ' + text + '\n')
-        engine.note_create(path, '\n'.join(body), {'kind': 'transcript', 'title': name, 'trust': 'untrusted', 'visibility': visibility,
+        made = engine.note_create(path, '\n'.join(body), {'kind': 'transcript', 'title': name, 'trust': 'untrusted', 'visibility': visibility,
                                                    'updated_at': day, 'tags': ['toplanti' if turkish else 'meeting']})
-        written['dokum'] = path
+        written['dokum'] = made['source']  # its folder as the disk spells it
     if draft or notes:
         body = ['# ' + title, '', when, *(['', words(draft.get('ozet'), 1500)] if draft else [])]
         for key, field in (('kararlar', 'metin'), ('isler', 'is'), ('acik', 'metin')):
@@ -340,9 +340,9 @@ def write(vault, state, meeting, draft, language='tr', transcript=True, private=
         if written['dokum']:
             body += ['', '## ' + said['dokum'], '', '- ' + _link(written['dokum'])]
         path = _free(vault, folder, day + ' ' + title)
-        engine.note_create(path, '\n'.join(body), {'kind': 'meeting', 'title': title, 'visibility': visibility, 'updated_at': day,
+        made = engine.note_create(path, '\n'.join(body), {'kind': 'meeting', 'title': title, 'visibility': visibility, 'updated_at': day,
                                                    'tags': ['toplanti' if turkish else 'meeting']})
-        written['not'] = path
+        written['not'] = made['source']
         for item in [one for one in draft.get('isler') or [] if isinstance(one, dict) and one.get('sec') is True][:ITEMS]:
             text, due = words(item.get('is'), 140), _day(item.get('son_tarih'))
             if not text:
@@ -350,8 +350,8 @@ def write(vault, state, meeting, draft, language='tr', transcript=True, private=
             path = _free(vault, 'tasks', text)
             fields = {'id': Path(path).stem[:70] + '-' + secrets.token_hex(3), 'title': text, 'status': 'active',
                       'owner': _owner(vault, state), 'visibility': visibility, **({'due_at': due.isoformat()} if due else {})}
-            engine.task_create(path, '# ' + text + '\n\n' + said['ad'] + ': ' + _link(written['not']), fields)
-            written['gorevler'].append(path)
+            made = engine.task_create(path, '# ' + text + '\n\n' + said['ad'] + ': ' + _link(written['not']), fields)
+            written['gorevler'].append(made['source'])
     return written
 
 
