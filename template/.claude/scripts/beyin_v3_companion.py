@@ -327,6 +327,14 @@ def stamp(header):
     return (date[0], clock[0].rjust(5, '0') if clock else '') if date else None
 
 
+def live_headings(text, pattern):
+    """Matches of a heading pattern at the start of a line outside fenced code blocks.
+
+    From AvenoxBeyin 3.27.0, MIT License, Copyright (c) 2026 Avenox."""
+    header = re.compile(pattern)
+    return [match for start, _ in unfenced_lines(text) if (match := header.match(text, start))]
+
+
 def excerpt(name, text, project=None):
     if name == 'Threads.md':
         # Same active headings compaction recognizes (beyin_v3_compact.ACTIVE), so a
@@ -344,7 +352,9 @@ def excerpt(name, text, project=None):
                            if start > active and re.match(r'(?i)## (?:Closed|Kapan|Kapalı)', line)), None)
             return text[active:closed]
     if name == 'Journal.md':
-        entries = list(re.finditer(r'(?m)^## ([^\n]+)', text))
+        # A date heading in a code example is no entry: it took the newest entry's place.
+        text = text.removeprefix('\ufeff')
+        entries = live_headings(text, r'## ([^\n]+)')
         dated = [(moment, i) for i, item in enumerate(entries) if (moment := stamp(item[1]))]
         if entries:
             # Equal timestamps follow the file's own direction: a newest-first journal keeps
@@ -367,12 +377,14 @@ def excerpt(name, text, project=None):
             index = next((edge for edge in edges if edge in undated), index)
             return text[entries[index].start():entries[index + 1].start() if index + 1 < len(entries) else len(text)]
     if name == 'Last-Session.md':
-        previous = re.search(r'(?im)^## (?:Previous|Önceki)', text)
+        text = text.removeprefix('\ufeff')
+        previous = next(iter(live_headings(text, r'(?i)## (?:Previous|Önceki)')), None)
         if previous:
             head = text[:previous.start()]
             tail = text[previous.start():]
             pointers = []
-            for line in tail.splitlines():
+            for _, line in unfenced_lines(tail):
+                line = line.removesuffix('\r')
                 s = line.strip()
                 if re.match(r'(?im)^## (?:Previous|Önceki)', s):
                     pointers.append(line)
@@ -1067,7 +1079,9 @@ def context(store, budget, session, harness, query='', receipt='', warning='', p
                          'reasons_omitted': body != sections[i][1]}
                 rules_report = rules  # and which rules the opening leaves out (`omitted_rules`), by number
             rendered += label + clip(body, lengths[i], both=name == 'Kurallar.md', rules_report=rules_report,
-                                     tail=name == 'Kurallar.md' or (name == 'Journal.md' and not re.search(r'(?m)^## ', body)))
+                                     # A selected Journal entry starts at its heading; without one the newest text is
+                                     # at the end, and a date in a later code example does not change that.
+                                     tail=name == 'Kurallar.md' or (name == 'Journal.md' and not body.startswith('## ')))
         return rendered, rules
 
     needed = sum(len(body) for _, body, _ in sections)

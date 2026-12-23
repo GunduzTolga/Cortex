@@ -6,6 +6,7 @@ fence and the rules after it disappeared from the opening.
 """
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,6 +58,72 @@ class RuleStartsFenceTest(unittest.TestCase):
     def test_an_inline_backtick_run_does_not_open_a_fence(self):
         text = '- one\n```inline```\n- two\n'
         self.assertEqual(len(companion.rule_starts(text)), 2)
+
+
+class JournalAndHandoffFenceTest(unittest.TestCase):
+    """From AvenoxBeyin 3.27.0, MIT License, Copyright (c) 2026 Avenox: a date heading in an example took
+    the place of the newest Journal entry, and a sample `## Previous sessions` cut the last card short."""
+
+    def test_journal_examples_neither_win_the_date_nor_split_the_entry(self):
+        for opener, false_close, closer in CASES:
+            with self.subTest(opener=opener, false_close=false_close):
+                example = f'{opener}\n{false_close}\n## 2099-01-01\nExample.\n{closer}\n'
+                current = '## 2026-11-10\nCurrent.\n' + example + 'Still current.\n'
+                older = '## 2026-11-09\nOlder.\n' + example
+                for entries in (current + older, older + current):
+                    self.assertEqual(companion.excerpt('Journal.md', '\ufeff' + entries), current)
+
+    def test_handoff_keeps_its_tail_and_only_the_real_archive_pointer(self):
+        for title in ('## Previous sessions', '## Önceki oturumlar'):
+            with self.subTest(title=title):
+                example = f'```markdown\n{title}\nArchive: sample.md\n```\n'
+                current = '## 2026-11-10\nCurrent.\n' + example + 'Next: review.\n'
+                history = title + '\n' + example + 'Archive: real.md\n## 2026-11-09\nOlder.\n'
+                self.assertEqual(companion.excerpt('Last-Session.md', '\ufeff' + current + history),
+                                 current + title + '\nArchive: real.md\n')
+
+    def test_a_line_break_inside_a_line_neither_opens_a_fence_nor_an_entry(self):
+        for separator in ('\u2028', '\x0c', '\r'):
+            with self.subTest(separator=separator):
+                current = f'## 2026-11-10\nNote{separator}## 2099-01-01\nCurrent.\n'
+                self.assertEqual(companion.excerpt('Journal.md', current), current)
+                card = f'## 2026-11-10\nNote{separator}## Previous\nNext: review.\n'
+                self.assertEqual(companion.excerpt('Last-Session.md', card), card)
+                old = '## 2026-11-09\nExample' + separator + '```md\n'
+                new = '## 2026-11-10\nCurrent.\n'
+                self.assertEqual(companion.excerpt('Journal.md', old + new), new)
+                history = '## Previous sessions\n## 2026-11-08\nOld.\n'
+                self.assertEqual(companion.excerpt('Last-Session.md', old + history), old)
+
+
+class HeadinglessJournalTest(unittest.TestCase):
+    def test_a_fenced_date_does_not_make_the_opening_show_the_oldest_end(self):
+        from beyin_v3_sync import SyncEngine
+        with tempfile.TemporaryDirectory(prefix='v3-journal-fence-') as temp:
+            vault, state = Path(temp).resolve() / 'vault', Path(temp).resolve() / 'state'
+            folder = vault / '🔮 850-Companion'
+            folder.mkdir(parents=True)
+            (folder / 'Journal.md').write_text(
+                '# Journal\n~~~md\n## 2099-01-01\nEXAMPLE_ENTRY\n~~~\n' + 'history\n' * 1100 + 'LIVE_ENTRY\n',
+                encoding='utf-8')
+            engine = SyncEngine(vault, state)
+            engine.sync()
+            text = companion.context(engine.store, 5000, '0' * 24, 'claude')
+            self.assertIn('LIVE_ENTRY', text)
+            self.assertNotIn('EXAMPLE_ENTRY', text)
+
+
+class TriageLastSessionFenceTest(unittest.TestCase):
+    def test_triage_reads_the_date_of_a_real_card(self):
+        import beyin_v3_triage as triage
+        with tempfile.TemporaryDirectory(prefix='v3-triage-fence-') as temp:
+            vault = Path(temp).resolve()
+            folder = vault / '🔮 850-Companion'
+            folder.mkdir()
+            (folder / 'Last-Session.md').write_text(
+                '# Son oturum\n```md\n## 2099-01-01 10:00 · örnek\n```\n## 2026-12-20 10:00 · Ofis\nmetin\n',
+                encoding='utf-8')
+            self.assertEqual(triage.scan_companion(vault)['last_session'], '2026-12-20 10:00')
 
 
 if __name__ == '__main__':

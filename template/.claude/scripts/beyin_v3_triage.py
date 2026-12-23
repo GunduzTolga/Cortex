@@ -723,7 +723,7 @@ def scan_companion(vault: Path, state: Path | None = None, now: float | None = N
         if _is_safe_file(session_file):
             try:
                 text = session_file.read_text(encoding='utf-8-sig', errors='replace')
-                m = re.search(r'##\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})', text)
+                m = re.search(r'##\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})', '\n'.join(_live_lines(text.splitlines())))
                 if m:
                     info['last_session'] = m.group(1)
             except OSError:
