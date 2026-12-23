@@ -2993,6 +2993,7 @@ class FakeWake:
         self.fail, self.stall, self.last_sound = 0, False, 0.0
         self.sounded, self.silent = False, False
         self.looking, self.looks = False, []
+        self.feed, self.from_app = None, False  # the desktop app's microphone, and whether it is the one heard
 
     def start(self):
         self.starts += 1
@@ -3000,6 +3001,7 @@ class FakeWake:
             self.fail -= 1
             raise OSError('Error opening InputStream: Invalid device')
         self.running, self.sounded = True, not self.silent
+        self.from_app = self.feed is not None and self.feed.usable()
 
     def stalled(self, _moment):
         return self.stall
@@ -3425,6 +3427,66 @@ class ServeTest(unittest.TestCase):
         self.pause()
         self.assertEqual(self.until('metin')['metin'], 'Yarın toplantı var.')
         self.assertEqual(used, ['denetci', 'yazi-modeli'], 'the check by the small model, the sentence by the dictation\'s')
+
+    def app(self, connected=False, running=True):
+        """The desktop app: running as its own word says, its microphone connected or not yet."""
+        feed = types.SimpleNamespace(on=connected, device='', closed=False, close=lambda: None)
+        feed.usable = lambda: feed.on
+        feed.connected = lambda: feed.on
+        feed.again = lambda: setattr(feed, 'asked_again', True)
+        self.helper.FEED = self.wake.feed = feed
+        path = Path(self.tmp.name) / 'masaustu.json'
+        path.write_text(json.dumps({'at': time.time(), 'dinle': True} if running else {'at': 0, 'kapali': True}), encoding='utf-8')
+        patcher = mock.patch.object(ses, 'desktop_file', lambda: path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return feed
+
+    def test_the_wake_listener_waits_for_the_app_s_microphone_and_windows_never_says_python(self):
+        # The app looks for the helper every few seconds: begun between two looks, the listener opened the
+        # microphone itself, Windows said "Python", and it stayed so until listening was switched off and on.
+        feed = self.app()
+        self.serve(uyandirma=True)
+        time.sleep(0.3)
+        self.assertEqual(self.wake.starts, 0, 'waited for: the app runs')
+        self.pause(2.0)
+        feed.on = True
+        self.assertTrue(self.wait_for(lambda: self.wake.running))
+        self.assertTrue(self.wake.from_app)
+
+    def test_an_app_that_does_not_come_is_not_waited_for_long_and_is_moved_to_when_it_does(self):
+        feed = self.app()
+        self.serve(uyandirma=True)
+        time.sleep(0.2)
+        self.pause(self.helper.FEED_WAIT_SN + 0.1)
+        self.assertTrue(self.wait_for(lambda: self.wake.running), 'the helper hears by itself meanwhile')
+        self.assertFalse(self.wake.from_app)
+        feed.on = True
+        self.assertTrue(self.wait_for(lambda: self.wake.from_app and self.wake.running), 'moved over, nobody asked')
+        self.assertEqual(self.wake.starts, 2)
+
+    def test_an_app_that_can_no_longer_record_is_left_at_once(self):
+        feed = self.app(connected=True)
+        feed.connected = lambda: True  # connected still, but it said it cannot record
+        self.serve(uyandirma=True)
+        self.assertTrue(self.wait_for(lambda: self.wake.running and self.wake.from_app))
+        feed.on = False
+        self.assertTrue(self.wait_for(lambda: self.wake.running and not self.wake.from_app), 'no ten deaf seconds')
+
+    def test_another_microphone_gives_the_app_another_try(self):
+        feed, plugged = self.app(connected=True), [('mikrofon', ('mikrofon',))]
+        self.helper._inputs_now = lambda: plugged[0]
+        self.serve(uyandirma=True)
+        self.assertTrue(self.wait_for(lambda: self.wake.running))
+        plugged[0] = ('kulaklik', ('kulaklik', 'mikrofon'))
+        self.pause(self.helper.INPUTS_EVERY_SN)
+        self.assertTrue(self.wait_for(lambda: getattr(feed, 'asked_again', False)))
+
+    def test_without_the_app_the_helper_s_own_microphone_is_not_kept_waiting(self):
+        self.app(running=False)
+        with mock.patch.object(ses, 'wake_allowed', lambda *_args: True):
+            self.serve(uyandirma=True)
+            self.assertTrue(self.wait_for(lambda: self.wake.running))
 
     def test_hey_pyn_is_recognised_by_its_sound_and_what_follows_is_the_note(self):
         # 23 December: Whisper wrote the name wrong for 26 of 60 "Hey Pyn"s, and each took most of a second.
@@ -4827,6 +4889,17 @@ class AppFeedTest(unittest.TestCase):
         recorder.stop()
         self.clock.t += self.helper.FEED_REST_SN
         self.assertTrue(self.feed.usable(), 'tried again after the rest')
+        recorder.start()
+        self.clock.t += self.helper.FEED_START_SN + 2
+        recorder.stop()
+        self.clock.t += self.helper.FEED_REST_SN
+        self.assertFalse(self.feed.usable(), 'left alone longer each time it fails')
+        self.clock.t += self.helper.FEED_REST_SN
+        self.assertTrue(self.feed.usable())
+        self.send(app, b'j', json.dumps({'hata': 'NotReadableError'}).encode('utf-8'))
+        self.wait_for(lambda: not self.feed.usable(), 'the app rests')
+        self.feed.again()
+        self.assertTrue(self.feed.usable(), 'another microphone came')
 
     def test_an_app_that_cannot_record_says_so_and_the_helper_records_itself(self):
         app, reader = self.connect()

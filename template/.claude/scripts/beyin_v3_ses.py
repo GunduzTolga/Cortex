@@ -576,6 +576,17 @@ def say_listener(path=None, **fields):
         pass
 
 
+def app_runs(path=None, moment=None):
+    """Whether Cortex's desktop app says it runs now (desktop_file): it records for the listener then."""
+    try:
+        said = json.loads((Path(path) if path is not None else desktop_file()).read_text(encoding='utf-8'))
+        at = said.get('at')
+        import time
+        return not said.get('kapali') and abs((time.time() if moment is None else moment) - at) <= DESKTOP_FRESH_SN
+    except (OSError, ValueError, AttributeError, TypeError):
+        return False
+
+
 def wake_allowed(config, path=None, moment=None):
     """Whether the microphone may listen for the wake phrase now. The setting on, and, once Cortex's
     desktop app has run on this machine, only while it runs and the person allowed it there: an
@@ -3329,8 +3340,11 @@ FEED_FILE = 'akis.json'
 # How long the app has to say who it is once connected, and the most one of its messages may hold.
 FEED_HELLO_SN, FEED_MOST = 2.0, 1 << 20
 # Asked for sound and none came in this long: the app cannot record now (Windows' privacy setting,
-# no microphone, a renderer that died); the helper's own microphone for FEED_REST_SN.
-FEED_START_SN, FEED_REST_SN = 3.0, 60.0
+# no microphone, a renderer that died); the helper's own microphone for FEED_REST_SN, twice as long
+# each time it fails again, up to FEED_REST_MOST_SN: the wake listener goes back to it after that.
+FEED_START_SN, FEED_REST_SN, FEED_REST_MOST_SN = 3.0, 60.0, 900.0
+# How long the wake listener waits for a running app to connect before it opens the microphone itself.
+FEED_WAIT_SN = 8.0
 
 
 class FeedStream:
@@ -3369,7 +3383,7 @@ class AppFeed:
         self.port = self.server.getsockname()[1]
         self.guard, self.sending = threading.Lock(), threading.Lock()
         self.conn, self.listeners, self.microphone = None, [], None
-        self.device, self.asked, self.resting_until = '', None, 0.0
+        self.device, self.asked, self.resting_until, self.rest = '', None, 0.0, FEED_REST_SN
         self.closed = False
         threading.Thread(target=self._accept, daemon=True).start()
 
@@ -3377,6 +3391,22 @@ class AppFeed:
         """Whether a recording begun now takes the app's sound: it is connected and has not failed lately."""
         with self.guard:
             return self.conn is not None and now() >= self.resting_until
+
+    def connected(self):
+        """Whether the app is there at all, able to record now or not."""
+        with self.guard:
+            return self.conn is not None
+
+    def again(self):
+        """Another microphone came: the app may be able to record now, whatever it said before."""
+        with self.guard:
+            self.resting_until, self.rest = 0.0, FEED_REST_SN
+
+    def _rest(self):
+        # Under the guard: the app could not record. How long it is left alone, in seconds.
+        seconds, self.rest = self.rest, min(self.rest * 2, FEED_REST_MOST_SN)
+        self.resting_until = now() + seconds
+        return seconds
 
     def stream(self, callback, microphone=None):
         return FeedStream(self, callback, microphone)
@@ -3398,8 +3428,7 @@ class AppFeed:
                 return
             if self.asked is not None and now() - self.asked > FEED_START_SN:
                 # Asked, and nothing came: the next recording opens the microphone itself.
-                self.resting_until = now() + FEED_REST_SN
-                log('uygulamanın mikrofonundan ses gelmedi; %d sn yardımcının kendi mikrofonu' % FEED_REST_SN)
+                log('uygulamanın mikrofonundan ses gelmedi; %d sn yardımcının kendi mikrofonu' % self._rest())
             self.asked = None
         self._say(ac=False)
 
@@ -3522,7 +3551,7 @@ class AppFeed:
         with self.guard:
             if self.conn is not conn:
                 return
-            self.asked = None
+            self.asked, self.rest = None, FEED_REST_SN
             listeners = list(self.listeners)
         for take in listeners:
             take(block, len(block), None, None)
@@ -3539,8 +3568,8 @@ class AppFeed:
                 self.device = word['aygit'][:120]
         if word.get('hata'):
             with self.guard:
-                self.resting_until = now() + FEED_REST_SN
-            log('uygulama kaydedemedi (%s); %d sn yardımcının kendi mikrofonu' % (str(word['hata'])[:120], FEED_REST_SN))
+                seconds = self._rest()
+            log('uygulama kaydedemedi (%s); %d sn yardımcının kendi mikrofonu' % (str(word['hata'])[:120], seconds))
 
 
 def feed_file():
@@ -4196,6 +4225,11 @@ class Wake:
     def running(self):
         return self.recorder.stream is not None
 
+    @property
+    def from_app(self):
+        """Whether it hears the desktop app's microphone, not one the helper opened."""
+        return bool(getattr(self.recorder, 'from_app', False))
+
     def _keep(self, item):
         # item: (when it came, the block)
         self.recent.append(item)
@@ -4414,6 +4448,19 @@ def serve(state, config, lines=None):
     # When the wake listener may try its microphone again, how long it waits after the next trouble;
     # `broken`: its small model would not load, tried again when the phrase or the switch changes.
     wake_retry = {'at': 0.0, 'wait': 5.0, 'failed': False, 'broken': False}
+    app_since = [None]  # since when the wake listener waits for the running app to connect
+
+    def app_awaited(moment):
+        """Whether the app runs and is about to connect: it looks for this helper every second or so.
+        Begun before that, the listener opened the microphone itself, Windows' indicator said "Python"
+        for as long as it listened, and at the computer's start it could be a microphone that heard
+        nothing until listening was switched off and on (the user, 23 December)."""
+        if FEED is None or FEED.connected() or not ses.app_runs():
+            app_since[0] = None
+            return False
+        if app_since[0] is None:
+            app_since[0] = moment
+        return moment - app_since[0] < FEED_WAIT_SN
     # What the listener was last told of the wake listener (`uyandirma`), so each change is said once.
     wake_said = [None]
 
@@ -4726,6 +4773,14 @@ def serve(state, config, lines=None):
             try:
                 if wake is None:
                     pass  # its small model would not load: said above
+                elif not wake.running and app_awaited(moment):
+                    pass
+                elif wake.running and FEED is not None and wake.from_app != FEED.usable():
+                    # The app connected, or can record again: the microphone is its from now on. Or it no
+                    # longer can: the helper's own, at once.
+                    log('uyandırma: mikrofonu artık %s tutuyor' % ('uygulama' if FEED.usable() else 'yardımcı'))
+                    wake.stop()
+                    wake_retry['at'] = moment
                 elif not wake.running:
                     wake.start()
                     inputs.update(seen=_inputs_now(), at=moment)
@@ -4739,6 +4794,8 @@ def serve(state, config, lines=None):
                     # wake phrase was switched off and on. Opened again on the microphone now.
                     log('uyandırma: Windows\'un mikrofonu değişti; yeniden açılıyor')
                     wake.stop()
+                    if FEED is not None:
+                        FEED.again()
                     _refresh_audio()
                 elif wake.stalled(moment):
                     # A headset that went away, a device that is not the microphone, or one Windows
