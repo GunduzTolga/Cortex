@@ -68,7 +68,15 @@ Cümle kesme, 40 gerçek insan kaydı:
 | Fan açık | 25 | 0 | %7 | %0 |
 | Mikrofon uzakta, fan açık | 35 | 0 | %44 | %0 |
 
-{YAZMA}
+Whisper `small`ın yazdığı, 39 gerçek kayıt, 638 kelime:
+
+| | Kelime hatası, önce | sonra | Son kelimesi doğru cümle, önce | sonra |
+| --- | --- | --- | --- | --- |
+| Sessiz oda | %17,6 | %18,2 | 33 | 32 |
+| Fan açık | %32,9 | %24,9 | 16 | 28 |
+| Mikrofon uzakta, fan açık | %58,9 | %30,4 | 6 | 23 |
+
+Sessiz odadaki fark dört kelime: aynı ses birkaç milisaniye farklı kesilince model arada bir harfi başka yazıyor.
 
 ## Bilinen sınırlar
 
