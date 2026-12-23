@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -416,6 +417,20 @@ class OfflineUpdateTest(unittest.TestCase):
         self.assertEqual(sorted(r['status'] for r in reports), ['noop', 'updated'])
         self.assertEqual(self.version(), '3.0.1')
         self.assertEqual(self.note.read_text(), 'Synthetic original user note.\n')
+
+    def test_an_update_waits_for_a_slow_one_that_is_under_way(self):
+        # A Windows machine under load (PR #92): the first took over five seconds, and the second gave up.
+        started = threading.Event()
+
+        def slow(phase, index=None):
+            if phase == 'after_replace' and index == 0 and not started.is_set():
+                started.set()
+                time.sleep(6)
+        with patch.object(self.module, 'transaction_hook', side_effect=slow), ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(self.module.update, self.vault, self.state, self.package)
+            self.assertTrue(started.wait(30))
+            second = pool.submit(self.module.update, self.vault, self.state, self.package)
+            self.assertEqual([first.result()['status'], second.result()['status']], ['updated', 'noop'])
 
     def test_recovery_preserves_user_edit_to_partially_replaced_managed_file(self):
         replaced = []
@@ -954,7 +969,8 @@ class OfflineUpdateTest(unittest.TestCase):
 
     def test_a_busy_engine_is_named_for_the_desktop_app(self):
         import sqlite3
-        holder = sqlite3.connect(self.state / 'update-lock.sqlite3')
+        # The memory's own lock, held by a chat's hook while it syncs (another update is waited for longer).
+        holder = sqlite3.connect(self.state / 'memory.sqlite3')
         holder.execute('BEGIN IMMEDIATE')
         try:
             result = run_python(self.vault / 'beyin.py', ['update', '--package', self.package], self.vault, self.env)

@@ -248,6 +248,11 @@ def _download(directory, with_metadata=False, metadata=None, tag=None):
     return path, metadata['version']
 
 
+# Another update is waited for until it ends: on a slow Windows disk one took longer than the five
+# seconds the memory's own writers are given, and the second one gave up as if something were wrong.
+UPDATE_WAIT_SN = 20
+
+
 @contextmanager
 def locked(vault, state):
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -264,7 +269,7 @@ def locked(vault, state):
                     continue
                 connection = sqlite3.connect(path.resolve().as_uri() + '?mode=rw', uri=True, timeout=5)
             else:
-                connection = sqlite3.connect(path, timeout=5)
+                connection = sqlite3.connect(path, timeout=UPDATE_WAIT_SN)
             connections.append(connection)
             connection.execute('BEGIN IMMEDIATE')
         yield
