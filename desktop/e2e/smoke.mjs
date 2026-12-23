@@ -1393,7 +1393,8 @@ check('a message gets its answer streamed in, its words first', await shownSoon(
 check('the chat is listed, named by its first words', await shownSoon(page.locator('[data-chat-item]', { hasText: 'merhaba Pyn' })));
 check(
   'its steps folded into one line of activity, its context as a ring',
-  (await page.locator('[data-chat-fold="activity"]').count()) === 1 && (await page.locator('[data-chat-context]').count()) === 1,
+  // Its words come first and its steps after them: waited for, or a slow machine is looked at too soon.
+  (await shownSoon(page.locator('[data-chat-fold="activity"]'))) && (await shownSoon(page.locator('[data-chat-context]'))) && (await page.locator('[data-chat-fold="activity"]').count()) === 1 && (await page.locator('[data-chat-context]').count()) === 1,
 );
 check('and nothing on the page names where the vault is', !namesWhere(await page.evaluate(() => document.body.innerHTML)));
 await shoot('10-pyn.png');
@@ -1984,13 +1985,15 @@ if (process.platform === 'win32' && (await page.evaluate(() => window.cortex.set
   check('over, what would be kept is shown, and nothing is in the vault yet', words && !fs.existsSync(vaultNote('notes/meetings')));
   await shoot('13g-toplanti-not.png');
   await page.locator('[data-meeting-save]').click();
+  const savedAt = Date.now();
   const saved = () => (fs.existsSync(vaultNote('notes/meetings')) ? fs.readdirSync(vaultNote('notes/meetings')) : []);
   check(
     'saved, the words are a note of the vault, marked as not to be taken for a source, and what the person wrote is one beside it',
-    (await soon(() => saved().length === 2, 20_000)) &&
+    (await soon(() => saved().length === 2, 60_000)) &&
       saved().some((one) => /"trust": "untrusted"[\s\S]*Açılış beş ocakta kalsın\./.test(fs.readFileSync(vaultNote(`notes/meetings/${one}`), 'utf8'))) &&
       saved().some((one) => /## My notes\s+who has the sign\?/.test(fs.readFileSync(vaultNote(`notes/meetings/${one}`), 'utf8'))) && (await page.locator('[data-meeting-bar]').waitFor({ state: 'detached', timeout: 10_000 }).then(() => true, () => false)),
-    saved().join(' '),
+    // What the app said of it, where it did not come: the log of a run is all there is to read of another machine.
+    `${saved().join(' ')} | ${((Date.now() - savedAt) / 1000).toFixed(1)} s | ${(await page.locator('[data-toast]').allInnerTexts()).join(' / ').replace(/\s+/g, ' ')}`,
   );
   await page.locator('[data-app-view="pyn"]').click();
   fs.rmSync(vaultNote('notes/meetings'), { recursive: true, force: true });
