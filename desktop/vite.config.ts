@@ -20,5 +20,6 @@ export default defineConfig({
     emptyOutDir: true,
     chunkSizeWarningLimit: 1600,
   },
-  server: { port: DEV_PORT, strictPort: true },
+  // The brand's fonts are the theme's, one folder up (src/fonts.css).
+  server: { port: DEV_PORT, strictPort: true, fs: { allow: ['..'] } },
 });

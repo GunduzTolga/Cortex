@@ -48,6 +48,9 @@ def font_faces():
     rules = []
     for family, prefix, weight, style in FACES:
         for subset, unicode_range in (('latin-ext', LATIN_EXT), ('latin', LATIN)):
+            if prefix == 'schibsted-grotesk':
+                # Bu yazı tipi ₺'yi ₤ gibi çiziyor, sterlin sanılıyor: o işaret sıradaki yazı tipine kalır.
+                unicode_range = unicode_range.replace('U+20AD-20C0', 'U+20AD-20B9, U+20BB-20C0')
             path = TEMA / 'fonts' / f'{prefix}-{subset}-wght-{style}.woff2'
             data = base64.b64encode(path.read_bytes()).decode('ascii')
             rules.append(f"@font-face {{\n  font-family: '{family}';\n  font-style: {style};\n"

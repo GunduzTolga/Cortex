@@ -2,9 +2,8 @@
   The window's styles. Tailwind v4, with Krewgent's palette (src/index.css
   there), which is the Ananas theme's paper and ink (tema/ananas/ananas.css):
   the notes screen was drawn in it and is carried with it. The Ananas look as
-  the app's own theme - Fraunces and the other faces shipped with the app, the
-  cards, the icons - is the fourth stage (desktop/README.md); until then the
-  faces are the system's, named after the ones that are coming.
+  the app's own theme - the cards, the icons - is the fourth stage
+  (desktop/README.md); its faces are shipped already (fonts.css).
 */
 @import 'tailwindcss';
 
@@ -301,13 +300,13 @@ a {
 
 /*
   Three faces with three jobs, as in Krewgent: a display face for titles, a
-  label face for the uppercase tracked labels, and the body face. The names
-  come first for the stage that ships them; until then the system's stand in.
+  label face for the uppercase tracked labels, and the body face (fonts.css);
+  the system's stand in for letters they do not have.
 */
 @theme {
-  --font-sans: 'Schibsted Grotesk Variable', 'Schibsted Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  --font-display: 'Fraunces Variable', 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Schibsted Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
 
   /* Pinea's yellow, the #FEC104 of Pyn's logo, and its family (named, with contrasts, at the top of
      tema/ananas/ananas.css): gold fills and frames (words on it are onGold), signal is its hover. On paper a

@@ -365,7 +365,7 @@ export function GraphView({ local = false, visible = true }: { local?: boolean; 
         context.textAlign = 'center';
         context.textBaseline = 'top';
         const fontSize = 11 / Math.max(k, 0.6);
-        context.font = `${fontSize}px "Schibsted Grotesk Variable", system-ui, sans-serif`;
+        context.font = `${fontSize}px "Schibsted Grotesk", system-ui, sans-serif`;
         context.fillStyle = labelInk;
         for (const node of nodes) {
           const touching = focus !== null && near.has(node.id);
