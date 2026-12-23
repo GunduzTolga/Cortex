@@ -127,6 +127,13 @@ export type ToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed';
 export type PermissionKind = 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always';
 
 /** What a chat shows, in the order it happened. */
+/** A note an answer changed, added, deleted or moved (`from`), by its path in the vault. */
+export interface ChangedFile {
+  path: string;
+  how: 'changed' | 'added' | 'removed' | 'moved';
+  from?: string;
+}
+
 export type ChatEvent =
   /** `page`: a web page added to the message in Cortex Browser, by its title and address; its text went to the tool and is not kept here. */
   /** `spoken`: said in a voice call, written by the local Whisper (shared/voiceCall.ts). */
@@ -156,6 +163,8 @@ export type ChatEvent =
       total?: { session: string; usd: number };
     }
   | { type: 'done'; reason: string }
+  /** The notes the answer changed (electron/services/undo.ts), after its end; told again with `undone` when they were taken back or put in place again. */
+  | { type: 'changed'; turn: string; files: ChangedFile[]; undone?: boolean; kept?: string[] }
   | { type: 'error'; message: string; kind: string | null }
   /** Something the person should know about the answer: `new-session`, the CLI could not continue the chat's conversation and began a new one. */
   | { type: 'notice'; notice: string };
@@ -204,6 +213,10 @@ export interface ChatApi {
    * shown); its id. The others: kept for the chat its first message begins; no id, and the settings as they are now.
    */
   begin(cli: CliId, option: string, value: string): Promise<{ id: string | null; options?: ConfigOption[] }>;
+  /** An answer's changes to the notes taken back, or put in place again; how it went comes as a `changed` event. */
+  undo(id: string, turn: string, again: boolean): Promise<void>;
+  /** One of its files before and after; null when it is too long to show, or no longer kept. */
+  change(id: string, turn: string, path: string): Promise<{ before: string; after: string } | null>;
   rename(id: string, title: string): Promise<ChatSummary>;
   remove(id: string): Promise<void>;
   /** Every AI tool, and whether it is signed in. */

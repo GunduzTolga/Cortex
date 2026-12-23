@@ -7,6 +7,7 @@ import { onPathFile } from './clis';
 import { bringsGit, installGit, ownGit } from './gitTool';
 import { readSettings, updateSettings } from './settings';
 import { installedVersion, runPython } from './setup';
+import { othersWrite } from './undo';
 
 /**
  * The vault kept in step with the git remote its branch follows. The rules are the engine's (`beyin.py esitle`,
@@ -210,6 +211,8 @@ async function syncOnce(vault: string, remote: string | null): Promise<void> {
     // An engine older than the command says it does not know it: the vault's engine wants the app's update.
     return say('error', [String((err as Error)?.message ?? err).slice(0, 300)]);
   }
+  // Notes another device wrote came in: an answer going on in the chat did not change them (services/undo.ts).
+  if (typeof result.pulled === 'number' && result.pulled > 0) othersWrite();
   const state = String(result.state ?? 'error');
   const said = Array.isArray(result.detail) ? result.detail.map(String).slice(0, 10) : [];
   // Another sync of the same vault was running (the server's timer, a second window): this round is skipped.

@@ -120,6 +120,7 @@ write(receipt, '---\n{\n  "kind": "receipt",\n  "event_id": "cortex-ad-karari-20
 write('daily/v3/2026-10-13.md', `---\n{"generated": true, "kind": "receipt-index"}\n---\n# Recorded outcomes\n\nSource: [[${receipt}]]\n`);
 write('Notes/settings.json', '{\n  "theme": "ananas",\n  "count": 3\n}\n');
 // Notes for the writing checks below (src/notes/NotePane.tsx, NoteEditor.tsx): typed while the disk is slow, left while in conflict, a Windows note's line endings.
+write('Notes/Geri Alma.md', '# Geri alma\n\nilk satır\nikinci satır\nüçüncü satır\n');
 write('Drafts/E2E Race.md', '# Race\n\nStart');
 write('Drafts/E2E Slow.md', '# Slow\n\nStart');
 write('Drafts/E2E Kept.md', '# Kept\n\nbase');
@@ -1425,6 +1426,34 @@ check(
   (await shownSoon(page.locator('[data-chat-text]', { hasText: 'izin: allow' }))) && (await page.locator('[data-chat-chip="model"]').textContent())?.trim() === 'Default (recommended)',
 );
 await shoot('12-claude.png');
+// What an answer changed in the vault, under it: the notes, the lines, and all of it taken back (electron/services/undo.ts).
+await page.locator('[data-chat-input]').fill('kasayı işle');
+await page.keyboard.press('Enter');
+const changedCard = page.locator('[data-chat-changed]');
+check(
+  'the notes an answer changed are told under it',
+  (await shownSoon(changedCard.locator('[data-chat-changed-file="Notes/Geri Alma.md"][data-chat-changed-how="changed"]'), 20_000)) &&
+    (await changedCard.locator('[data-chat-changed-file="Notes/Pyn Ekledi.md"][data-chat-changed-how="added"]').count()) === 1 &&
+    (await changedCard.locator('[data-chat-changed-file]').count()) === 2,
+);
+await changedCard.locator('[data-chat-changed-file="Notes/Geri Alma.md"] [data-chat-changed-show]').click();
+check(
+  'with the lines out and in',
+  (await shownSoon(changedCard.locator('[data-chat-diff-line="out"]', { hasText: 'ikinci satır' }))) && (await changedCard.locator('[data-chat-diff-line="in"]', { hasText: 'Pyn’in satırı' }).count()) === 1,
+);
+await shoot('12b-changed-notes.png');
+await changedCard.locator('[data-chat-undo="back"]').click();
+check(
+  'taken back with one press: the note as it was, the added one in the bin',
+  (await shownSoon(page.locator('[data-chat-changed="undone"]'))) &&
+    fs.readFileSync(vaultNote('Notes/Geri Alma.md'), 'utf8') === '# Geri alma\n\nilk satır\nikinci satır\nüçüncü satır\n' &&
+    !fs.existsSync(vaultNote('Notes/Pyn Ekledi.md')) &&
+    fs.existsSync(vaultNote('.trash/Pyn Ekledi.md')),
+);
+await page.locator('[data-chat-undo="again"]').click();
+check('and put in place again', (await shownSoon(page.locator('[data-chat-changed="done"]'))) && fs.readFileSync(vaultNote('Notes/Geri Alma.md'), 'utf8').includes('Pyn’in satırı') && fs.existsSync(vaultNote('Notes/Pyn Ekledi.md')));
+await page.locator('[data-chat-undo="back"]').click();
+await page.locator('[data-chat-changed="undone"]').waitFor();
 // Codex, through its app server: a command it asks to run, and its final answer, which comes whole.
 await page.locator('[data-chat-new]').click();
 await page.locator('[data-chat-chip="cli"]').click();

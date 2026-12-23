@@ -6,6 +6,7 @@ import { engineFailureText } from '../../shared/engineError';
 import { askOnce, modelFor } from './askOnce';
 import { readSettings, updateSettings } from './settings';
 import { installedVersion, runPython } from './setup';
+import { othersWrite } from './undo';
 import { syncVaultNow, vaultFilesChanged } from './vaultSync';
 
 /**
@@ -225,6 +226,7 @@ async function run(vault: string, prefs: DailyPrefs, signal: AbortSignal): Promi
             continue;
           }
           answered = true;
+          othersWrite(); // an answer going on in the chat did not write this one
           const done = await engine(['uygula', String(card.id), '--file', '-'], answer);
           if (done.status !== 'islendi') continue; // counted by the engine, given up after three
           memory().sorted.unshift({ at: Date.now(), title: String(done.baslik ?? ''), summary: String(done.ozet ?? ''), note: text(done.not), task: text(done.gorev), isPrivate: done.ozel === true });
@@ -247,6 +249,7 @@ async function run(vault: string, prefs: DailyPrefs, signal: AbortSignal): Promi
           now.weekTries += 1;
           remember();
           const answer = await ask(full, 1800);
+          othersWrite();
           const done = await engine(['hafta-yaz', String(full.hafta), '--dil', language, '--file', '-'], answer);
           wrote ||= done.status === 'yazildi';
         }

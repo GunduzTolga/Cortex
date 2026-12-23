@@ -159,6 +159,13 @@ async function turn(text) {
     await step('rapor', 'save_report_pdf', { name: 'rapor', title: 'Ziyaret raporu', markdown: '# Özet\n\n| Gün | Ziyaret |\n| --- | --- |\n| 1 Aralık | 1520 |' });
     said += `gezgin: ${out.join(' ')}. `;
   }
+  if (text.includes('kasayı işle')) {
+    // The vault's files written as an AI tool writes them, with nothing told to the app.
+    const plan = path.join(cwd, 'Notes', 'Geri Alma.md');
+    fs.writeFileSync(plan, fs.readFileSync(plan, 'utf8').replace('ikinci satır', 'Pyn’in satırı'));
+    fs.writeFileSync(path.join(cwd, 'Notes', 'Pyn Ekledi.md'), '# Pyn ekledi\n');
+    said += 'kasayı işledim. ';
+  }
   if (text.includes('düzenle')) {
     if (argv.includes('Edit(/**/*.md)') || mode === 'acceptEdits' || mode === 'auto' || mode === 'bypassPermissions') said += 'düzenledim: sormadan. ';
     else {

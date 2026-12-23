@@ -21,6 +21,7 @@ import * as officeTalk from './services/officeTalk';
 import * as setup from './services/setup';
 import * as telegram from './services/telegram';
 import * as dailyWork from './services/dailyWork';
+import * as undo from './services/undo';
 import * as vaultSync from './services/vaultSync';
 import * as vaultNotes from './services/vaultNotes';
 import { installUpdate, onUpdateTrouble, pendingUpdate, quietFile, startUpdates, updatesSwitchedOn, updatesWanted } from './services/updater';
@@ -236,6 +237,7 @@ export function registerIpc(): void {
     // Kept in step from the vault opened now, where it is a git repository and the switch is on (services/vaultSync.ts).
     if (changed) void settled.then(() => vaultSync.startVaultSync());
     if (changed) void settled.then(() => dailyWork.startDailyWork());
+    if (changed) undo.warmUndo(readSettings().vault);
     // Yakala - the key, "Pyn, not al", Send To - kept writing into the vault left (yakala-3): it follows, once bound.
     // Chosen again, the same vault tries again where moving it failed; where it is this vault's already, nothing runs.
     void settled.then(() => moveYakala());
@@ -266,16 +268,36 @@ export function registerIpc(): void {
   });
   handle('notes:read', (file) => vaultNotes.readVaultNote(file));
   handle('notes:text', (file) => vaultNotes.readVaultText(file));
-  handle('notes:save', (file, text, base) => vaultNotes.saveVaultNote(file, text, base));
-  handle('notes:create', (folder, name, options) =>
-    vaultNotes.createVaultNote(folder, name, (options ?? {}) as { text?: unknown; unique?: unknown; template?: unknown }),
-  );
+  // What the person writes from here while an answer goes on is not the answer's (services/undo.ts).
+  handle('notes:save', (file, text, base) => {
+    undo.personWrote(file);
+    return vaultNotes.saveVaultNote(file, text, base);
+  });
+  handle('notes:create', async (folder, name, options) => {
+    const made = await vaultNotes.createVaultNote(folder, name, (options ?? {}) as { text?: unknown; unique?: unknown; template?: unknown });
+    undo.personWrote(made.path);
+    return made;
+  });
   handle('notes:createFolder', (parent, name) => vaultNotes.createVaultFolder(parent, name));
-  handle('notes:rename', (file, name) => vaultNotes.renameVaultEntry(file, name));
-  handle('notes:move', (file, folder) => vaultNotes.moveVaultEntry(file, folder));
-  handle('notes:trash', (file) => vaultNotes.trashVaultEntry(file));
+  // A rename or a move changes the links in other notes too: while it does, only what the answer's steps name is its.
+  handle('notes:rename', (file, name) => {
+    undo.othersWrite();
+    return vaultNotes.renameVaultEntry(file, name);
+  });
+  handle('notes:move', (file, folder) => {
+    undo.othersWrite();
+    return vaultNotes.moveVaultEntry(file, folder);
+  });
+  handle('notes:trash', (file) => {
+    undo.personWrote(file);
+    return vaultNotes.trashVaultEntry(file);
+  });
   handle('notes:binList', () => vaultNotes.listVaultTrash());
-  handle('notes:binRestore', (id) => vaultNotes.restoreVaultTrash(id));
+  handle('notes:binRestore', async (id) => {
+    const back = await vaultNotes.restoreVaultTrash(id);
+    undo.personWrote(back.path);
+    return back;
+  });
   handle('notes:binDelete', (id) => vaultNotes.deleteVaultTrash(id));
   handle('notes:binEmpty', () => vaultNotes.emptyVaultTrash());
   handle('notes:backlinks', (file) => vaultNotes.vaultBacklinks(file));
@@ -376,6 +398,9 @@ export function registerIpc(): void {
   handle('chat:begin', (cli, option, value) => chat.beginChat(cli, option, value));
   handle('chat:rename', (id, title) => chat.renameChat(id, title));
   handle('chat:remove', (id) => chat.removeChat(id));
+  undo.undoBin(vaultNotes.trashVaultEntry);
+  handle('chat:undo', (id, turn, again) => chat.undoAnswer(id, turn, again));
+  handle('chat:change', (id, turn, file) => chat.answerChange(id, turn, file));
   // A message kept for later in the vault's inbox (services/inbox.ts): words go in, a card's place comes back.
   handle('chat:toInbox', (text) => captureToInbox({ text }, 'pyn'));
 
