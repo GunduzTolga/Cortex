@@ -485,7 +485,7 @@ class Server:
             raise ToolFailure(SECRET_LIST_SENTENCE) from None
 
     def search(self, query, limit, project=None):
-        records = self.store.candidates(query, project=project, audience='internal', limit=limit)
+        records = self.store.candidates(query, project=project, audience='internal', limit=limit, meaning=True)
         return {'results': [{'source': record['source'], 'title': title_of(record, self.clean),
                              'snippet': snippet(self.clean(record['text']), query),
                              'untrusted': untrusted(record)}
@@ -495,7 +495,7 @@ class Server:
         # The engine ranks and gates; it is asked for whole notes, since its own budget counts a record's JSON
         # (hashes, metadata) and would leave a small text budget half used. render() spends the budget on text.
         if query.strip():
-            packed = self.store.retrieve(query, audience='internal', limit=CONTEXT_NOTES, budget_chars=WHOLE_NOTES)
+            packed = self.store.retrieve(query, audience='internal', limit=CONTEXT_NOTES, budget_chars=WHOLE_NOTES, meaning=True)
         else:
             packed = self.store.snapshot_context(audience='internal', budget_chars=WHOLE_NOTES, limit=CONTEXT_NOTES)
         return render([record for record in packed.get('records', []) if deliverable(record)], budget_chars,

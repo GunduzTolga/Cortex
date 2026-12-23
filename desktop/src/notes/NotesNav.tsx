@@ -175,7 +175,7 @@ export function NotesNav({ onFold }: { onFold: () => void }) {
               aria-pressed={nav === one.id}
               title={t(one.label)}
               data-notes-nav-tab={one.id}
-              className={`flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-bold transition-colors ${nav === one.id ? 'bg-zinc-100 text-darkDelegation' : 'text-zinc-400 hover:text-zinc-600'}`}
+              className={`flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-bold transition-colors ${nav === one.id ? 'bg-zinc-100 text-darkDelegation' : 'text-zinc-400 hover:text-zinc-600'}`}
             >
               {one.icon}
               <span className="hidden @[14rem]:inline">{t(one.label)}</span>

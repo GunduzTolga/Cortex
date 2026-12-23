@@ -34,8 +34,8 @@
   --ofis-kart-zemin-2: #e4e0d5;
   --ofis-font-piksel: 'Pixelify Sans', monospace;
   --ofis-font-mono-piksel: 'VT323', monospace;
-  --ofis-font-okunakli: 'Schibsted Grotesk Variable', 'Schibsted Grotesk', system-ui, 'Segoe UI', sans-serif;
-  --ofis-font-mono-okunakli: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, Consolas, monospace;
+  --ofis-font-okunakli: 'Schibsted Grotesk', system-ui, 'Segoe UI', sans-serif;
+  --ofis-font-mono-okunakli: 'JetBrains Mono', ui-monospace, Consolas, monospace;
   --ofis-font: var(--ofis-font-piksel);
   --ofis-font-mono: var(--ofis-font-mono-piksel);
   --ofis-fs-gunluk: 16px;

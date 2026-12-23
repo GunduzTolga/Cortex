@@ -472,6 +472,9 @@ export function registerIpc(): void {
     return setup.installNaturalVoice();
   });
   handle('setup:removeNaturalVoice', () => setup.removeNaturalVoice());
+  handle('setup:meaning', () => setup.meaningStatus());
+  handle('setup:installMeaning', () => setup.installMeaning());
+  handle('setup:removeMeaning', () => setup.removeMeaning());
 
   // The vault connected to the person's AI tools through its MCP gate (services/mcp.ts, Settings): the lines to copy,
   // and Claude Code's own `claude mcp add`. Neither takes anything from the window: the vault is the one open now, the

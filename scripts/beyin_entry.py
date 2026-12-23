@@ -818,6 +818,10 @@ def main(argv=None):
             # Pyn's daily work without a server (inbox, morning summary, week); the caller only carries text to a model.
             import beyin_v3_gunluk as gunluk
             return gunluk.main(argv[1:] + (['--json'] if force_json and '--json' not in argv else []), vault=vault, state=state)
+        if argv and argv[0] == 'anlam':
+            # Meaning search: an optional local model beside the word search; its own small CLI.
+            import beyin_v3_anlam as anlam
+            return anlam.main(argv[1:] + (['--json'] if force_json and '--json' not in argv else []), vault=vault, state=state)
         if argv and argv[0] == 'mcp':
             # The vault's MCP door for AI clients (stdio): reads, and writes only new notes (capture, note_create).
             import beyin_v3_mcp as mcp

@@ -581,8 +581,16 @@ def context_for(store, harness, query, project=None, audience="internal", status
     notes = [item for item in found if not _DAY_LOG.match(str(item[1][0].get("source", "")))][:limit]
     logs = [] if notes else [item for item in found if _DAY_LOG.match(str(item[1][0].get("source", "")))
                              and _covers(item[1][4], terms, variants) >= LOG_COVERAGE][:DAY_LOGS]
-    for _rank, (record, head, start, end, _tokens_) in notes + logs:
-        body = record["text"][start:end]
+    chosen = [(passage, True) for _rank, passage in notes + logs]
+    try:
+        # What the notes say, where the person set it up (beyin.py anlam); None leaves the words' answer as it is.
+        import beyin_v3_anlam as meaning
+        near = meaning.for_turn(store.state_dir, query, index, notes + logs, terms, lambda source: bool(_DAY_LOG.match(source)))
+        chosen = chosen if near is None else near
+    except Exception:
+        pass  # an addition can never cost the turn its search
+    for (record, head, start, end, _tokens_), whole in chosen:
+        body = record["text"][start:end] if whole else meaning.excerpt(record["text"][start:end])
         excerpt = head + "\n\n" + body if head else body
         # Only text and text_truncated change, so advisor signatures still match the index.
         if not any(one["id"] == record["id"] for one in records):

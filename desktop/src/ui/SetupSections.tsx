@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AudioLines, Check, Download, Keyboard, Mic, Play, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { COMMAND_WORDS, CPU_MODELS, HOTKEYS, VOICE_COMMANDS, WAKE_PHRASES, engineAction, hotkeyLabel, percentOfStep, wakePhraseLabel } from '@shared/setup';
-import type { CpuModel, Hotkey, ListenerWord, NaturalVoiceStatus, PynVoice, SetupJob, SetupStatus, VoiceCommands, WakePhrase, WakeTrouble } from '@shared/setup';
+import type { CpuModel, Hotkey, ListenerWord, MeaningStatus, NaturalVoiceStatus, PynVoice, SetupJob, SetupStatus, VoiceCommands, WakePhrase, WakeTrouble } from '@shared/setup';
 import type { Key } from '../i18n';
 import { useLanguage, useT } from '../i18n/useT';
 import { useApp } from '../store/app';
@@ -62,7 +62,7 @@ export function Progress({ job, lines }: { job: SetupJob; lines: string[] }) {
     <div className="mx-3 mt-2 rounded-xl border border-zinc-100 bg-zinc-50 px-3 py-2" data-setup-progress={job}>
       <div className="flex items-center gap-2 text-[12px] font-semibold text-darkDelegation">
         <Spinner size={12} label={t('setup.working')} />
-        {t(job === 'python' ? 'setup.python.working' : job === 'engine' ? 'setup.engine.working' : job === 'naturalVoice' ? 'setup.natural.working' : 'setup.voice.working')}
+        {t(job === 'python' ? 'setup.python.working' : job === 'engine' ? 'setup.engine.working' : job === 'naturalVoice' ? 'setup.natural.working' : job === 'meaning' ? 'setup.meaning.working' : 'setup.voice.working')}
         <span className="ml-auto font-mono text-[11px] font-normal text-zinc-500" data-setup-elapsed>
           {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
         </span>
@@ -161,7 +161,66 @@ function EngineSection({ status }: { status: SetupStatus }) {
           </Note>
         </div>
       ) : null}
+      {status.meaning ? <MeaningBlock meaning={status.meaning} status={status} /> : null}
     </Section>
+  );
+}
+
+/**
+ * Meaning search (shared/setup.ts, MeaningStatus): what it does, what it fetches, and that it stays on this computer.
+ * Installed, how much of the vault it has read.
+ */
+function MeaningBlock({ meaning, status }: { meaning: MeaningStatus; status: SetupStatus }) {
+  const t = useT();
+  const steps = useSetup((s) => s.steps);
+  const error = useSetup((s) => s.error);
+  const run = useSetup((s) => s.run);
+  const remove = useSetup((s) => s.removeMeaning);
+  const busy = status.job !== null;
+  const going = steps?.job === 'meaning' || status.job === 'meaning';
+  // While it reads the vault the count goes on under the person's eyes.
+  const reading = meaning.installed && meaning.waiting > 0;
+  useEffect(() => {
+    if (!reading) return;
+    const timer = setInterval(() => {
+      void window.cortex.setup.meaning().then(
+        (next) => next && useSetup.setState((state) => (state.status ? { status: { ...state.status, meaning: next } } : {})),
+        () => undefined,
+      );
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [reading]);
+  return (
+    <div className="mt-3 border-t border-zinc-100 pt-3" data-setup-meaning={meaning.installed ? 'installed' : 'none'}>
+      <Row label={t('setup.meaning.title')}>
+        <span className="flex items-center gap-1.5 text-[12px] text-zinc-600" data-setup-meaning-state>
+          <span className={`h-1.5 w-1.5 rounded-full ${meaning.installed ? 'bg-emerald-500' : 'bg-zinc-300'}`} />
+          {meaning.installed ? t(meaning.waiting ? 'setup.meaning.reading' : 'setup.meaning.on', { count: meaning.passages, left: meaning.waiting }) : t('setup.meaning.off')}
+        </span>
+      </Row>
+      <Note data="meaning">{t('setup.meaning.hint')}</Note>
+      <div className="mt-2 px-3">
+        {!meaning.installed || going ? (
+          <Button tone="ghost" disabled={busy} onClick={() => void run('meaning')} data-setup-meaning-install>
+            {going ? <Spinner size={12} /> : <Download size={13} />}
+            {t('setup.meaning.install', { mb: meaning.downloadMb })}
+          </Button>
+        ) : (
+          <Button tone="ghost" disabled={busy} onClick={() => void remove()} data-setup-meaning-remove>
+            <Trash2 size={13} />
+            {t('setup.meaning.remove')}
+          </Button>
+        )}
+      </div>
+      {going ? <Progress job="meaning" lines={steps?.job === 'meaning' ? steps.lines : []} /> : null}
+      {error?.job === 'meaning' ? (
+        <div className="mt-2">
+          <Note tone="error" data="meaning-error">
+            {error.text}
+          </Note>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

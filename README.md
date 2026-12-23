@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="Sürüm 1.0.71" src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-1.0.71-FEC104">
+  <img alt="Sürüm 1.0.72" src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-1.0.72-FEC104">
   <img alt="Windows uygulaması" src="https://img.shields.io/badge/uygulama-Windows-1B1712">
   <img alt="Motor: Windows, macOS, Linux" src="https://img.shields.io/badge/motor-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-1B1712">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-1B1712">
@@ -55,6 +55,7 @@ Cortex'le birlikte bir düşünme ortağı gelir: ananas **Pyn**. Seni tanır, f
 | **Not al ve sesle yazma** | Her uygulamanın üstünde `Ctrl+Alt+C` ile açılan pencere; Windows'ta "Pyn, not al" ya da "Hey Pyn" demek de açar. Ses yerel Whisper ile yazıya dökülür, bilgisayardan çıkmaz. |
 | **Yakala** | Tarayıcıdaki sayfa, video, makale, ekran görüntüsü ya da dosya tek tuşla kasaya; asistan metni çıkarıp derslerini notlara bağlar. |
 | **Telegram** | Telefondan kendi botuna gönderdiğin yazı, bağlantı, fotoğraf, dosya ya da sesli not gelen kutusuna düşer. |
+| **Anlam araması** | İsteğe bağlı: "otomobil servise ne zaman girdi" sorusu "Araba bakımı" notunu bulur. Küçük bir model bilgisayarında çalışır, notların dışarı çıkmaz. |
 | **Günlük işler** | Cortex gelen kutusunu nota ve göreve ayıklar, biten haftayı özetler, sabah geciken ve bugünkü işleri gösterir. Sunucu gerekmez; Ayarlar › Günlük işler'den açılır. |
 | **Birden çok cihaz** | Kasa bağlı olduğu git deposuyla (örneğin GitHub) eşitlenir: bir bilgisayarda yazılan not telefona ve öbür cihazlara gider; sunucu gerekmez. Ayarlar › Eşitleme'de tek anahtar; sır taraması ve çakışmada üstüne yazmama. |
 | **Gizlilik** | Notlar ve arama indeksi senin bilgisayarında. Özel işaretli notlar ve hassas adlı klasörler otomatik bağlama girmez. |
@@ -197,6 +198,7 @@ Tam açıklama: [Gizlilik ve güvenlik](docs/KULLANIM.md#gizlilik-ve-güvenlik).
 
 | Sürüm | Öne çıkan |
 | --- | --- |
+| [1.0.72](docs/v3/releases/1.0.72.md) | Anlam araması: Pyn notlarını kelimeleri tutmasa da anlattıklarıyla buluyor; isteğe bağlı, model bilgisayarda çalışıyor. Uygulama kendi yazı tipleriyle açılıyor, ₺ doğru görünüyor. |
 | [1.0.71](docs/v3/releases/1.0.71.md) | Günlük işler sunucusuz: Cortex gelen kutusunu ayıklıyor, biten haftayı tek notta topluyor, geciken ve bugünkü işleri Pyn'in ilk ekranında gösteriyor. Hepsi kapalı geliyor; okuyan modeli sen seçiyorsun (LM Studio, Ollama ya da Claude Code) ve o modelin elinde araç yok. |
 | [1.0.70](docs/v3/releases/1.0.70.md) | Sohbetin yanında tarayıcı: Pyn senin önünde açıyor, okuyor, tıklıyor, yazıyor; göndermeden önce soruyor. Pyn ile sesli sohbet ve yerel, doğal bir Türkçe ses (Windows). Ayarlar'daki Sunucu bölümü artık Eşitleme; telefonda görevler bitiriliyor ve erteleniyor. Öncülün 3.26 arama iyileştirmeleri; bir notu yanlış ya da eski diye işaretleyen `feedback` komutu; kurala yazılmamış düzeltmeler açılışta hatırlatılıyor. Piksel ofis ekranının adı Ofis. |
 | [1.0.69](docs/v3/releases/1.0.69.md) | Öncülün 3.17–3.24 düzeltmeleri: gizli notlar her yazımla (`gizli: evet`, `private: true`, `#gizli`) gizli kalıyor; 50'yi aşkın yeni anahtar biçimi ve Türkçe parola adları maskeleniyor; okunamayan klasör, bozuk kanca kaydı ve Web Clipper veri kaybettirmiyor; BOM'lu dosyalar kurulumu durdurmuyor; sabitlenebilen kurallar, sıkıştırmadan sonra kendi devir kartı ve `context --compact-json`. Toplama sunucusu yalnız kendi bilgisayarının adıyla gelen isteklere yanıt veriyor (DNS rebinding reddediliyor); iş akışlarındaki eylemler işleme sabitlendi. |
@@ -253,7 +255,7 @@ Cortex/
 - **Telefon uygulaması:** `mobile/` içinde `npm ci`, ardından `npm test` ve `npm run build`; APK'yı CI derler (`cortex-telefon-apk`). Ayrıntılar: [mobile/README.md](mobile/README.md).
 - **Testler:** motorun 2.000'i aşkın testi Windows, macOS ve Linux'ta Python 3.11 ve 3.13 için yazılmıştır; masaüstü uygulamasının birim testleri ve 150'yi aşkın uçtan uca kontrolü vardır.
 
-Arama yerel kelime eşleştirmesi kullanır; genel doğal dil anlama ya da her soruda doğru hatırlama sözü vermez.
+Arama yerel kelime eşleştirmesi kullanır; anlam araması kurulursa notlar anlattıklarıyla da bulunur. Her soruda doğru hatırlama sözü vermez.
 
 ## In English
 

@@ -240,7 +240,7 @@ def _related(engine, query):
     if not query:
         return []
     try:
-        found = engine.store.candidates(query, audience='internal', limit=24)
+        found = engine.store.candidates(query, audience='internal', limit=24, meaning=True)
     except Exception:
         return []  # a search that fails costs the links, not the card
     rows = found.get('records', []) if isinstance(found, dict) else found
