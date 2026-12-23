@@ -526,6 +526,7 @@ async function run(chat: Live, message: string, files: readonly HeldAttachment[]
   const stop = new AbortController();
   chat.stop = stop;
   const vault = chat.stored.vault;
+  const programs = programsEnded;
   let look: TurnLook | null = null;
   try {
     // The vault just opened is bound to where it is first, so its hooks point there (services/setup.ts); Stop ends the wait.
@@ -534,7 +535,8 @@ async function run(chat: Live, message: string, files: readonly HeldAttachment[]
     if (chat.stored.page && !stop.signal.aborted) await heldToAsking(chat);
     // What the vault is before the tool may write into it, for the answer's changes to be shown and taken back.
     if (!stop.signal.aborted) look = await turnBegins(vault).catch(() => null);
-    // Stopped while it waited: the CLI is not started for a turn already ended.
+    // Stopped while it waited, or every program ended (another vault chosen): the CLI is not started for a turn already over.
+    if (programs !== programsEnded) stop.abort();
     const reason = stop.signal.aborted ? 'cancelled' : await backendOf(chat.stored.cli).run(turnOf(chat, stop.signal, files), message);
     // Once Stop was asked for, the turn was stopped, whatever the CLI reports: an agent asked to end while a card
     // waited said end_turn, and what it wrote after Stop read as a finished answer (29 October).
@@ -837,8 +839,12 @@ export function takeIndexBroken(): 'copied' | 'left' | 'damaged' | false {
   return was;
 }
 
+/** How many times every program was ended: a turn on its way to starting one sees that it came too late (`run`). */
+let programsEnded = 0;
+
 /** Every program ended: the app is closing, or another vault was chosen. */
 export function shutdownChats(closing = false): void {
+  programsEnded += 1;
   restartWanted = false;
   // A chat answering as Cortex closes is stopped first: ended by its program going, it was kept as the tool having
   // failed ("Program durdu.") and reopened that way (29 October). Another vault chosen mid-answer is still said as

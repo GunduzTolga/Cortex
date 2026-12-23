@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { app } from 'electron';
-import { listChats, sendChat, shutdownChats, takeIndexBroken } from '../electron/services/chat';
+import { listChats, onChatPush, sendChat, shutdownChats, takeIndexBroken } from '../electron/services/chat';
+import type { ChatPush } from '../shared/chat';
 import { updateSettings } from '../electron/services/settings';
 
 /**
@@ -38,4 +39,25 @@ test('a chat list held by another program at the start is not written over', { s
   sendChat(null, 'test', 'merhaba');
   const titles = (JSON.parse(fs.readFileSync(file, 'utf8')) as { chats: Array<{ title: string }> }).chats.map((one) => one.title);
   assert.deepEqual(titles, ['old 0', 'old 1']);
+});
+
+test('a message still on its way as the programs are ended starts none after them', async () => {
+  // The vault is looked at before the tool may write into it (services/undo.ts): in that moment another vault was
+  // chosen, and the tool was started once every program had been ended, in the vault left, with nothing to end it. On
+  // Windows the test above ended there, and its run never did (23 December).
+  const vault = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-late-vault-')));
+  updateSettings((settings) => {
+    settings.vault = vault;
+  });
+  const log = path.join(vault, 'agent.log');
+  process.env.CORTEX_TEST_AGENT = path.resolve('tests/fixtures/fake-acp-agent.mjs');
+  process.env.FAKE_AGENT_LOG = log;
+  const pushes: ChatPush[] = [];
+  onChatPush((push) => pushes.push(push));
+  const { id } = sendChat(null, 'test', 'merhaba');
+  shutdownChats();
+  for (let n = 0; n < 500 && !pushes.some((one) => one.chatId === id && one.state?.running === false); n += 1) await new Promise((done) => setTimeout(done, 10));
+  const ended = pushes.find((one) => one.chatId === id && one.event?.type === 'done')?.event;
+  assert.deepEqual(ended, { type: 'done', reason: 'cancelled' }, 'the turn is over, stopped');
+  assert.ok(!fs.existsSync(log), 'and no program was started for it');
 });
