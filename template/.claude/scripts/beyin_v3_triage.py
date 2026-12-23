@@ -17,14 +17,12 @@ from beyin_v3_hygiene import (
     sensitive_excluded,
     companion_names,
     INBOX_WORDS,
-    TERMINAL_STATUSES,
+    EXTENDED_TERMINAL_STATUSES,
     _inbox_folder,
     CODE_DIRS,
     inbox_report,
     read_inbox_settings,
 )
-
-EXTENDED_TERMINAL_STATUSES = frozenset(TERMINAL_STATUSES | {'completed', 'tamamlandi', 'iptal', 'closed'})
 
 DATE_PATTERN = re.compile(r'(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?')
 FENCE_OPEN = re.compile(r' {0,3}(`{3,}|~{3,})')
@@ -51,6 +49,52 @@ def _live_lines(lines):
             fence = opened[1]
             continue
         yield line
+
+
+def _heading_title(lines, level=6):
+    """Text of the first heading down to `level` in body lines, '' without one.
+
+    #etiket is an Obsidian tag, not a heading: a heading has a space after its #s. A comment in a
+    code block (fenced, or indented by four spaces or a tab) is not one either, and closing #s are
+    not part of the title. From AvenoxBeyin 3.30.0 (#1691), MIT License, Copyright (c) 2026 Avenox.
+    """
+    from beyin_v3_passage import _heading
+    for line in _live_lines(lines):
+        heading = _heading(line)
+        if heading and heading[0] <= level and heading[1]:
+            return heading[1]
+    return ''
+
+
+def _body_lines(text):
+    """The lines under the frontmatter; all of them without one, or when it does not end."""
+    lines = text.splitlines()
+    if lines and lines[0].strip() == '---':
+        end = next((i for i in range(1, len(lines)) if lines[i].strip() == '---'), None)
+        if end is not None:
+            return lines[end + 1:]
+    return lines
+
+
+def _flat_value(value):
+    """A one-line YAML value as text, read as sync reads it; None when sync would reject it.
+
+    `title: C# notları` keeps its # (a comment needs a space before it), and a quoted value may
+    hold the other quote or a #. From AvenoxBeyin 3.21.0, MIT License, Copyright (c) 2026 Avenox.
+    """
+    from beyin_v3_sync import _parse_yaml_value
+    if not value.strip():
+        return ''
+    try:
+        parsed = _parse_yaml_value(value)
+    except (ValueError, RecursionError):
+        return None
+    if isinstance(parsed, str):
+        return parsed
+    if parsed is None or isinstance(parsed, (list, dict)):
+        return None
+    # Numbers and booleans keep their written text: `trusted: false` stays 'false'.
+    return re.split(r'(?:^|\s)#', value, maxsplit=1)[0].strip()
 
 
 def _error_code(value):
@@ -85,9 +129,11 @@ def _front_values(text: str, keys: tuple[str, ...], fold_values: bool = True) ->
             return {}
     found = {}
     for line in lines[1:end]:
-        m = re.fullmatch(r'([^\W\d][\w-]*):[ \t]*(["\']?)([^"\'#]*?)\2[ \t]*(?:#.*)?', line.rstrip())
+        m = re.fullmatch(r'([^\W\d][\w-]*):[ \t]*(.*)', line.rstrip())
         if m and m[1] in keys and m[1] not in found:
-            found[m[1]] = fold(m[3]).strip() if fold_values else m[3].strip()
+            value = _flat_value(m[2])
+            if value is not None:
+                found[m[1]] = fold(value).strip() if fold_values else value.strip()
     return found
 
 
@@ -330,7 +376,8 @@ def _scan_allowed(path, vault, excluded, onerror=None):
             return False
         if not _is_safe_file(path):
             return False
-        with path.open(encoding='utf-8', errors='replace') as handle:
+        # utf-8-sig: a BOM (Notepad) before `---` hid `visibility: private`, and the note was listed.
+        with path.open(encoding='utf-8-sig', errors='replace') as handle:
             head = handle.read(4096)
         values = _front_values(head, ('trust', 'trusted'))
         return (not _head_private(head) and values.get('trust') != 'untrusted' and values.get('trusted') != 'false')
@@ -407,7 +454,7 @@ def scan_stale_tasks(vault: Path, now: float, stale_days: int = 14, state: Path 
                 seen_files.add(f_key)
 
                 try:
-                    text = file_path.read_text(encoding='utf-8', errors='replace')
+                    text = file_path.read_text(encoding='utf-8-sig', errors='replace')
                 except OSError as exc:
                     scan_error(exc)
                     continue
@@ -416,11 +463,7 @@ def scan_stale_tasks(vault: Path, now: float, stale_days: int = 14, state: Path 
                 # list item or a paragraph line, where Markdown would not call it code but reading it
                 # would let an example close a live task. Frontmatter (a `# yaml comment`) is not body.
                 # From AvenoxBeyin 3.22.1 (#1369), MIT License, Copyright (c) 2026 Avenox.
-                lines = text.splitlines()
-                if lines and lines[0].strip() == '---':
-                    end = next((i for i in range(1, len(lines)) if lines[i].strip() == '---'), None)
-                    if end is not None:
-                        lines = lines[end + 1:]
+                lines = _body_lines(text)
                 live_lines = [line.strip() for line in _live_lines(lines)
                               if not re.match(r'^(?: {4}| {0,3}\t)', line)]
 
@@ -446,12 +489,9 @@ def scan_stale_tasks(vault: Path, now: float, stale_days: int = 14, state: Path 
                 raw_title_val = _front_values(text[:4096], ('title', 'baslik'), fold_values=False)
                 title = raw_title_val.get('title') or raw_title_val.get('baslik') or ''
                 if not title:
-                    for line in live_lines:
-                        if line.startswith('#'):
-                            title = line.lstrip('#').strip()
-                            break
+                    title = _heading_title(lines)
                 if not title:
-                    title = f.replace('.md', '')
+                    title = Path(f).stem
 
                 # Date priority: frontmatter ONLY (sync immunity).
                 # Follow core invariant (beyin_v3.py:639): "file mtime is not a date: synced vaults rewrite it".
@@ -567,21 +607,17 @@ def scan_knowledge_digest(vault: Path, now: float, digest_days: int = 7, state: 
 
                     title = ''
                     try:
-                        with file_path.open(encoding='utf-8', errors='replace') as handle:
+                        with file_path.open(encoding='utf-8-sig', errors='replace') as handle:
                             head = handle.read(2048)
                         val = _front_values(head, ('title', 'baslik'), fold_values=False)
                         title = val.get('title') or val.get('baslik') or ''
                         if not title:
-                            for line in head.splitlines():
-                                sline = line.strip()
-                                if sline.startswith('#'):
-                                    title = sline.lstrip('#').strip()
-                                    break
+                            title = _heading_title(_body_lines(head))
                     except OSError:
                         pass
 
                     if not title:
-                        title = f.replace('.md', '')
+                        title = Path(f).stem
 
                     recent_items.append({
                         'path': rel,
@@ -635,7 +671,9 @@ def scan_companion(vault: Path, state: Path | None = None, now: float | None = N
         rules_file = comp_dir / 'Kurallar.md'
         if _is_safe_file(rules_file):
             try:
-                text = rules_file.read_text(encoding='utf-8', errors='replace')
+                # utf-8-sig, here and below: Notepad's BOM hid the first rule or heading.
+                # From AvenoxBeyin 3.28.2 (#1569), MIT License, Copyright (c) 2026 Avenox.
+                text = rules_file.read_text(encoding='utf-8-sig', errors='replace')
                 info['rules_count'] = sum(1 for line in text.splitlines() if re.match(r'^(?:[-*+]|\d+[.)])[ \t]', line.strip()))
             except OSError:
                 pass
@@ -643,7 +681,7 @@ def scan_companion(vault: Path, state: Path | None = None, now: float | None = N
         threads_file = comp_dir / 'Threads.md'
         if _is_safe_file(threads_file):
             try:
-                text = threads_file.read_text(encoding='utf-8', errors='replace')
+                text = threads_file.read_text(encoding='utf-8-sig', errors='replace')
                 # Fenced examples (a sample `### Topic` or `## Closed`) are not live threads or sections.
                 lines = list(_live_lines(text.splitlines()))
                 text = '\n'.join(lines)
@@ -684,7 +722,7 @@ def scan_companion(vault: Path, state: Path | None = None, now: float | None = N
         session_file = comp_dir / 'Last-Session.md'
         if _is_safe_file(session_file):
             try:
-                text = session_file.read_text(encoding='utf-8', errors='replace')
+                text = session_file.read_text(encoding='utf-8-sig', errors='replace')
                 m = re.search(r'##\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})', text)
                 if m:
                     info['last_session'] = m.group(1)

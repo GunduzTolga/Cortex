@@ -5,6 +5,7 @@ from contextlib import ExitStack
 import hashlib
 from datetime import datetime, timezone
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -157,6 +158,19 @@ def atomic(path, text, *, new=False):
             os.unlink(name)
 
 
+def _finite_float(text):
+    value = float(text)
+    return value if math.isfinite(value) else text
+
+
+# NaN, Infinity and 1e999 stay the text the note holds, at any depth: YAML reads the words as text,
+# and JSON output could not hold them as numbers. One decoder for every value; json.loads would
+# build a new one per call.
+# From AvenoxBeyin 3.30.0 (#1687), MIT License, Copyright (c) 2026 Avenox.
+_FINITE_NUMBERS = {'parse_constant': str, 'parse_float': _finite_float}
+_JSON_VALUE = json.JSONDecoder(**_FINITE_NUMBERS)
+
+
 def _yaml_scalar(value):
     """Decode a bounded YAML string; plain list items are never coerced."""
     value = value.strip()
@@ -189,7 +203,7 @@ def _plain_scalar(value):
     if scalar != value.rstrip():
         # A trailing comment must not change the type: `priority: 2 # high` stays a number.
         try:
-            return json.loads(scalar)
+            return _JSON_VALUE.decode(scalar)
         except json.JSONDecodeError:
             pass
     return scalar
@@ -221,7 +235,7 @@ def _parse_yaml_value(value):
     if value[0] in '|>&*!':
         raise ValueError('unsupported YAML metadata; use JSON frontmatter')
     try:
-        return json.loads(value)
+        return _JSON_VALUE.decode(value)
     except json.JSONDecodeError:
         if value.startswith("'") and value.endswith("'"):
             return value[1:-1].replace("''", "'")
@@ -305,7 +319,7 @@ def _parse_frontmatter(text, pairs):
         return {}, text
     header, body = ''.join(split[0]).strip(), split[1]
     if header.startswith('{'):
-        metadata = json.loads(header, object_pairs_hook=_top_level_pairs(pairs))
+        metadata = json.loads(header, object_pairs_hook=_top_level_pairs(pairs), **_FINITE_NUMBERS)
         if not isinstance(metadata, dict):
             raise ValueError('frontmatter must be an object')
         return metadata, body

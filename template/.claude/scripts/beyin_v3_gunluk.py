@@ -243,6 +243,7 @@ def _related(engine, query):
         found = engine.store.candidates(query, audience='internal', limit=24, meaning=True)
     except Exception:
         return []  # a search that fails costs the links, not the card
+    from beyin_v3_triage import _heading_title
     rows = found.get('records', []) if isinstance(found, dict) else found
     out = []
     for record in rows:
@@ -250,8 +251,7 @@ def _related(engine, query):
         if (isinstance(source, str) and source.endswith('.md') and record.get('kind') not in ('receipt', 'task')
                 and re.match(r'(?:knowledge/(?!v3/|index\.md|log\.md)|notes/|projects/|[^/]*300-Projects/|[^/]*500-Knowledge/)', source)):
             if not (isinstance(title, str) and title.strip()):
-                heading = re.search(r'^# +(\S.*)$', str(record.get('text') or ''), re.M)
-                title = heading.group(1) if heading else Path(source).stem
+                title = _heading_title(str(record.get('text') or '').splitlines(), level=1) or Path(source).stem
             title = plain(title, 120)
             out.append({'baslik': title, 'path': source})
         if len(out) == RELATED:
@@ -478,7 +478,8 @@ def open_tasks(vault, state):
     """Every open task as the phone and triage find them, private ones too: this list is shown on this computer only."""
     from beyin_v3_hygiene import CODE_DIRS, fold, sensitive_excluded
     from beyin_v3_index import dir_key
-    from beyin_v3_triage import EXTENDED_TERMINAL_STATUSES, _find_top_matching_dirs, _front_values, _live_lines, _scan_keys
+    from beyin_v3_triage import (EXTENDED_TERMINAL_STATUSES, _body_lines, _find_top_matching_dirs, _front_values,
+                                 _heading_title, _live_lines, _scan_keys)
     vault = Path(vault).resolve()
     excluded = _scan_keys(vault, state)
     tasks = []
@@ -491,23 +492,19 @@ def open_tasks(vault, state):
                 if path.suffix.lower() != '.md' or name.startswith('.') or path.is_symlink():
                     continue
                 try:
-                    text = path.read_text(encoding='utf-8', errors='replace')
+                    text = path.read_text(encoding='utf-8-sig', errors='replace')
                 except OSError:
                     continue
                 front = _front_values(text[:8192], ('status', 'durum', 'title', 'baslik', 'due_at', 'due', 'son_tarih', 'owner', 'sahip'),
                                       fold_values=False)
                 status = fold(front.get('status') or front.get('durum') or 'open').strip()
-                lines = text.splitlines()
-                if lines and lines[0].strip() == '---':
-                    end = next((i for i in range(1, len(lines)) if lines[i].strip() == '---'), None)
-                    lines = lines[end + 1:] if end is not None else lines
+                lines = _body_lines(text)
                 live = [line for line in _live_lines(lines) if not re.match(r'^(?: {4}| {0,3}\t)', line)]
                 said = next((m[1].lower() for m in (re.match(r'(?i)^status:\s*([a-z_-]+)', line.strip()) for line in live)
                              if m and m[1].lower() in EXTENDED_TERMINAL_STATUSES), None)
                 if status in EXTENDED_TERMINAL_STATUSES or said:
                     continue
-                title = front.get('title') or front.get('baslik') or next(
-                    (line.lstrip('#').strip() for line in live if line.startswith('#')), '') or path.stem
+                title = front.get('title') or front.get('baslik') or _heading_title(lines) or path.stem
                 owner = (front.get('owner') or front.get('sahip') or '').strip()
                 due = _day((front.get('due_at') or front.get('due') or front.get('son_tarih') or '')[:10])
                 tasks.append({'path': path.relative_to(vault).as_posix(), 'baslik': title[:200], 'sahip': owner,
