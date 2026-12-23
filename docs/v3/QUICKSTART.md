@@ -256,8 +256,9 @@ change the doctor status.
 
 Hooks enqueue only event metadata, never raw prompts or transcripts. They start
 an opportunistic detached Python worker; a file edit (PostToolUse) only queues its
-metadata, and the turn's Stop drains it. Startup waits at most 1.5 seconds for
-source synchronization before context; a slower sync keeps running and the turn
+metadata, and the turn's Stop drains it. Startup waits at most 1.3 seconds for
+source synchronization before context, and less when the hook itself started
+late, so the search keeps its share of the hook's time; a slower sync keeps running and the turn
 reads the previous index, labeled as such, never as fresh context. A worker that
 fails is read the same way: the turn gets the last committed index with a warning
 to run doctor, never an empty context. Before the first index exists the hook

@@ -1297,6 +1297,35 @@ runpy.run_path({str(HOOK)!r}, run_name='__main__')
         self.assertIn('Synthetic Reviewer', context)
         self.assertIn('previous index', context)
 
+    def test_a_slow_sync_leaves_the_search_its_share_of_the_hook_budget(self):
+        # From AvenoxBeyin 3.29.0 (#1591), MIT License, Copyright (c) 2026 Avenox: the hook waited 1.5 s
+        # for the sync however late it had started, so a busy machine's search ran past the client's 5 s
+        # limit, the client ended the hook, and the turn got no context. The wait now ends where the
+        # search's share begins, and it is shorter still when the hook itself started late.
+        self.seed()
+        for late in (0.0, 0.9, 3.0):
+            waited = self.root / f'waited-{late}.json'
+            script = self.wrapped_hook('waiting_hook.py', f'''import json, time
+class Worker:
+    returncode = None
+    def __init__(self, *args, **kwargs):
+        pass
+    def wait(self, timeout=None):
+        with open({str(waited)!r}, 'w', encoding='utf-8') as out:
+            json.dump(timeout, out)
+        raise subprocess.TimeoutExpired('worker', timeout)
+import beyin_v3_duzeltme
+beyin_v3_duzeltme.record_prompt = lambda *args, **kwargs: time.sleep({late})''')
+            payload = {'hook_event_name': 'UserPromptSubmit', 'session_id': 'slow-search', 'event_id': f'slow-{late}',
+                       'cwd': str(self.vault), 'prompt': 'Nebula calibration owner'}
+            context = self.invoke(payload, 'claude', script=script)['hookSpecificOutput']['additionalContext']
+            timeout = json.loads(waited.read_text(encoding='utf-8'))
+            with self.subTest(late=late):
+                self.assertIn('Synthetic Reviewer', context)
+                self.assertGreaterEqual(timeout, 0)
+                # What is left after the wait is the search's: 2.5 of the hook's 3.8 seconds.
+                self.assertLessEqual(late + timeout, max(late, self.hook.HOOK_BUDGET - 2.5))
+
     def test_user_prompt_submit_pending_sync_lock_stays_inside_hook_budget(self):
         # Maintainer: the read-only store waited SQLite's default 10 s for a sync holding the
         # exclusive lock, past the client's 5 s hook limit. The bounded wait keeps the pending

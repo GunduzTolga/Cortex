@@ -193,6 +193,41 @@ class WarmIndexTest(Vault):
             self.assertTrue(passage.warm(engine.store))
         self.assertTrue((self.state / passage.CACHE_NAME).is_file())
 
+    def test_a_cache_that_is_written_can_be_read_back(self):
+        # The write counted characters and the read bytes: a cache of Turkish headings between the two
+        # limits was written, noted as saved and refused by every prompt, so none got its passages.
+        self.state.mkdir()
+        path = self.state / passage.CACHE_NAME
+        blob = {'version': passage.CACHE_VERSION, 'params': passage._PARAMS,
+                'records': {str(index): 'çalışma ışığı' for index in range(50)}}
+        text = json.dumps(blob, ensure_ascii=False, separators=(',', ':'))
+        for cap in (len(text), len(text.encode('utf-8')) - 1, len(text.encode('utf-8'))):
+            with self.subTest(cap=cap), patch.object(passage, 'CACHE_MAX_BYTES', cap):
+                path.unlink(missing_ok=True)
+                saved = passage._write_cache(path, blob)
+                self.assertEqual(saved, cap == len(text.encode('utf-8')))
+                self.assertEqual(passage._read_cache(path), blob if saved else None)
+
+    def test_a_vault_of_many_thousand_notes_fits_the_cache(self):
+        # From AvenoxBeyin 3.28.0, MIT License, Copyright (c) 2026 Avenox: the index of an 8,600-note
+        # vault passed 64 MiB, was never saved, and every prompt started it again.
+        self.assertEqual(passage.CACHE_MAX_BYTES, 128 * 1024 * 1024)
+
+    def test_one_emoji_does_not_widen_a_large_cache_in_memory(self):
+        # Python keeps a whole string at four bytes a character for one emoji in it; escaped, the text
+        # a prompt decodes stays at one. Dense Unicode that would not fit escaped is kept as it is.
+        self.state.mkdir()
+        path = self.state / passage.CACHE_NAME
+        blob = {'version': passage.CACHE_VERSION, 'params': passage._PARAMS,
+                'records': {str(index): 'Çalışma 🧭' for index in range(2000)}}
+        self.assertTrue(passage._write_cache(path, blob))
+        self.assertTrue(path.read_bytes().isascii())
+        self.assertEqual(passage._read_cache(path), blob)
+        cap = len(json.dumps(blob, ensure_ascii=False, separators=(',', ':')).encode('utf-8'))
+        with patch.object(passage, 'CACHE_MAX_BYTES', cap):
+            self.assertTrue(passage._write_cache(path, blob))
+            self.assertEqual(passage._read_cache(path), blob)
+
     def test_a_prompt_worker_leaves_housekeeping_to_the_next_stop(self):
         note(self.vault, 'notes/a.md', 'Zirkon.')
         hook.drain_queue(self.vault, self.state, housekeep=False)
