@@ -18,9 +18,11 @@ import * as tailnet from './services/tailnet';
 import { captureToInbox } from './services/inbox';
 import * as mcp from './services/mcp';
 import * as officeTalk from './services/officeTalk';
+import { makeSample, rememberOwn } from './services/sampleVault';
 import * as setup from './services/setup';
 import * as telegram from './services/telegram';
 import * as dailyWork from './services/dailyWork';
+import * as undo from './services/undo';
 import * as vaultSync from './services/vaultSync';
 import * as vaultNotes from './services/vaultNotes';
 import { installUpdate, onUpdateTrouble, pendingUpdate, quietFile, startUpdates, updatesSwitchedOn, updatesWanted } from './services/updater';
@@ -218,9 +220,12 @@ export function registerIpc(): void {
 
   handle('vault:status', () => vaultStatus());
   // A folder taken as the vault, chosen or made, and everything held to the vault left moved to it.
-  const adoptVault = async (dir: string) => {
+  // `own`: the sample vault is what is taken, and this the one to go back to.
+  const adoptVault = async (dir: string, own: string | null = null) => {
     const before = readSettings().vault;
-    const status = await setVault(dir);
+    await setVault(dir);
+    rememberOwn(own);
+    const status = await vaultStatus();
     const changed = before !== readSettings().vault;
     // The notes screen reads the vault now chosen, watched from its next read (services/vaultNotes.ts).
     if (changed) {
@@ -236,6 +241,7 @@ export function registerIpc(): void {
     // Kept in step from the vault opened now, where it is a git repository and the switch is on (services/vaultSync.ts).
     if (changed) void settled.then(() => vaultSync.startVaultSync());
     if (changed) void settled.then(() => dailyWork.startDailyWork());
+    if (changed) undo.warmUndo(readSettings().vault);
     // Yakala - the key, "Pyn, not al", Send To - kept writing into the vault left (yakala-3): it follows, once bound.
     // Chosen again, the same vault tries again where moving it failed; where it is this vault's already, nothing runs.
     void settled.then(() => moveYakala());
@@ -252,6 +258,17 @@ export function registerIpc(): void {
   });
   // The first run's vault, made in Documents without a dialog (services/vault.ts, defaultVaultDir).
   handle('vault:createDefault', async () => adoptVault(await defaultVaultDir(app.getPath('documents'))));
+  // The sample vault, to show Cortex with (services/sampleVault.ts); Cortex's memory is set up in it as it opens.
+  handle('vault:openSample', async () => {
+    const own = readSettings().sampleFrom ?? readSettings().vault;
+    const status = await adoptVault(await makeSample(app.getPath('documents')), own);
+    void setup.vaultSettled().then(() => setup.installEngine()).then(() => dailyWork.startDailyWork(), () => undefined); // what failed is said by the job itself
+    return status;
+  });
+  handle('vault:leaveSample', async () => {
+    const own = readSettings().sampleFrom;
+    return own ? adoptVault(own) : vaultStatus();
+  });
 
   // The whole vault, for the person's own notes screen (services/vaultNotes.ts): a reader nothing else is given.
   // A change on disk: read again by the window, and in step with the vault's remote a little after (services/vaultSync.ts).
@@ -266,16 +283,36 @@ export function registerIpc(): void {
   });
   handle('notes:read', (file) => vaultNotes.readVaultNote(file));
   handle('notes:text', (file) => vaultNotes.readVaultText(file));
-  handle('notes:save', (file, text, base) => vaultNotes.saveVaultNote(file, text, base));
-  handle('notes:create', (folder, name, options) =>
-    vaultNotes.createVaultNote(folder, name, (options ?? {}) as { text?: unknown; unique?: unknown; template?: unknown }),
-  );
+  // What the person writes from here while an answer goes on is not the answer's (services/undo.ts).
+  handle('notes:save', (file, text, base) => {
+    undo.personWrote(file);
+    return vaultNotes.saveVaultNote(file, text, base);
+  });
+  handle('notes:create', async (folder, name, options) => {
+    const made = await vaultNotes.createVaultNote(folder, name, (options ?? {}) as { text?: unknown; unique?: unknown; template?: unknown });
+    undo.personWrote(made.path);
+    return made;
+  });
   handle('notes:createFolder', (parent, name) => vaultNotes.createVaultFolder(parent, name));
-  handle('notes:rename', (file, name) => vaultNotes.renameVaultEntry(file, name));
-  handle('notes:move', (file, folder) => vaultNotes.moveVaultEntry(file, folder));
-  handle('notes:trash', (file) => vaultNotes.trashVaultEntry(file));
+  // A rename or a move changes the links in other notes too: while it does, only what the answer's steps name is its.
+  handle('notes:rename', (file, name) => {
+    undo.othersWrite();
+    return vaultNotes.renameVaultEntry(file, name);
+  });
+  handle('notes:move', (file, folder) => {
+    undo.othersWrite();
+    return vaultNotes.moveVaultEntry(file, folder);
+  });
+  handle('notes:trash', (file) => {
+    undo.personWrote(file);
+    return vaultNotes.trashVaultEntry(file);
+  });
   handle('notes:binList', () => vaultNotes.listVaultTrash());
-  handle('notes:binRestore', (id) => vaultNotes.restoreVaultTrash(id));
+  handle('notes:binRestore', async (id) => {
+    const back = await vaultNotes.restoreVaultTrash(id);
+    undo.personWrote(back.path);
+    return back;
+  });
   handle('notes:binDelete', (id) => vaultNotes.deleteVaultTrash(id));
   handle('notes:binEmpty', () => vaultNotes.emptyVaultTrash());
   handle('notes:backlinks', (file) => vaultNotes.vaultBacklinks(file));
@@ -376,6 +413,9 @@ export function registerIpc(): void {
   handle('chat:begin', (cli, option, value) => chat.beginChat(cli, option, value));
   handle('chat:rename', (id, title) => chat.renameChat(id, title));
   handle('chat:remove', (id) => chat.removeChat(id));
+  undo.undoBin(vaultNotes.trashVaultEntry);
+  handle('chat:undo', (id, turn, again) => chat.undoAnswer(id, turn, again));
+  handle('chat:change', (id, turn, file) => chat.answerChange(id, turn, file));
   // A message kept for later in the vault's inbox (services/inbox.ts): words go in, a card's place comes back.
   handle('chat:toInbox', (text) => captureToInbox({ text }, 'pyn'));
 

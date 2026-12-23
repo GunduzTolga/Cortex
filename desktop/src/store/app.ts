@@ -23,6 +23,9 @@ export interface Toast {
   action?: { label: string; run: () => void };
 }
 
+/** The settings' parts, by the name each has down the side of their window. */
+export type SettingsPart = 'general' | 'ai' | 'cortex' | 'daily' | 'voice' | 'server' | 'telegram' | 'browser' | 'office' | 'about';
+
 interface AppState {
   ready: boolean;
   bootError: string | null;
@@ -39,11 +42,15 @@ interface AppState {
   setSettings(patch: Partial<WindowSettings>): Promise<void>;
   /** The settings window, open or not. */
   settingsOpen: boolean;
-  openSettings(open: boolean): void;
+  /** The part of them in front (src/ui/SettingsDialog.tsx): the last one looked at, or the one a link asked for. */
+  settingsPart: SettingsPart;
+  openSettings(open: boolean, part?: SettingsPart): void;
   /** The system's dialog; the vault chosen, or the reason it could not be, said in a toast. */
   chooseVault(failed: string): Promise<void>;
   /** `Cortex` made in Documents and taken as the vault (the first run's default); false where it could not be. */
   createDefaultVault(failed: string): Promise<boolean>;
+  /** The sample vault opened, to show Cortex with, or the person's own again. */
+  sampleVault(open: boolean, failed: string): Promise<void>;
   refreshVault(): Promise<void>;
   /** Returns the toast's id, for one that goes when what it says is over (dismissToast). */
   toast(toast: Omit<Toast, 'id'>): string;
@@ -90,8 +97,9 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   settingsOpen: false,
-  openSettings(open) {
-    set({ settingsOpen: open });
+  settingsPart: 'general',
+  openSettings(open, part) {
+    set({ settingsOpen: open, ...(part ? { settingsPart: part } : {}) });
   },
 
   async chooseVault(failed) {
@@ -106,6 +114,16 @@ export const useApp = create<AppState>((set, get) => ({
       if (status) set((state) => ({ vault: status, vaultSeq: state.vaultSeq + 1 }));
     } catch (err) {
       get().toast({ tone: 'error', title: failed, detail: messageOf(err) });
+    }
+  },
+
+  async sampleVault(open, failed) {
+    await leaveOpenNotes();
+    try {
+      const status = open ? await window.cortex.vault.openSample() : await window.cortex.vault.leaveSample();
+      set((state) => ({ vault: status, vaultSeq: state.vaultSeq + 1 }));
+    } catch (err) {
+      get().toast({ tone: 'error', title: failed, detail: refusal(messageOf(err)) });
     }
   },
 

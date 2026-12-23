@@ -55,6 +55,9 @@ export interface AppNotice {
   detail?: string;
 }
 
+/** Where a problem is told (Settings › Hakkında). */
+export const ISSUES_PAGE = 'https://github.com/GunduzTolga/Cortex/issues';
+
 /** Where the installers are, for a person who fetches one themselves (Settings › Hakkında, README). */
 export const RELEASES_PAGE = 'https://github.com/GunduzTolga/Cortex/releases/latest';
 
@@ -73,6 +76,8 @@ export interface UpdateInstall {
 export interface VaultStatus {
   vault: { name: string } | null;
   missing: boolean;
+  /** The sample vault is open (electron/services/sampleVault.ts); the person's own is a press away. */
+  sample?: true;
 }
 
 export interface BootstrapPayload {
@@ -127,6 +132,10 @@ export interface CortexApi {
     choose(): Promise<VaultStatus | null>;
     /** `Cortex` made in the person's Documents and taken as the vault: the first run's default. */
     createDefault(): Promise<VaultStatus>;
+    /** The sample vault made anew and opened, to show Cortex without one's own notes on the screen. */
+    openSample(): Promise<VaultStatus>;
+    /** Back to the vault that was open before it. */
+    leaveSample(): Promise<VaultStatus>;
   };
   notes: NotesApi;
   /** The chat with the person's own AI CLIs (shared/chat.ts). */

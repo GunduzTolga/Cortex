@@ -12,6 +12,7 @@ import { readSettings } from './services/settings';
 import { settleVault, setupBusy, whenSetupIdle } from './services/setup';
 import { startTelegram } from './services/telegram';
 import { onDailyNotice, startDailyWork } from './services/dailyWork';
+import { warmUndo } from './services/undo';
 import { startVaultSync, syncBeforeQuit } from './services/vaultSync';
 import { startTailnet } from './services/tailnet';
 import { startMicrophoneWord, stopMicrophoneWord } from './services/microphone';
@@ -637,6 +638,7 @@ if (!app.requestSingleInstanceLock()) {
         // Kept in step with its git remote, where the switch is on (services/vaultSync.ts).
         startVaultSync();
         // What a server's timers did (services/dailyWork.ts), where the person switched it on.
+        warmUndo(readSettings().vault); // the first answer then finds the vault looked at already (services/undo.ts)
         onDailyNotice(trayNotice);
         startDailyWork();
       });

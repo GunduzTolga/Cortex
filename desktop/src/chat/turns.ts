@@ -1,4 +1,4 @@
-import type { ChatEvent, ConfigOption, PermissionKind, ToolStatus } from '@shared/chat';
+import type { ChangedFile, ChatEvent, ConfigOption, PermissionKind, ToolStatus } from '@shared/chat';
 import { parseNote, type NoteLink } from '../../core/vaultNotes';
 
 /**
@@ -46,9 +46,11 @@ export interface Turn {
    */
   retrying: 'network' | 'busy' | null;
   end: { kind: 'done'; reason: string } | { kind: 'error'; message: string; error: string | null } | null;
+  /** The notes it changed, whether they were taken back since, and those that could not be. */
+  changed: { turn: string; files: ChangedFile[]; undone: boolean; kept: string[] } | null;
 }
 
-const empty = (user: Turn['user']): Turn => ({ user, thought: '', steps: [], text: '', asked: [], plan: null, notices: [], retrying: null, end: null });
+const empty = (user: Turn['user']): Turn => ({ user, thought: '', steps: [], text: '', asked: [], plan: null, notices: [], retrying: null, end: null, changed: null });
 
 /** The notices that say a retry going on: a state of the answer while it lasts, not a line kept on it. */
 const RETRIES: Record<string, Turn['retrying']> = { 'retry-network': 'network', 'retry-busy': 'busy' };
@@ -66,7 +68,7 @@ export function turnsOf(events: readonly ChatEvent[]): Turn[] {
   };
   for (const event of events) {
     // Anything the tool says after a retry is the answer going on (or its end): the retry is over.
-    if (turn && turn.retrying && event.type !== 'notice' && event.type !== 'usage') turn.retrying = null;
+    if (turn && turn.retrying && event.type !== 'notice' && event.type !== 'usage' && event.type !== 'changed') turn.retrying = null;
     switch (event.type) {
       case 'user':
         turn = empty({ text: event.text, at: event.at, ...(event.attachments?.length ? { attachments: event.attachments } : {}), ...(event.page ? { page: event.page } : {}), ...(event.spoken ? { spoken: true as const } : {}) });
@@ -113,6 +115,12 @@ export function turnsOf(events: readonly ChatEvent[]): Turn[] {
         if (event.notice in RETRIES) current().retrying = RETRIES[event.notice];
         else if (!current().notices.includes(event.notice)) current().notices.push(event.notice);
         break;
+      case 'changed': {
+        // Told once its answer has ended, by when the next message may be there; and again when it is taken back.
+        const of = turns.find((one) => one.changed?.turn === event.turn) ?? [...turns].reverse().find((one) => one.end) ?? current();
+        of.changed = { turn: event.turn, files: event.files, undone: event.undone === true, kept: event.kept ?? [] };
+        break;
+      }
       case 'done':
         current().end = { kind: 'done', reason: event.reason };
         break;

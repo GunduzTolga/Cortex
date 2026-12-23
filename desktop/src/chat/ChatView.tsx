@@ -36,6 +36,8 @@ import { escapeLayers } from '../ui/escapeLayers';
  */
 
 const SUGGESTIONS: Key[] = ['chat.suggest.continue', 'chat.suggest.inbox', 'chat.suggest.today'];
+/** In the sample vault, questions its notes answer. */
+const SAMPLE_SUGGESTIONS: Key[] = ['chat.suggest.sample.opening', 'chat.suggest.sample.prices', 'chat.suggest.sample.machine'];
 
 /** The chats in the groups a person looks for them in: today, yesterday, this week, before. */
 function groupsOf(chats: ChatSummary[]): Array<{ label: Key; chats: ChatSummary[] }> {
@@ -174,7 +176,7 @@ function MemoryOffNote({ cli, big }: { cli: CliId | null; big: boolean }) {
     <div className={`mx-auto mb-2 flex w-full max-w-[46rem] items-start gap-1.5 text-[11.5px] text-zinc-500 ${big ? '' : 'px-6'}`} data-chat-notice="memory-off">
       <Info size={13} className="mt-0.5 shrink-0" />
       <span className="min-w-0 flex-1">{t('chat.notice.memoryOff')}</span>
-      <button type="button" onClick={() => useApp.getState().openSettings(true)} className="shrink-0 font-semibold text-darkDelegation hover:underline" data-chat-memory-settings>
+      <button type="button" onClick={() => useApp.getState().openSettings(true, 'cortex')} className="shrink-0 font-semibold text-darkDelegation hover:underline" data-chat-memory-settings>
         {t('chat.notice.memoryOff.open')}
       </button>
       <button
@@ -196,6 +198,7 @@ function MemoryOffNote({ cli, big }: { cli: CliId | null; big: boolean }) {
 
 export function ChatView({ visible }: { visible: boolean }) {
   const t = useT();
+  const sample = useApp((s) => s.vault.sample === true);
   const askFirst = useConfirm();
   const toast = useApp((s) => s.toast);
   const state = useChat();
@@ -382,7 +385,7 @@ export function ChatView({ visible }: { visible: boolean }) {
         {chat ? (
           <>
             {/* Keyed by its chat: another chat opens at its last message and follows its answer, not at the scroll of the one before. */}
-            <Transcript key={active} turns={turns} running={chat.running} onSignIn={() => summary && state.openAuth(summary.cli)} onRetry={(text) => {
+            <Transcript key={active} chat={active} turns={turns} running={chat.running} onSignIn={() => summary && state.openAuth(summary.cli)} onRetry={(text) => {
                 void state.send(text, true);
                 // The button is gone once the message is sent again: the cursor back in the field, as after Send.
                 document.querySelector<HTMLTextAreaElement>('[data-chat-input]')?.focus();
@@ -406,7 +409,7 @@ export function ChatView({ visible }: { visible: boolean }) {
                   <MemoryOffNote cli={cli} big />
                   {composer(true)}
                   <div className="mt-3 flex flex-wrap gap-2">
-                    {SUGGESTIONS.map((one) => (
+                    {(sample ? SAMPLE_SUGGESTIONS : SUGGESTIONS).map((one) => (
                       // A suggestion fills the field, and does not send: the person reads it first.
                       <button
                         key={one}

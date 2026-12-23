@@ -142,7 +142,7 @@ async function writable(folder: string, name: string): Promise<void> {
 
 /** The vault by its folder's name, and whether it is still there; never its path. */
 export async function vaultStatus(): Promise<VaultStatus> {
-  const { vault } = readSettings();
+  const { vault, sampleFrom } = readSettings();
   if (!vault) return { vault: null, missing: false };
-  return { vault: { name: path.basename(vault) }, missing: !(await isFolder(vault)) };
+  return { vault: { name: path.basename(vault) }, missing: !(await isFolder(vault)), ...(sampleFrom ? { sample: true as const } : {}) };
 }

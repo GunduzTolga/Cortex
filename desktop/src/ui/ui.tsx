@@ -40,6 +40,7 @@ export function Modal({
   children,
   footer,
   status,
+  side,
   width = 'max-w-2xl',
   dismissOnBackdrop = true,
 }: {
@@ -50,6 +51,8 @@ export function Modal({
   footer?: ReactNode;
   /** Beside the title: what the dialog wants said now ("Kaydedildi"). */
   status?: ReactNode;
+  /** Down the left, while the rest scrolls beside it: the parts of a dialog that has several (the settings). */
+  side?: ReactNode;
   width?: string;
   /** Off for a dialog that holds what somebody typed: a stray click on the page behind would throw it away. */
   dismissOnBackdrop?: boolean;
@@ -81,7 +84,17 @@ export function Modal({
             <X size={16} />
           </button>
         </header>
-        <div className="max-h-[65vh] overflow-y-auto px-6 py-5">{children}</div>
+        {side ? (
+          // One height whatever part is shown: the dialog does not jump as they are gone through.
+          <div className="flex h-[min(68vh,40rem)]">
+            <div className="w-48 shrink-0 overflow-y-auto border-r border-zinc-100 px-2.5 py-3">{side}</div>
+            <div className="min-w-0 flex-1 overflow-y-auto px-5 py-5" data-modal-body>
+              {children}
+            </div>
+          </div>
+        ) : (
+          <div className="max-h-[65vh] overflow-y-auto px-6 py-5">{children}</div>
+        )}
         {footer ? <footer className="flex justify-end gap-2 border-t border-zinc-100 px-6 py-4">{footer}</footer> : null}
       </div>
     </div>

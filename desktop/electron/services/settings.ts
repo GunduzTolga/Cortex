@@ -55,6 +55,8 @@ export interface Settings {
   hermesUrl: string | null;
   /** The Hermes profile served under `/p/<profile>/` on that address; null for the server's own. */
   hermesProfile: string | null;
+  /** While the sample vault is open (services/sampleVault.ts), the person's own, to go back to; else null. */
+  sampleFrom: string | null;
   /** The vault kept in step with its git remote (services/vaultSync.ts, Settings › Eşitleme); off by default. */
   vaultSync: boolean;
   /** Pyn's daily work without a server (services/dailyWork.ts, Settings › Günlük işler); all of it off by default. */
@@ -96,7 +98,7 @@ export function tidyName(value: unknown): string | null {
   return name || null;
 }
 
-const EMPTY: Settings = { theme: 'system', vault: null, language: null, allFiles: false, nameIcons: false, userName: null, onboarded: false, background: true, voiceConsent: false, wakeConsent: false, hermesUrl: null, hermesProfile: null, vaultSync: false, daily: NO_DAILY, chatTools: null, autoUpdate: true, browserLink: null, browserLinkToken: null };
+const EMPTY: Settings = { theme: 'system', vault: null, language: null, allFiles: false, nameIcons: false, userName: null, onboarded: false, background: true, voiceConsent: false, wakeConsent: false, hermesUrl: null, hermesProfile: null, vaultSync: false, daily: NO_DAILY, sampleFrom: null, chatTools: null, autoUpdate: true, browserLink: null, browserLinkToken: null };
 
 let cache: Settings | null = null;
 let keepOff = false;
@@ -125,6 +127,7 @@ function hydrate(raw: Record<string, unknown>): Settings {
     hermesProfile: typeof raw.hermesProfile === 'string' && HERMES_PROFILE.test(raw.hermesProfile) ? raw.hermesProfile : null,
     vaultSync: raw.vaultSync === true,
     daily: dailyPrefsOf(raw.daily),
+    sampleFrom: typeof raw.sampleFrom === 'string' && raw.sampleFrom ? raw.sampleFrom : null,
     chatTools: Array.isArray(raw.chatTools) ? [...new Set(raw.chatTools as unknown[])].filter((id): id is CliId => CHAT_TOOLS.includes(id as CliId)) : null,
     autoUpdate: raw.autoUpdate !== false,
     // `true` and `false`, as written before there were three states: a link opened, and the `false` every install

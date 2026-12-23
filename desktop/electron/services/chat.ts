@@ -18,6 +18,7 @@ import { localBackend } from './localChat';
 import { LOCAL_IDS, type Protocol, isServer, launchFor, listClis, protocolOf, refreshPath } from './clis';
 import { findLocal } from './localModels';
 import { CHAT_TOOLS, readSettings } from './settings';
+import { changeOf, turnBegins, turnEnds, type TurnLook, undoTurn } from './undo';
 import { vaultSettled } from './setup';
 import { heardNote, SPOKEN_NOTE } from '../../shared/voiceCall';
 
@@ -494,15 +495,48 @@ function turnOf(chat: Live, signal: AbortSignal, attachments: readonly HeldAttac
 /** A restart of the CLIs asked for while a turn went on, made when the last turn ends (restartIdleChats). */
 let restartWanted = false;
 
+/** The notes the answer that just ended changed, told after it (services/undo.ts). */
+async function sayChanges(chat: Live, look: TurnLook): Promise<void> {
+  const began = chat.events.map((one) => one.type).lastIndexOf('user');
+  const steps = chat.events.slice(began + 1).flatMap((one) => (one.type === 'tool' ? (one.paths ?? []) : []));
+  const turn = randomUUID();
+  const files = await turnEnds(look, chat.stored.id, turn, steps);
+  if (!files || !kept(chat)) return;
+  emit(chat, { type: 'changed', turn, files });
+  saveLog(chat);
+}
+
+/** An answer's changes to the notes taken back, or put in place again: said in the chat, and kept with it. */
+export async function undoAnswer(id: unknown, turn: unknown, again: unknown): Promise<void> {
+  const chat = liveOf(id);
+  if (chat.running) throw new ChatRefusal('Wait for the answer, or stop it, before writing again.');
+  const said = [...chat.events].reverse().find((one): one is Extract<ChatEvent, { type: 'changed' }> => one.type === 'changed' && one.turn === turn);
+  if (!said || chat.stored.vault !== currentVault()) throw new ChatRefusal('That chat was held in another vault.');
+  const { done, kept } = await undoTurn(chat.stored.vault, said.turn, again === true);
+  emit(chat, { type: 'changed', turn: said.turn, files: said.files, undone: done ? again !== true : Boolean(said.undone), ...(kept.length ? { kept } : {}) });
+  saveLog(chat);
+}
+
+/** One file an answer changed, before and after. */
+export async function answerChange(id: unknown, turn: unknown, file: unknown): Promise<{ before: string; after: string } | null> {
+  return changeOf(liveOf(id).stored.vault, turn, file);
+}
+
 async function run(chat: Live, message: string, files: readonly HeldAttachment[] = []): Promise<void> {
   const stop = new AbortController();
   chat.stop = stop;
+  const vault = chat.stored.vault;
+  const programs = programsEnded;
+  let look: TurnLook | null = null;
   try {
     // The vault just opened is bound to where it is first, so its hooks point there (services/setup.ts); Stop ends the wait.
     await Promise.race([vaultSettled(), new Promise((done) => stop.signal.addEventListener('abort', done, { once: true }))]);
     // A chat that holds a web page's content asks first, whatever mode it ran in until now.
     if (chat.stored.page && !stop.signal.aborted) await heldToAsking(chat);
-    // Stopped while it waited: the CLI is not started for a turn already ended.
+    // What the vault is before the tool may write into it, for the answer's changes to be shown and taken back.
+    if (!stop.signal.aborted) look = await turnBegins(vault).catch(() => null);
+    // Stopped while it waited, or every program ended (another vault chosen): the CLI is not started for a turn already over.
+    if (programs !== programsEnded) stop.abort();
     const reason = stop.signal.aborted ? 'cancelled' : await backendOf(chat.stored.cli).run(turnOf(chat, stop.signal, files), message);
     // Once Stop was asked for, the turn was stopped, whatever the CLI reports: an agent asked to end while a card
     // waited said end_turn, and what it wrote after Stop read as a finished answer (29 October).
@@ -519,6 +553,8 @@ async function run(chat: Live, message: string, files: readonly HeldAttachment[]
     setState(chat, { running: false });
     // A chat deleted while it answered leaves nothing behind: its log is not written again.
     if (kept(chat)) saveLog(chat);
+    // Looked for once the chat is free again: nobody waits for it, and a message sent meanwhile finds the vault looked at.
+    if (look && kept(chat)) void sayChanges(chat, look).catch(() => undefined);
     if (restartWanted && ![...live.values()].some((one) => one.running)) shutdownChats();
   }
 }
@@ -803,8 +839,12 @@ export function takeIndexBroken(): 'copied' | 'left' | 'damaged' | false {
   return was;
 }
 
+/** How many times every program was ended: a turn on its way to starting one sees that it came too late (`run`). */
+let programsEnded = 0;
+
 /** Every program ended: the app is closing, or another vault was chosen. */
 export function shutdownChats(closing = false): void {
+  programsEnded += 1;
   restartWanted = false;
   // A chat answering as Cortex closes is stopped first: ended by its program going, it was kept as the tool having
   // failed ("Program durdu.") and reopened that way (29 October). Another vault chosen mid-answer is still said as

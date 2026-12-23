@@ -7,6 +7,7 @@ Cortex'in her parçasının ayrıntılı anlatımı: masaüstü uygulaması, Not
 - [Kurulum ekranı](#kurulum-ekranı)
 - [Masaüstü uygulaması](#masaüstü-uygulaması)
 - [Cone Browser bağlantısı](#cone-browser-bağlantısı)
+- [Örnek kasa: Cortex'i birine göstermek](#örnek-kasa-cortexi-birine-göstermek)
 - [Not al ve sesle yazma](#not-al-ve-sesle-yazma)
 - [Pyn ile sesli sohbet](#pyn-ile-sesli-sohbet)
 - [Yakala: tek tuşla beyne at](#yakala-tek-tuşla-beyne-at)
@@ -57,6 +58,7 @@ Her adım ne yaptığını söyler; isteğe bağlı adımlar **Atla** ile geçil
     - Tarayıcı uygulamanın penceresinden ayrı bir oturumda çalışır: girişlerin ve çerezlerin orada kalır. **Tarayıcı verilerini sil** (çöp kutusu) hepsini, geçmişi ve önbelleği siler. Yalnız `http(s)` adresleri açılır; yeni pencere isteyen bağlantılar aynı yerde açılır; indirmeler `İndirilenler/Pyn`'e kaydedilir ve açılmaz, program ve betik indirilmez (onlar için **Kendi tarayıcında aç** önerilir); kamera, konum, bildirim gibi izinler reddedilir.
     - **Bilinen sınırlar:** bu, uygulamanın içine gömülü bir tarayıcıdır. Google gibi bazı siteler gömülü tarayıcıda girişe izin vermeyebilir; şirket içi tek oturum açma (SSO) ve sertifika gerektiren siteler çalışmayabilir. O zaman **Kendi tarayıcında aç**. Pyn'in okuduğu ya da eklediğin sayfanın yazısı (ve Pyn'in aldığı ekran görüntüsü) seçtiğin yapay zeka aracına gider: bulutta çalışan araçlarda (Claude Code, Codex, Gemini CLI…) aracın sağlayıcısına, LM Studio ve Ollama'da bilgisayardan çıkmaz. İş yerinin verisini eklemeden önce şirketinin kuralına bak.
   - **Konuş** (yazma kutusunun yanındaki ses dalgası simgesi, yalnız Windows'ta ve sesle yazma kuruluyken): Pyn'le sesli konuşursun; söylediğin sohbete mesaj olarak gider, cevap sesli okunur. Ayrıntı: [Pyn ile sesli sohbet](#pyn-ile-sesli-sohbet).
+- **Pyn'in değişikliklerini geri almak:** bir cevap notlarını değiştirdiyse altında **Pyn 2 notu değiştirdi** kartı çıkar. **Farkı göster** çıkan ve giren satırları gösterir, **Geri al** hepsini cevaptan önceki hâline döndürür, **Yeniden uygula** geri getirir. Pyn'in eklediği not çöp kutusuna gider. Sonradan yine değişmiş bir nota dokunulmaz, adı yazılır. Son 60 cevap için çalışır; resim gibi metin olmayan dosyalar ve 1 MB'ı aşan notlar kapsam dışıdır.
 - **Notlar:** Obsidian'a gerek kalmadan okuma ve yazma: wiki bağlantıları, canlı önizleme, geri bağlantılar, etiketler, üstüne gelince önizleme, arama (`tag:` ve `path:` ile), hızlı geçiş (`Ctrl+K`), şablonlar ve geri alınabilir çöp kutusu. Makbuzlar ve motorun ürettiği sayfalar salt okunurdur.
 - **Grafik:** notların ve aralarındaki bağlantılar; bir notun çevresini gösteren yerel grafik, makbuzları göster/gizle.
   - Yanındaki **rehber** haritanın ne gösterdiğini anlatır ve sayıları verir: not, bağlantı, bağlantısız, yazılmamış.
@@ -114,6 +116,15 @@ Cone Browser ayrı bir üründür. Kuruluysa, tarayıcıdaki Pyn sorularını bu
 - **Cortex kapalıysa:** Cone Browser, Cortex'i arka planda başlatabilir; pencere açılmaz. Ayarlar → Genel → *Sağ altta çalışmaya devam et* kapalıysa böyle başlayan Cortex, tarayıcı gidince kendiliğinden kapanır.
 
 Bağlantı için ağ portu açılmaz. İzin vermediğin program Pyn'e soru soramaz ve cevap alamaz; Windows'ta bağlantı noktasına başka bir kullanıcı hesabının ulaşıp ulaşamadığı henüz doğrulanmadı. Teknik ayrıntılar ve güven sınırı: [docs/v3/BROWSER-LINK.md](v3/BROWSER-LINK.md).
+
+## Örnek kasa: Cortex'i birine göstermek
+
+**Ayarlar › Genel › Örnek kasayı aç**, uydurma bir kahve markasının notlarıyla dolu ayrı bir kasa açar: projeler, kararlar, toplantılar, bugüne göre tarihlenmiş görevler. Kendi notların ekranda görünmez.
+
+- Belgeler'de **Cortex Örnek** adıyla durur. Her açılışta baştan kurulur; önceki hâli geri dönüşüm kutusuna gider.
+- Yazma kutusunun altında, notların cevapladığı üç soru hazır bekler.
+- Üstteki **Kendi kasana dön** seni bıraktığın kasaya götürür. O zamana kadar Telegram'dan gönderdiklerin bekler; günlük işler model çağırmaz.
+- Kısayolla aldığın notlar o sırada açık olan kasaya, yani örnek kasaya yazılır.
 
 ## Not al ve sesle yazma
 
@@ -307,6 +318,7 @@ Bunun dışındaki her istek senin açtığın bir şeyden gelir: Yakala'nın sa
 - **Anlam araması:** varsayılan kurulu değildir. Kurulurken model Hugging Face'ten, üç Python paketi PyPI'den iner; sonra ağ kullanılmaz. Notların kendisi değil, sayısal izleri kasanın durum klasöründe tutulur; özel notlar bunun dışındadır. [Ayrıntılar](#anlam-araması)
 - **Yakalanan içerik:** dışarıdan gelen metin veri olarak, güvenilmeyen kaynak işaretiyle tutulur; yalnız herkese açık `http(s)` adresleri getirilir, yerel ve özel ağ adresleri reddedilir. Mail, pano ve dosya kartları `visibility: private` olarak yazılır. [Ayrıntılar](v3/YAKALA.md#güvenlik)
 - **Telegram:** isteğe bağlıdır. Bota gönderdiğin mesajlar Telegram'ın sunucularından geçer (bot sohbetleri uçtan uca şifreli değildir); Cortex kasandan hiçbir şeyi Telegram'a göndermez, sesli notları bu bilgisayarda yazıya çevirir. Uygulamada bot anahtarı Windows'un şifreli deposunda durur; terminalden `telegram kur --token` ile verilirse yalnız senin hesabının okuyabildiği bir dosyada, şifresiz durur. [Ayrıntılar](v3/TELEGRAM.md#gizlilik)
+- **Geri alma:** kasandaki metin dosyalarının son hâli ve son cevapların değiştirdiği sürümler, uygulamanın bu bilgisayardaki kendi klasöründe sıkıştırılmış olarak tutulur. Özel notlar da buna dahildir; hiçbiri dışarı gönderilmez ve eşitlenmez.
 - **Masaüstü uygulaması:** pencerenin istediği izinler (kamera, konum…) reddedilir, yazım denetimi sözlükleri indirilmez.
 - **Sohbetin yanındaki tarayıcı:** yalnız sen bir adres açınca internete çıkar, uygulamanın penceresinden ayrı oturumda çalışır ve sayfa uygulamanın hiçbir şeyine erişemez. Sayfanın yazısı yalnız **Sayfayı ekle**'ye bastığında ve mesajı gönderdiğinde ya da Pyn'den tarayıcıda bir iş istediğinde araca gider. Pyn'in geri alınamayabilecek adımları (form gönderme, ödeme, silme, şifre yazma) her seferinde sorulur; sayfanın içine yazılmış talimatlar talimat sayılmaz. Bilinen sınır: sayfa okunduktan sonra, o sayfanın kendi arama kutusuna yazıp aramak sorulmaz. [Ayrıntılar](#masaüstü-uygulaması)
 - **Cone Browser bağlantısı:** sen açana kadar kapalıdır, ağ portu açmaz ve içeri alınacak programı sana sorar. Başka bir program da bağlanmayı deneyebilir; izin vermediğin program soru soramaz ve cevap alamaz. Kendi hesabında çalışan kötü niyetli bir programa karşı ek koruma vaat edilmez. Web sayfası eklenmiş konuşmada yazan adımların sorulması Claude Code ve Codex'te sağlanır; OpenCode, Gemini CLI, Qwen Code ve Sunucudaki Pyn'de garanti edilemez. [Ayrıntılar](#cone-browser-bağlantısı)
@@ -352,6 +364,8 @@ Kurucu istemci bağlantılarını, ortak motoru, üç başlangıç skill'ini (**
 Terminalden güncelleme yalnız resmi kararlı sürüm paketinden yapılır. Paket önce doğrulanır (checksum, manifest, dosya hash'leri), notlarına dokunmadan ayrı bir deneme kasasında çalıştırılır ve ancak bundan sonra uygulanır. Bir kesintiden sonra `recover`, geri dönmek için `rollback`; kesintiden sonra bir notu ya da bir izin ayarını değiştirmiş olman kurtarmayı durdurmaz. Kurulu sürüm yayımlanmış son sürümden ileride olabilir (uygulamayla gelen sürüm henüz yayımlanmamışsa); `update` bunu `ahead` diye söyler, geri almak gerekmez. İnternetsiz güncelleme: `update --package "/indirilen/beyin-v3-X.Y.Z.zip"`. Güncellemeden sonra Ctrl+Alt+C dinleyicisi kendiliğinden yeniden başlar. [Güncelleme rehberi](v3/UPDATE.md)
 
 ## Sorun giderme
+
+Bir sorun görürsen **Ayarlar › Hakkında › Sorun bildir**'e ne olduğunu yaz. **GitHub'da aç** tarayıcında dolu bir bildirim sayfası açar (herkese açıktır, göndermek sende); **Metni kopyala** aynı metni panoya alır. Eklenen tek bilgi uygulamanın, motorun ve sistemin sürümüdür.
 
 | Belirti | Çözüm |
 | --- | --- |

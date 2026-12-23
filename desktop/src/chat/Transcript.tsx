@@ -8,6 +8,7 @@ import { useLanguage, useT } from '../i18n/useT';
 import { NoteMarkdown } from '../notes/NoteMarkdown';
 import { noteFor, useNotes } from '../notes/notesStore';
 import { Spinner } from '../ui/ui';
+import { ChangedCard } from './ChangedCard';
 import { captureNoteLinks, openNote } from './noteLinks';
 import type { Step, Turn } from './turns';
 
@@ -116,7 +117,7 @@ const AnswerText = memo(function AnswerText({ text }: { text: string }) {
   return <NoteMarkdown path="" source={text} offset={0} />;
 });
 
-function Answer({ turn, live, onSignIn, onRetry }: { turn: Turn; live: boolean; onSignIn?: () => void; onRetry?: () => void }) {
+function Answer({ turn, live, chat, onSignIn, onRetry }: { turn: Turn; live: boolean; chat: string | null; onSignIn?: () => void; onRetry?: () => void }) {
   const t = useT();
   const language = useLanguage();
   const working = live && !turn.end;
@@ -207,17 +208,18 @@ function Answer({ turn, live, onSignIn, onRetry }: { turn: Turn; live: boolean; 
             {t(turn.end.reason === 'cancelled' ? 'chat.stopped' : turn.end.reason === 'max_tokens' ? 'chat.end.length' : turn.end.reason === 'refusal' ? 'chat.end.refusal' : 'chat.end.other', { reason: turn.end.reason })}
           </p>
         ) : null}
+        {turn.changed && chat ? <ChangedCard chat={chat} changed={turn.changed} busy={live} /> : null}
       </div>
     </div>
   );
 }
 
-export function Transcript({ turns, running, onSignIn, onRetry }: { turns: Turn[]; running: boolean; onSignIn?: () => void; onRetry?: (text: string) => void }) {
+export function Transcript({ turns, running, chat, onSignIn, onRetry }: { turns: Turn[]; running: boolean; chat: string | null; onSignIn?: () => void; onRetry?: (text: string) => void }) {
   const t = useT();
   const box = useRef<HTMLDivElement>(null);
   // Following the answer while the person is at the foot of the chat; left where they are when they scrolled up.
   const atFoot = useRef(true);
-  const length = useMemo(() => turns.reduce((sum, turn) => sum + turn.text.length + turn.thought.length + turn.steps.length, 0), [turns]);
+  const length = useMemo(() => turns.reduce((sum, turn) => sum + turn.text.length + turn.thought.length + turn.steps.length + (turn.changed ? 1 : 0), 0), [turns]);
   useLayoutEffect(() => {
     const element = box.current;
     if (element && atFoot.current) element.scrollTop = element.scrollHeight;
@@ -276,6 +278,7 @@ export function Transcript({ turns, running, onSignIn, onRetry }: { turns: Turn[
             <Answer
               turn={turn}
               live={running && at === turns.length - 1}
+              chat={chat}
               onSignIn={onSignIn}
               onRetry={onRetry && !running && at === turns.length - 1 && turn.end?.kind === 'error' && turn.user ? () => onRetry(turn.user?.text ?? '') : undefined}
             />

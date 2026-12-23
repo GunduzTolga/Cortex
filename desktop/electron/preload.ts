@@ -60,6 +60,8 @@ const api: CortexApi = {
     status: () => invoke('vault:status'),
     choose: () => invoke('vault:choose'),
     createDefault: () => invoke('vault:createDefault'),
+    openSample: () => invoke('vault:openSample'),
+    leaveSample: () => invoke('vault:leaveSample'),
   },
   notes: {
     index: (whole?: boolean) => invoke('notes:index', whole === true),
@@ -94,6 +96,8 @@ const api: CortexApi = {
     begin: (cli, option, value) => invoke('chat:begin', cli, option, value),
     rename: (id, title) => invoke('chat:rename', id, title),
     remove: (id) => invoke('chat:remove', id),
+    undo: (id, turn, again) => invoke('chat:undo', id, turn, again),
+    change: (id, turn, path) => invoke('chat:change', id, turn, path),
     auth: () => invoke('chat:auth'),
     login: (cli) => invoke('chat:login', cli),
     cancelLogin: (cli) => invoke('chat:cancelLogin', cli),
