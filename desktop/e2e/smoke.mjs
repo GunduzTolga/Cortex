@@ -323,6 +323,21 @@ listen(page);
 await page.waitForLoadState('domcontentloaded');
 // Once the window is there: asked of the main process before it, an evaluation can be lost while the app starts.
 await holdBrowser();
+/**
+ * A stand-in engine taken away. The app may still be asking it something (the settings read its status when they open and
+ * after every job), and Windows does not delete a file a program has open: waited for until it is let go.
+ */
+const takeAway = async (file) => {
+  for (let tries = 0; ; tries += 1) {
+    try {
+      fs.rmSync(file);
+      return;
+    } catch (err) {
+      if (tries >= 60 || !['EBUSY', 'EPERM', 'EACCES'].includes(err.code)) throw err;
+      await new Promise((done) => setTimeout(done, 250));
+    }
+  }
+};
 const shownSoon = (locator, timeout = 10_000) => locator.first().waitFor({ timeout }).then(() => true, () => false);
 /**
  * Something set in the main process that can be set twice: asked once more when Playwright lost the answer ("Resulting
@@ -1053,7 +1068,7 @@ if ((await page.evaluate(() => window.cortex.setup.status())).python) {
     (await shownSoon(mcpSection.locator('[data-mcp-note="this"]'), 20_000)) && (await mcpSection.locator('[data-mcp-claude-add]').count()) === 0,
   );
   await page.keyboard.press('Escape');
-  fs.rmSync(vaultNote('beyin.py'));
+  await takeAway(vaultNote('beyin.py'));
   fs.rmSync(vaultNote('.beyin-version'));
 }
 /*
@@ -1115,7 +1130,7 @@ print(json.dumps(out, ensure_ascii=False))
   await page.keyboard.press('Escape');
   check('switched off, the card is gone', await morning.waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false));
   await page.locator('[data-app-view="notes"]').click();
-  fs.rmSync(vaultNote('beyin.py'));
+  await takeAway(vaultNote('beyin.py'));
   fs.rmSync(vaultNote('.beyin-version'));
 }
 /*
@@ -1214,7 +1229,7 @@ if (process.platform === 'win32' && (await page.evaluate(() => window.cortex.set
       (await page.waitForFunction(() => document.querySelector('[data-setup-natural]')?.getAttribute('data-setup-natural') === 'none', null, { timeout: 10_000 }).then(() => true, () => false)),
   );
   await page.keyboard.press('Escape');
-  fs.rmSync(vaultNote('beyin.py'));
+  await takeAway(vaultNote('beyin.py'));
   fs.rmSync(vaultNote('.beyin-version'));
 }
 await notesView.locator('[data-tree-path="Notes/settings.json"]').click();
@@ -1848,7 +1863,7 @@ if (process.platform === 'win32' && (await page.evaluate(() => window.cortex.set
     (await shownSoon(page.locator('[data-chat-input]'))) && (await page.locator('[data-voice-call]').count()) === 0 && (await soon(() => talkLog().includes('bitti'), 10_000)),
     talkLog().join(' '),
   );
-  fs.rmSync(vaultNote('beyin.py'));
+  await takeAway(vaultNote('beyin.py'));
   fs.rmSync(vaultNote('.beyin-version'));
   fs.rmSync(talkDir, { recursive: true, force: true });
 }
