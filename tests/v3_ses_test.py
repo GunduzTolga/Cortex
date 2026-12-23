@@ -4,6 +4,7 @@ Offline and silent: nothing is installed, downloaded or recorded. The helper pro
 in for by a small script that speaks the same protocol, and the installer's commands are
 recorded instead of run.
 """
+import base64
 import gc
 import hashlib
 import importlib.util
@@ -3815,6 +3816,120 @@ class ServeTest(unittest.TestCase):
         self.assertIsNone(stall(104.0, 100.0, 100.0, True, True))
         self.assertEqual(stall(131.0, 130.0, 100.0, True, False), 'sessiz')
         self.assertGreater(self.helper.WAKE_FIRST_SN, self.helper.WAKE_STALL_SN)
+
+
+class SideTest(unittest.TestCase):
+    """One side of a meeting cut into pieces of speech, counted in samples (the helper's Side)."""
+
+    def setUp(self):
+        self.np = require_numpy(self)
+        folder = tempfile.TemporaryDirectory(prefix='v3-ses-toplanti-')
+        self.addCleanup(folder.cleanup)
+        spec = importlib.util.spec_from_file_location('isci_toplanti_testi', ses.write_worker(Path(folder.name) / 'state'))
+        self.helper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.helper)
+
+    def sound(self, *parts):
+        """Speech ('s') and silence ('-') of so many seconds, as one signal; speech is noise at a voice's level,
+        in syllables of 240 ms with 60 ms between them: a voice is never one steady sound, and a steady one is the room's."""
+        noise, made = self.np.random.default_rng(1), []
+        for kind, sn in parts:
+            count = int(sn * 16000)
+            heard = (self.np.arange(count) % 4800 < 3840) * noise.normal(0, 0.05, count) if kind == 's' else self.np.zeros(count)
+            made.append((heard + noise.normal(0, 0.0002, count)).astype('float32'))
+        return self.np.concatenate(made)
+
+    def cut(self, signal, start=0.0, block=480, side=None):
+        side, pieces = side or self.helper.Side(), []
+        for at in range(0, len(signal), block):
+            pieces += side.take(signal[at:at + block], start + at / 16000)
+        return pieces + side.end()
+
+    def test_each_pause_ends_a_piece_and_says_when_it_was_spoken(self):
+        pieces = self.cut(self.sound(('-', 5), ('s', 2), ('-', 1.5), ('s', 3), ('-', 2)))
+        self.assertEqual([(round(a, 1), round(b, 1)) for _sound, a, b in pieces], [(5.0, 7.0), (8.5, 11.5)])
+        for sound, begins, ends in pieces:
+            self.assertAlmostEqual(len(sound) / 16000, ends - begins + 0.7, delta=0.1, msg='a little either side of the speech')
+
+    def test_the_size_of_a_block_and_the_hour_change_nothing(self):
+        signal = self.sound(('-', 1), ('s', 2), ('-', 1), ('s', 1))
+        whole = self.cut(signal, start=3600.0, block=16000)
+        self.assertEqual([(round(a, 1), round(b, 1)) for _s, a, b in whole], [(3601.0, 3603.0), (3604.0, 3605.0)])
+
+    def test_one_who_does_not_pause_is_cut_at_a_quiet_moment_and_nothing_is_lost(self):
+        pieces = self.cut(self.sound(('s', 26), ('-', 0.15), ('s', 20)))
+        self.assertEqual(len(pieces), 2)
+        self.assertAlmostEqual(pieces[0][2], 26.0, delta=0.2, msg='between two words')
+        self.assertAlmostEqual(pieces[1][1], 26.15, delta=0.2)
+        self.assertTrue(all(len(sound) <= 30 * 16000 for sound, _a, _b in pieces), 'Whisper reads thirty seconds at once')
+
+    def test_silence_a_knock_and_a_pause_of_the_meeting(self):
+        self.assertEqual(self.cut(self.sound(('-', 60))), [])
+        self.assertEqual(self.cut(self.sound(('-', 2), ('s', 0.05), ('-', 2))), [], 'a knock is not a word')
+        side = self.helper.Side()
+        self.cut(self.sound(('-', 40)), side=side)
+        self.assertLess(side.count, 16000 * 4, 'silence is not kept')
+        said = [one for at in (0.0, 300.0) for one in side.take(self.sound(('s', 2)), at)] + side.end()
+        self.assertEqual([(round(a, 1), round(b, 1)) for _s, a, b in said], [(0.0, 2.0), (300.0, 302.0)], 'two sounds far apart are not one')
+
+
+class MeetTest(unittest.TestCase):
+    """The desktop app's meeting (`--toplanti`): two sides in, what each said and when out."""
+
+    setUp, sound = SideTest.setUp, SideTest.sound
+
+    def meet(self, *lines, write=None, load=None):
+        events = []
+        with mock.patch.object(self.helper, 'out', lambda **event: events.append(event)), \
+                mock.patch.object(self.helper, 'log', lambda _text: None), \
+                mock.patch.object(self.helper, 'ses', ses), \
+                mock.patch.object(self.helper, 'load_model', load or (lambda *_a: ('model', 'deneme'))), \
+                mock.patch.object(self.helper, 'warm', lambda *_a: None), mock.patch.object(self.helper, 'release', lambda _m: None), \
+                mock.patch.object(self.helper, 'transcribe', write or (lambda _m, audio, *_a: '%.1f saniyelik söz' % (len(audio) / 16000))):
+            self.assertEqual(self.helper.meet(Path('state'), dict(ses.DEFAULTS), [json.dumps(one) for one in lines]), 0)
+        return events
+
+    def said(self, who, at, signal):
+        raw = (signal * 32767).astype('int16').tobytes()
+        return [{'ses': base64.b64encode(raw[i:i + 9600]).decode(), 'kim': who, 'an': at + i / 32000} for i in range(0, len(raw), 9600)]
+
+    def test_both_sides_are_written_apart_with_their_moments_and_the_end_waits_for_all(self):
+        events = self.meet(*self.said('karsi', 1.0, self.sound(('s', 2), ('-', 1))), *self.said('ben', 4.0, self.sound(('s', 1))), {'komut': 'bitir'})
+        written = [one for one in events if one['olay'] == 'metin']
+        self.assertEqual([(one['no'], one['kim'], one['bas'], one['son']) for one in written], [(1, 'karsi', 1.0, 3.0), (2, 'ben', 4.0, 5.0)])
+        self.assertEqual(events[-1], {'olay': 'bitti'})
+
+    def test_a_piece_that_could_not_be_written_is_said_and_the_rest_goes_on(self):
+        def write(_m, audio, *_a):
+            if len(audio) > 30000:
+                raise RuntimeError('bellek yetmedi')
+            return 'kısa söz'
+        events = self.meet(*self.said('ben', 0.0, self.sound(('s', 3), ('-', 1), ('s', 1))), {'komut': 'bitir'}, write=write)
+        self.assertEqual([one['olay'] for one in events if one['olay'] in ('metin', 'atlandi', 'bitti')], ['atlandi', 'metin', 'bitti'])
+        self.assertEqual(next(one for one in events if one['olay'] == 'atlandi')['neden'], 'bellek yetmedi')
+
+    def test_what_is_not_a_sound_of_a_side_is_passed_over(self):
+        block = self.said('ben', 0.0, self.sound(('s', 1)))[0]
+        events = self.meet(dict(block, kim='biri'), dict(block, an='şimdi'), dict(block, ses='%%'), dict(block, an=None), [1], 'x', {'komut': 'bitir'})
+        self.assertEqual([one['olay'] for one in events if one['olay'] != 'yukleniyor'], ['hazir', 'bitti'])
+
+    def test_more_waiting_than_is_kept_is_said_once_and_a_model_that_will_not_load_too(self):
+        hold = threading.Event()
+        self.addCleanup(hold.set)
+
+        def slow(*_a):
+            hold.wait(5)
+            return 'söz'
+        with mock.patch.object(self.helper, 'MEET_WAITING_SN', 4.0):
+            threading.Timer(0.5, hold.set).start()
+            events = self.meet(*self.said('ben', 0.0, self.sound(*(('s', 2), ('-', 1)) * 5)), {'komut': 'bitir'}, write=slow)
+        self.assertEqual([one['olay'] for one in events].count('dolu'), 1)
+        self.assertLess(len([one for one in events if one['olay'] == 'metin']), 5)
+
+        def broken(*_a):
+            raise RuntimeError('model yok')
+        events = self.meet({'komut': 'bitir'}, load=broken)
+        self.assertEqual([one['olay'] for one in events], ['yukleniyor', 'hata', 'bitti'])
 
 
 class ConverseTest(unittest.TestCase):
