@@ -387,11 +387,49 @@ def _trusted_record(record):
             and not _rejected_inference(record))
 
 
+# From AvenoxBeyin 3.27.0 (#1483, #1497), MIT License, Copyright (c) 2026 Avenox.
+def _supersedes_target(value, origin=""):
+    """(key, folded path, exact) a supersedes value names; the path is '' when it leaves the vault.
+
+    exact: written with ./ or ../, so it is read from the folder of the note that wrote it."""
+    key = _supersedes_key(value)
+    if key in (".", "..") or key.startswith(("./", "../")):
+        folder = posixpath.dirname(str(origin).replace("\\", "/").strip("/"))
+        path = posixpath.normpath(posixpath.join(folder, key))
+        return key, "" if path in (".", "..") or path.startswith("../") else _link_fold(path), True
+    return key, _link_fold(key), False
+
+
+def _supersedes_matches(value, by_id, by_path, by_name, origin=""):
+    """The notes a supersedes value can mean; several are ambiguous and retire nothing.
+
+    Order: explicit id; a ./ or ../ value from the citing note's folder (origin), by exact path
+    only; the whole vault path; for a value with a folder, notes whose path ends with it
+    ("kavramlar/plan" finds "knowledge/kavramlar/plan.md" but never "south/plan.md", which a moved
+    or mistyped folder used to retire); only a bare file name falls back to the name alone. Names
+    fold by NFC and casefold only, so a Turkish dotted or dotless I in a folder name must be typed
+    as stored; such a value is reported unresolved.
+    """
+    key, folded, exact = _supersedes_target(value, origin)
+    if key in by_id:
+        return [by_id[key]]
+    if not folded:
+        return []
+    if exact or folded in by_path:
+        return by_path.get(folded, [])
+    named = by_name.get(folded.rsplit("/", 1)[-1], [])
+    if "/" not in folded:
+        return named
+    return [record for record in named
+            if ("/" + _link_fold(str(record.get("source", "")).replace("\\", "/").strip("/"))).endswith("/" + folded)]
+
+
 def resolve_supersedes(records):
     """Resolve trusted supersedes references to record ids and report links that do nothing.
 
     A value is an explicit id, else a vault path (with or without .md) or [[link]] by its whole
-    value, else its last segment when exactly one note has that file name. Never a substring.
+    value (./ and ../ from the citing note's folder), else a path's trailing folders, or a bare
+    file name, when exactly one note has them. Never a substring. See _supersedes_matches.
     A reference that resolves to the note itself retires nothing and is reported (#206).
     Untrusted notes neither retire nor are counted as targets.
     """
@@ -402,9 +440,9 @@ def resolve_supersedes(records):
         source = str(record.get("source", "")).replace("\\", "/").strip("/")
         if not source:
             continue
-        path_key = source[:-3] if source.casefold().endswith(".md") else source
-        by_path.setdefault(path_key.casefold(), []).append(record)
-        by_name.setdefault(path_key.rsplit("/", 1)[-1].casefold(), []).append(record)
+        path_key = _link_fold(source)
+        by_path.setdefault(path_key, []).append(record)
+        by_name.setdefault(path_key.rsplit("/", 1)[-1], []).append(record)
     retired, dead = set(), []
     for record in trusted:
         values = record.get("supersedes", [])
@@ -413,19 +451,10 @@ def resolve_supersedes(records):
         if not isinstance(values, list):
             continue
         for raw in values:
-            key = _supersedes_key(raw)
-            folded = key[:-3] if key.casefold().endswith(".md") else key
-            target, reason = by_id.get(key), None
-            if target is None and folded:
-                matches = by_path.get(folded.casefold(), [])
-                if not matches:
-                    matches = by_name.get(folded.rsplit("/", 1)[-1].casefold(), [])
-                if len(matches) == 1:
-                    target = matches[0]
-                elif matches:
-                    reason = "ambiguous supersedes reference"
+            matches = _supersedes_matches(raw, by_id, by_path, by_name, record.get("source", ""))
+            target = matches[0] if len(matches) == 1 else None
             if target is None:
-                reason = reason or "unresolved supersedes reference"
+                reason = "ambiguous supersedes reference" if matches else "unresolved supersedes reference"
             elif target is record or target.get("id") == record.get("id"):
                 target, reason = None, "supersedes reference points to the note itself"
             if target is None:
@@ -457,12 +486,12 @@ def supersedes_inputs(db):
     keys, paths, names = set(), set(), set()
     for record in rows.values():
         for raw in _supersedes_values(record):
-            key = _supersedes_key(raw)
-            folded = key[:-3] if key.casefold().endswith(".md") else key
+            key, folded, exact = _supersedes_target(raw, record.get("source", ""))
             keys.add(key)
             if folded:
-                paths.add(folded.casefold())
-                names.add(folded.rsplit("/", 1)[-1].casefold())
+                paths.add(folded)
+                if not exact:
+                    names.add(folded.rsplit("/", 1)[-1])
     try:
         owned = db.execute("SELECT id, source FROM markdown_sources").fetchall()
     except sqlite3.OperationalError:
@@ -473,7 +502,7 @@ def supersedes_inputs(db):
         wanted = set(keys)
         for ident, source in owned:
             source = str(source).replace("\\", "/").strip("/")
-            path_key = (source[:-3] if source.casefold().endswith(".md") else source).casefold()
+            path_key = _link_fold(source)
             if path_key in paths or path_key.rsplit("/", 1)[-1] in names:
                 wanted.add(ident)
         wanted -= rows.keys()
@@ -493,6 +522,14 @@ def supersedes_inputs(db):
 # wrote it: an older engine after a rollback, the store API, a sync. Results derived from the
 # whole table are kept with the counter they were computed at and stay valid while it holds.
 GENERATION_KEY = "records_generation"
+# The counter does not move when an update changes how the results are derived, so they are kept
+# with this number too. Raise it with the rules of resolve_supersedes or of what a sync derives.
+DERIVED_RULES = 2
+
+
+def derived_stamp(generation):
+    """What a derived result is stored under: the records counter and the rules that read them."""
+    return f"{generation}/{DERIVED_RULES}"
 
 
 def records_generation(db):
@@ -541,8 +578,9 @@ def rejected_dependents(records):
 
     Rejecting an inference keeps it out of context, but a note that cites it as support still
     delivers the claim it rests on (MARKDOWN.md asks for those to be corrected separately).
-    Links resolve like supersedes: a whole vault path (with or without .md), else a file name that
-    exactly one note has; an ambiguous name that could be a rejected note is listed apart.
+    A link resolves by its whole vault path (with or without .md), else by a file name that exactly
+    one note has, also from a missing folder: unlike supersedes, this list hides nothing. An
+    ambiguous name that could be a rejected note is listed apart.
     Only the listing is produced: whether the citation still holds is the reader's call. A note
     that is itself rejected or retired (by status or by another note's supersedes), or that
     supersedes the rejected note, is not listed.
@@ -577,8 +615,7 @@ def rejected_dependents(records):
         replaces = [replaces] if isinstance(replaces, str) else replaces if isinstance(replaces, list) else []
         replaced = set()
         for value in replaces:
-            key = _supersedes_key(value)
-            found = [by_id[key]] if key in by_id else matches_for(key)
+            found = _supersedes_matches(value, by_id, by_path, by_name, record.get("source", ""))
             if len(found) == 1:
                 replaced.add(id(found[0]))
         for raw, key in _link_keys(record):
@@ -1812,7 +1849,7 @@ class MemoryStore:
             rows = dict(db.execute("SELECT key, value FROM metadata WHERE key IN (?,?,?)",
                                    (GENERATION_KEY,) + self.DERIVED_KEYS))
         current = rows.get(GENERATION_KEY)
-        if current is None or rows.get("derived_generation") != current or "derived" not in rows:
+        if current is None or rows.get("derived_generation") != derived_stamp(current) or "derived" not in rows:
             return None
         try:
             value = json.loads(rows["derived"])

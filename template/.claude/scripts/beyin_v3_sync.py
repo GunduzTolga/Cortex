@@ -22,7 +22,7 @@ if _MODULE_DIR not in sys.path:
     sys.path.insert(0, _MODULE_DIR)
 
 from beyin_v3 import (GENERATION_KEY, HARNESSES, MAX_RECEIPT_LINKS, REJECTED_AT, RETIRED_STATUSES, MemoryStore, ReceiptConflict, _receipt_lf,
-                      RevisionConflict, _json, _path_redirected, _plain_link, _rejected_inference, _status_word, records_generation,
+                      RevisionConflict, _json, _path_redirected, _plain_link, _rejected_inference, _status_word, derived_stamp, records_generation,
                       rejected_dependents, resolve_supersedes, supersedes_inputs)
 from beyin_v3_index import applied_keys, dir_key, exclusions as index_exclusions, prune as prune_excluded
 from beyin_v3_hygiene import sensitive_excluded, sensitive_source
@@ -463,6 +463,18 @@ def _check_task_dates(fields):
             datetime.fromisoformat(value)
         except ValueError as exc:
             raise ValueError(field + ' must be an ISO date or timestamp') from exc
+
+
+def _check_stored_receipt_refs(refs):
+    """The refs of a receipt written earlier: well-formed vault paths, whether or not they still exist.
+
+    receipt() checks that each source exists before it journals. A later rename must block neither
+    the replay of an interrupted write nor a fresh scan.
+    From AvenoxBeyin 3.27.0 (#1495), MIT License, Copyright (c) 2026 Avenox.
+    """
+    if not isinstance(refs, list) or not refs or any(
+            not isinstance(ref, str) or not ref or Path(ref).is_absolute() or '..' in Path(ref).parts for ref in refs):
+        raise ValueError('missing or invalid refs')
 
 
 def _has_conflict_markers(text):
@@ -1167,6 +1179,13 @@ class SyncEngine:
                             guard.enter_context(note_locked(self, timeout=0))
                         except NoteConflict:
                             continue
+                    if intent['kind'] == 'receipt':
+                        # The entry carries the index row and the exact bytes to publish: both are
+                        # checked before either is written.
+                        event = intent['event']
+                        _check_stored_receipt_refs(event['refs'])
+                        if parse(intent['content'])[0].get('refs') != event['refs']:
+                            raise ReceiptConflict('receipt journal refs differ from source')
                     path = self._path(intent['source'])
                     actual = _hash(path.read_bytes()) if path.exists() else None
                     desired = _hash(intent['content'])
@@ -1181,9 +1200,6 @@ class SyncEngine:
                         warnings.append({'source': intent['source'], 'kind': 'journal', 'reason': reason})
                         continue
                     if intent['kind'] == 'receipt':
-                        event = intent['event']
-                        for ref in event['refs']:
-                            self.store._source(ref)
                         row = db.execute('SELECT payload FROM receipts WHERE id=?', (event['event_id'],)).fetchone()
                         if row:
                             previous = json.loads(row[0])
@@ -1232,10 +1248,7 @@ class SyncEngine:
             raise ValueError('filename does not match event_id hash')
         if harness not in HARNESSES + ('manual',):
             raise ValueError(f'invalid harness: {harness}')
-        # Refs were validated when the receipt was written; a later rename must not block recovery.
-        if not isinstance(refs, list) or not refs or any(
-                not isinstance(ref, str) or not ref or Path(ref).is_absolute() or '..' in Path(ref).parts for ref in refs):
-            raise ValueError('missing or invalid refs')
+        _check_stored_receipt_refs(refs)
         # The writer ends the body with one line ending of the wrapper's own kind: LF as written,
         # CRLF after a git autocrlf checkout. Strip exactly that one, so a whole-file CRLF
         # checkout does not leave a stray CR at the end of the summary.
@@ -1518,7 +1531,7 @@ class SyncEngine:
         that changed nothing decodes nothing for it and a prompt reads the retired ids from here.
         """
         stored = dict(db.execute("SELECT key, value FROM metadata WHERE key IN ('derived_generation','derived')"))
-        if generation is not None and stored.get('derived_generation') == generation:
+        if generation is not None and stored.get('derived_generation') == derived_stamp(generation):
             try:
                 derived = json.loads(stored['derived'])
                 if isinstance(derived, dict) and all(isinstance(derived.get(key), list)
@@ -1534,7 +1547,7 @@ class SyncEngine:
         derived = {'retired': sorted(retired), 'dead': dead, 'metadata_ignored': ignored}
         if generation is not None:
             db.execute("INSERT OR REPLACE INTO metadata VALUES ('derived',?)", (_json(derived),))
-            db.execute("INSERT OR REPLACE INTO metadata VALUES ('derived_generation',?)", (generation,))
+            db.execute("INSERT OR REPLACE INTO metadata VALUES ('derived_generation',?)", (derived_stamp(generation),))
         return derived
 
     def _refuse_excluded(self, source):
