@@ -75,15 +75,18 @@ class ReceiptNewlineIdentityTest(unittest.TestCase):
                              (path.relative_to(self.vault).as_posix(),)).fetchone()
         return row and row[0]
 
-    def seed_legacy(self):
+    def seed_legacy(self, first_line='First line'):
         """Recreate an older writer's state: a CRLF summary inside LF wrappers, views tracked as written."""
-        first = self.receipt()
+        text, legacy = (first_line + ending + 'Second line' for ending in ('\n', '\r\n'))
+        first = self.receipt(summary=text)
         source = self.vault / first['source']
+        # The current view writes a /<placeholder>/ path as text; the older writer left it raw.
+        shown = text.replace('/<', '/&lt;').replace('>/', '&gt;/').encode()
         for path in [source, *self.views()]:
-            path.write_bytes(path.read_bytes().replace(b'First line\nSecond line', b'First line\r\nSecond line'))
+            path.write_bytes(path.read_bytes().replace(shown, legacy.encode()).replace(text.encode(), legacy.encode()))
         with closing(sqlite3.connect(self.state / 'memory.sqlite3')) as db:
             old = self.saved()
-            old['summary'] = 'First line\r\nSecond line'
+            old['summary'] = legacy
             db.execute('UPDATE receipts SET payload=? WHERE id=?', (json.dumps(old), 'r1'))
             for path in self.views():
                 db.execute('UPDATE receipt_views SET hash=? WHERE path=?',
@@ -129,6 +132,18 @@ class ReceiptNewlineIdentityTest(unittest.TestCase):
         self.assertEqual(self.view_snapshot(), before)
         self.assertEqual(source.read_bytes(), source_bytes)
         self.assertEqual(json.dumps(self.saved()), payload)
+
+    def test_a_legacy_view_with_a_path_placeholder_is_still_recognized(self):
+        # The older writer left /<proje>/ raw: the proof that a view is this state's own renders it so too.
+        self.seed_legacy('projects/<proje>/')
+        for path in self.views():
+            path.write_bytes(path.read_bytes().replace(b'\r\n', b'\n'))
+        self.assertNotIn('source_sync', self.receipt('r2', 'New recorded result'))
+        for path in self.views():
+            raw = path.read_bytes()
+            self.assertIn(b'New recorded result', raw)
+            self.assertIn(b'projects/&lt;proje&gt;/', raw)
+            self.assertNotIn(b'projects/<proje>/', raw)
 
     def test_legacy_lf_migration_keeps_hardlink_alias_excluded(self):
         self.seed_legacy()

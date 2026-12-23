@@ -306,8 +306,9 @@ def title_of(record, clean):
     if isinstance(title, (str, int, float)) and str(title).strip():
         text = str(title)
     else:
-        heading = re.search(r'^#[ \t]+(\S.*)$', record.get('text', ''), re.M)
-        text = heading.group(1) if heading else Path(str(record.get('source', ''))).stem
+        from beyin_v3_triage import _heading_title  # a # in a code block is a comment, not the title
+        text = (_heading_title(record.get('text', '').splitlines(), level=1)
+                or Path(str(record.get('source', ''))).stem)
     text = clean(' '.join(text.split()))
     return text[:TITLE_CHARS] + ('…' if len(text) > TITLE_CHARS else '')
 

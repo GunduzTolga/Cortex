@@ -233,7 +233,8 @@ class UserListTest(EngineFixture):
 
 
 class RefusedConfigTest(EngineFixture):
-    """A file that cannot be applied never breaks the sync: everything is indexed and the reason is shown."""
+    """A file that is wrong never breaks the sync, and the reason is shown. Without a readable list everything
+    is indexed; one bad entry does not put the other listed folders back into the index."""
 
     def setUp(self):
         super().setUp()
@@ -250,29 +251,41 @@ class RefusedConfigTest(EngineFixture):
         self.assertIn(reason, report['error'])
         return report
 
+    def partly(self, reason, kept=('3rdparty',)):
+        """The good names are applied and the reason for the bad one is shown."""
+        result = self.engine.sync()
+        self.assertEqual(result['status'], 'succeeded')
+        self.assertEqual(self.sources(), [source for source in self.everything if '3rdparty' not in source])
+        report = result['index_exclusions']
+        self.assertEqual((report['excluded_dirs'], report['pruned_dirs']), (list(kept), ['proje/3rdparty']))
+        self.assertIn(reason, report['error'])
+
     def test_malformed_json(self):
         self.config(b'{not json')
         self.refused('not valid JSON')
         self.config(b'\xff\xfe\x00broken')
         self.refused('not valid JSON')
 
-    def test_one_bad_entry_refuses_the_whole_list(self):
-        # 3rdparty is a valid entry and a real directory: a half-applied list would prune it.
+    def test_one_bad_entry_leaves_the_others_applied(self):
         for bad in ('../gizli', 'a/b', 'a\\b', '', ' 3rdparty ', '.', '..', 7, None, 'x' * 256, 'satir\nsonu'):
             with self.subTest(entry=bad):
-                self.config({'excluded_dirs': ['3rdparty', bad]})
-                self.refused('excluded_dirs')
+                self.config({'excluded_dirs': [bad, '3rdparty']})
+                self.partly('excluded_dirs')
+                with self.assertRaises(ValueError):  # a list about to be written is still all or nothing
+                    index_settings.check({'excluded_dirs': ['3rdparty', bad]}, self.vault)
 
     def test_wrong_shape_and_unknown_keys(self):
-        for value in (['3rdparty'], {'excluded_dirs': '3rdparty'}, {'exclude_dirs': ['3rdparty']},
-                      {'excluded_dirs': ['3rdparty'], 'schema': 2}):
+        for value in (['3rdparty'], {'excluded_dirs': '3rdparty'}, {'exclude_dirs': ['3rdparty']}):
             with self.subTest(value=value):
                 self.config(value)
                 self.refused('excluded_dirs')
+        self.config({'excluded_dirs': ['3rdparty'], 'schema': 2})
+        self.partly('excluded_dirs')
 
     def test_entry_count_is_capped(self):
-        self.config({'excluded_dirs': ['3rdparty'] + ['d%d' % i for i in range(64)]})
-        self.refused('at most 64')
+        names = ['3rdparty'] + ['d%d' % i for i in range(64)]
+        self.config({'excluded_dirs': names})
+        self.partly('at most 64', names)
         self.config({'excluded_dirs': ['3rdparty'] + ['d%d' % i for i in range(63)]})
         self.assertEqual(self.engine.sync()['index_exclusions']['pruned_dirs'], ['proje/3rdparty'])
 
@@ -304,8 +317,8 @@ class RefusedConfigTest(EngineFixture):
         for name in ('Knowledge', 'TASKS', '🔮 850-Companion', 'notes'):
             with self.subTest(name=name):
                 self.config({'excluded_dirs': ['3rdparty', name]})
-                self.refused('read back through the index')
-        # With notes still listed, the refused file leaves note-create and its read-back intact.
+                self.partly('read back through the index')
+        # With notes still listed, that name is not applied and note-create reads its note back.
         created = self.engine.note_create('notes/yeni.md', 'Nebula calibration created note.')
         self.assertEqual(created['status'], 'succeeded')
 
@@ -573,6 +586,10 @@ class InstalledCliTest(unittest.TestCase):
         report = self.beyin('doctor')[1]['index_exclusions']
         self.assertEqual((report['status'], report['excluded_dirs'], 'vendored_hint' in report), ('active', ['3rdparty'], False))
         self.assertIn('Indeks disi klasor adlari (senin listen, her derinlikte): 3rdparty.', self.beyin('doctor', human=True)[1])
+
+        # One mistyped entry is named; the good one stays applied.
+        (self.state / 'index.json').write_bytes(b'{"excluded_dirs": ["3rdparty", "a/b"]}')
+        self.assertIn('hatali giris uygulanmiyor, listedeki oteki klasorler haric tutuluyor.', self.beyin('doctor', human=True)[1])
 
         # A damaged file is shown by all three commands and refused by the next change.
         (self.state / 'index.json').write_bytes(b'{not json')

@@ -584,7 +584,11 @@ def _compact_files(vault, target, configured, dry_run=False, now=None):
             continue
         archive_name = f'{Path(name).stem}-{month}.md'
         archive_relative = f'{relative}/{ARCHIVE_DIRECTORY}/{archive_name}'
-        result = plan(text, name, limit, POINTER.format(archive_relative))
+        # Last-Session.md is cut back to 70% of its limit once it crosses it: cut to the limit itself,
+        # every new card put it over again. Cards stay whole, so the result can lie above that.
+        # From AvenoxBeyin 3.29.0 (#1609), MIT License, Copyright (c) 2026 Avenox.
+        goal = limit * 7 // 10 if name == 'Last-Session.md' else limit
+        result = plan(text, name, goal, POINTER.format(archive_relative))
         report.update(archive=archive_relative)
         if result is None:
             backup = text

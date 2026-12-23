@@ -750,6 +750,29 @@ def is_missing_receipt_source(item):
     return isinstance(item, dict) and item.get('kind') == 'missing_receipt_source'
 
 
+def _literal_path_placeholders(summary):
+    """The summary as a view shows it: /<proje>/ written as text, outside inline code.
+
+    Obsidian reads the <proje> of such an example path as an open HTML tag, and the layout of the
+    rest of the view breaks. From AvenoxBeyin 3.29.0 (#1585), MIT License, Copyright (c) 2026 Avenox.
+    """
+    if '/<' not in summary:
+        return summary
+    parts = re.split(r'(`+)', summary)
+    # An unmatched run is literal text, not a code span extending to the end.
+    last = {parts[index]: index for index in range(1, len(parts), 2)}
+    delimiter = None
+    for index, part in enumerate(parts):
+        if index % 2:
+            if delimiter is None and last[part] > index:
+                delimiter = part
+            elif delimiter == part:
+                delimiter = None
+        elif delimiter is None:
+            parts[index] = re.sub(r'(?<=/)<([a-zA-Z][\w -]*)>(?=/)', r'&lt;\1&gt;', part)
+    return ''.join(parts)
+
+
 def _receipt_view_contents(engine, db, warnings=None, receipt_sources=None):
     """Desired views from immutable receipts, without writing files or tracking state.
 
@@ -776,7 +799,9 @@ def _receipt_view_contents(engine, db, warnings=None, receipt_sources=None):
             if warnings is not None:
                 warnings.append({'source': source, 'reason': 'unreadable receipt created_at; omitted from daily/v3'})
             continue
-        grouped[day].append((_receipt_instant(event['created_at']), event['created_at'], source, event['summary']))
+        # An ownership proof renders the summary raw, as the older writers it recognizes did.
+        summary = event['summary'] if receipt_sources is not None else _literal_path_placeholders(event['summary'])
+        grouped[day].append((_receipt_instant(event['created_at']), event['created_at'], source, summary))
     desired = {}
     # Without a bound the index grew by a line per receipt and every sync rewrote all of it. An
     # ownership proof (receipt_sources) renders the whole index an earlier release wrote, unbounded.

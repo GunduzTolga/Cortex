@@ -5,6 +5,7 @@ from contextlib import ExitStack
 import hashlib
 from datetime import datetime, timezone
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -21,7 +22,7 @@ if _MODULE_DIR not in sys.path:
     sys.path.insert(0, _MODULE_DIR)
 
 from beyin_v3 import (GENERATION_KEY, HARNESSES, MAX_RECEIPT_LINKS, REJECTED_AT, RETIRED_STATUSES, MemoryStore, ReceiptConflict, _receipt_lf,
-                      RevisionConflict, _json, _path_redirected, _plain_link, _rejected_inference, _status_word, records_generation,
+                      RevisionConflict, _json, _path_redirected, _plain_link, _rejected_inference, _status_word, derived_stamp, records_generation,
                       rejected_dependents, resolve_supersedes, supersedes_inputs)
 from beyin_v3_index import applied_keys, dir_key, exclusions as index_exclusions, prune as prune_excluded
 from beyin_v3_hygiene import sensitive_excluded, sensitive_source
@@ -54,7 +55,12 @@ def _read_only(path):
 
 
 def _safe_replace(source, destination):
-    """os.replace, retried briefly only for a Windows sharing violation.
+    """os.replace with the retries of _retry_sharing."""
+    _retry_sharing(os.replace, source, destination)
+
+
+def _retry_sharing(operation, source, destination):
+    """A rename, retried briefly only for a Windows sharing violation.
 
     An antivirus scan, the search indexer or an editor can hold the target open for a few
     milliseconds there (WinError 5/32/33): four retries, 225 ms in all. A POSIX
@@ -64,7 +70,7 @@ def _safe_replace(source, destination):
     attempts = 5 if os.name == 'nt' else 1
     for attempt in range(attempts):
         try:
-            os.replace(source, destination)
+            operation(source, destination)
             return
         except PermissionError as exc:
             if (attempt == attempts - 1 or getattr(exc, 'winerror', None) not in (5, 32, 33)
@@ -98,7 +104,37 @@ def as_on_disk(root, source, names=os.listdir, same=os.path.samefile):
     return '/'.join([*spelled, name])
 
 
-def atomic(path, text):
+def publish_new(staged, path):
+    """Give a complete file in the same folder its final name, or raise FileExistsError.
+
+    Obsidian, Yakala and sync clients do not take the note writer's lock. A name one of them used
+    after the last check is never replaced, and a reader sees nothing or the whole file.
+    From AvenoxBeyin 3.30.0, MIT License, Copyright (c) 2026 Avenox.
+    """
+    if os.name == 'nt':
+        _retry_sharing(os.rename, staged, path)  # Windows refuses every existing destination.
+        return
+    try:
+        os.link(staged, path)
+    except (OSError, AttributeError):
+        # A taken name, or a volume or a Python without hard links: reserve the name, which fails
+        # when it is taken, then replace only that reservation.
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        try:
+            os.replace(staged, path)
+        except BaseException:
+            os.unlink(path)
+            raise
+    else:
+        try:
+            os.unlink(staged)
+        except OSError:
+            pass  # published; the caller's cleanup tries this name again
+
+
+def atomic(path, text, *, new=False):
+    """Write text through a temporary file. With new, a file that appeared under the name since the
+    caller's check is kept and the write raises FileExistsError."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(prefix='.beyin-', dir=path.parent)
@@ -107,7 +143,7 @@ def atomic(path, text):
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        _safe_replace(name, path)
+        (publish_new if new else _safe_replace)(name, path)
         try:
             directory = os.open(path.parent, os.O_RDONLY)
             try:
@@ -120,6 +156,19 @@ def atomic(path, text):
     finally:
         if os.path.exists(name):
             os.unlink(name)
+
+
+def _finite_float(text):
+    value = float(text)
+    return value if math.isfinite(value) else text
+
+
+# NaN, Infinity and 1e999 stay the text the note holds, at any depth: YAML reads the words as text,
+# and JSON output could not hold them as numbers. One decoder for every value; json.loads would
+# build a new one per call.
+# From AvenoxBeyin 3.30.0 (#1687), MIT License, Copyright (c) 2026 Avenox.
+_FINITE_NUMBERS = {'parse_constant': str, 'parse_float': _finite_float}
+_JSON_VALUE = json.JSONDecoder(**_FINITE_NUMBERS)
 
 
 def _yaml_scalar(value):
@@ -154,7 +203,7 @@ def _plain_scalar(value):
     if scalar != value.rstrip():
         # A trailing comment must not change the type: `priority: 2 # high` stays a number.
         try:
-            return json.loads(scalar)
+            return _JSON_VALUE.decode(scalar)
         except json.JSONDecodeError:
             pass
     return scalar
@@ -186,7 +235,7 @@ def _parse_yaml_value(value):
     if value[0] in '|>&*!':
         raise ValueError('unsupported YAML metadata; use JSON frontmatter')
     try:
-        return json.loads(value)
+        return _JSON_VALUE.decode(value)
     except json.JSONDecodeError:
         if value.startswith("'") and value.endswith("'"):
             return value[1:-1].replace("''", "'")
@@ -270,7 +319,7 @@ def _parse_frontmatter(text, pairs):
         return {}, text
     header, body = ''.join(split[0]).strip(), split[1]
     if header.startswith('{'):
-        metadata = json.loads(header, object_pairs_hook=_top_level_pairs(pairs))
+        metadata = json.loads(header, object_pairs_hook=_top_level_pairs(pairs), **_FINITE_NUMBERS)
         if not isinstance(metadata, dict):
             raise ValueError('frontmatter must be an object')
         return metadata, body
@@ -414,6 +463,18 @@ def _check_task_dates(fields):
             datetime.fromisoformat(value)
         except ValueError as exc:
             raise ValueError(field + ' must be an ISO date or timestamp') from exc
+
+
+def _check_stored_receipt_refs(refs):
+    """The refs of a receipt written earlier: well-formed vault paths, whether or not they still exist.
+
+    receipt() checks that each source exists before it journals. A later rename must block neither
+    the replay of an interrupted write nor a fresh scan.
+    From AvenoxBeyin 3.27.0 (#1495), MIT License, Copyright (c) 2026 Avenox.
+    """
+    if not isinstance(refs, list) or not refs or any(
+            not isinstance(ref, str) or not ref or Path(ref).is_absolute() or '..' in Path(ref).parts for ref in refs):
+        raise ValueError('missing or invalid refs')
 
 
 def _has_conflict_markers(text):
@@ -1118,11 +1179,18 @@ class SyncEngine:
                             guard.enter_context(note_locked(self, timeout=0))
                         except NoteConflict:
                             continue
+                    if intent['kind'] == 'receipt':
+                        # The entry carries the index row and the exact bytes to publish: both are
+                        # checked before either is written.
+                        event = intent['event']
+                        _check_stored_receipt_refs(event['refs'])
+                        if parse(intent['content'])[0].get('refs') != event['refs']:
+                            raise ReceiptConflict('receipt journal refs differ from source')
                     path = self._path(intent['source'])
                     actual = _hash(path.read_bytes()) if path.exists() else None
                     desired = _hash(intent['content'])
                     if actual == intent['old_hash']:
-                        atomic(path, intent['content'])
+                        atomic(path, intent['content'], new=actual is None)
                     elif actual != desired:
                         target = self._set_aside(entry)
                         reason = ('unfinished write superseded by a manual edit; the edit is kept and the '
@@ -1132,9 +1200,6 @@ class SyncEngine:
                         warnings.append({'source': intent['source'], 'kind': 'journal', 'reason': reason})
                         continue
                     if intent['kind'] == 'receipt':
-                        event = intent['event']
-                        for ref in event['refs']:
-                            self.store._source(ref)
                         row = db.execute('SELECT payload FROM receipts WHERE id=?', (event['event_id'],)).fetchone()
                         if row:
                             previous = json.loads(row[0])
@@ -1183,10 +1248,7 @@ class SyncEngine:
             raise ValueError('filename does not match event_id hash')
         if harness not in HARNESSES + ('manual',):
             raise ValueError(f'invalid harness: {harness}')
-        # Refs were validated when the receipt was written; a later rename must not block recovery.
-        if not isinstance(refs, list) or not refs or any(
-                not isinstance(ref, str) or not ref or Path(ref).is_absolute() or '..' in Path(ref).parts for ref in refs):
-            raise ValueError('missing or invalid refs')
+        _check_stored_receipt_refs(refs)
         # The writer ends the body with one line ending of the wrapper's own kind: LF as written,
         # CRLF after a git autocrlf checkout. Strip exactly that one, so a whole-file CRLF
         # checkout does not leave a stray CR at the end of the summary.
@@ -1469,7 +1531,7 @@ class SyncEngine:
         that changed nothing decodes nothing for it and a prompt reads the retired ids from here.
         """
         stored = dict(db.execute("SELECT key, value FROM metadata WHERE key IN ('derived_generation','derived')"))
-        if generation is not None and stored.get('derived_generation') == generation:
+        if generation is not None and stored.get('derived_generation') == derived_stamp(generation):
             try:
                 derived = json.loads(stored['derived'])
                 if isinstance(derived, dict) and all(isinstance(derived.get(key), list)
@@ -1485,7 +1547,7 @@ class SyncEngine:
         derived = {'retired': sorted(retired), 'dead': dead, 'metadata_ignored': ignored}
         if generation is not None:
             db.execute("INSERT OR REPLACE INTO metadata VALUES ('derived',?)", (_json(derived),))
-            db.execute("INSERT OR REPLACE INTO metadata VALUES ('derived_generation',?)", (generation,))
+            db.execute("INSERT OR REPLACE INTO metadata VALUES ('derived_generation',?)", (derived_stamp(generation),))
         return derived
 
     def _refuse_excluded(self, source):
@@ -1523,7 +1585,10 @@ class SyncEngine:
             # Checked again with the entry in place: an editor that saved in between keeps its bytes.
             if current() != old_hash:
                 raise RevisionConflict('source changed before replace')
-            atomic(path, content)
+            try:
+                atomic(path, content, new=old_hash is None)
+            except FileExistsError as exc:
+                raise RevisionConflict('source changed before replace') from exc
         except Exception:
             entry.unlink(missing_ok=True)
             raise

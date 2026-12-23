@@ -50,6 +50,23 @@ def _slugify(text: str, max_length: int = 40) -> str:
     return text[:max_length].strip('-') or 'not'
 
 
+# A line of Obsidian tags (#market #ev) is not a heading, which has a space after its #s.
+_HEADING = re.compile(r'#{1,6}(?:[ \t]|$)')
+_TAG_LINE = re.compile(r'#[^\s#]+(?:\s+#[^\s#]+)*')
+
+
+def _text_title(text: str) -> tuple[str, bool]:
+    """The title a capture's text gives itself, and whether the text already shows it as a heading.
+
+    Lines of tags above it name nothing, unless the capture holds only tags.
+    From AvenoxBeyin 3.30.0 (#1697), MIT License, Copyright (c) 2026 Avenox.
+    """
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    line = next((line for line in lines if not _TAG_LINE.fullmatch(line)), lines[0] if lines else 'Mobil Not')[:60]
+    heading = _HEADING.match(line)
+    return (line[heading.end():].strip(), True) if heading else (line, False)
+
+
 def save_capture(vault: Path, data: dict | str, now: datetime | None = None) -> tuple[Path, int]:
     """Save an incoming capture append-only into vault inbox."""
     vault = Path(vault).resolve()
@@ -60,17 +77,18 @@ def save_capture(vault: Path, data: dict | str, now: datetime | None = None) -> 
 
     if isinstance(data, str):
         text = data.strip()
-        first_line = text.splitlines()[0][:60] if text else "Mobil Not"
-        title = first_line.lstrip("# \t")
+        title, titled = _text_title(text)
         url = None
         tags = ["mobil", "yakalama"]
         source = "mobile-ingest"
     else:
-        text = str(data.get("text", "")).strip()
-        title = str(data.get("title", "")).strip()
+        # JSON null (an empty Shortcuts field) is no text: str(None) saved the word "None".
+        # From AvenoxBeyin 3.28.2 (#1566), MIT License, Copyright (c) 2026 Avenox.
+        text = str(data.get("text") if data.get("text") is not None else "").strip()
+        title = str(data.get("title") if data.get("title") is not None else "").strip()
+        titled = bool(_HEADING.match(text))
         if not title:
-            first_line = text.splitlines()[0][:60] if text else "Mobil Not"
-            title = first_line.lstrip("# \t")
+            title, titled = _text_title(text)
         title = re.sub(r'[\r\n]+', ' ', title)
         url = data.get("url")
         tags = data.get("tags") or ["mobil", "yakalama"]
@@ -100,7 +118,7 @@ def save_capture(vault: Path, data: dict | str, now: datetime | None = None) -> 
             if clean_tag:
                 lines.append(f"tags: [{clean_tag}]")
     lines.append("---\n")
-    if title and not text.startswith("#"):
+    if title and not titled:
         lines.append(f"# {title}\n")
     if url and str(url) not in text:
         lines.append(f"Kaynak: {url}\n")

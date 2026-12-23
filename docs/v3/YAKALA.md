@@ -272,7 +272,7 @@ Ayarlar ses klasöründeki `ayar.json` içinde; sorun olursa aynı klasördeki `
 | Kaynak | Yol |
 |---|---|
 | Web Clipper ile gelen sayfa | Yakalanan metin kullanılır, ağa çıkılmaz |
-| YouTube | Videoda konuşulan dil `yt-dlp`'den öğrenilir; [Defuddle](https://github.com/kepano/defuddle) o dilde bölümlü transkript için sorulur; olmazsa o dildeki `yt-dlp` altyazısı (tek tek istenir, YouTube'un HTTP 429'una takılmaz); o da yoksa yalnız ses indirilir, yerel Whisper konuşulan dille yazıya döker, ses silinir. Kart transkriptin dilini (`dil`) ve kullanılan altyazıyı (`altyazi`) yazar; dublajlı bir videoda dil belirlenemezse ya da transkript başka dildeyse `uyari` ekler |
+| YouTube | Videoda konuşulan dil `yt-dlp`'den öğrenilir; [Defuddle](https://github.com/kepano/defuddle) o dilde bölümlü transkript için sorulur; olmazsa o dildeki `yt-dlp` altyazısı (tek tek istenir, YouTube'un HTTP 429'una takılmaz); o da yoksa ya da altyazı bozuk görünüyorsa yalnız ses indirilir, yerel Whisper konuşulan dille yazıya döker, ses silinir. Bozuk sayılan: çoğu `[Music]` gibi etiket olan, aynı sözü döngüyle tekrarlayan, anlamsız karakterle dolu, videonun süresine göre çok kısa kalan ya da videonun yalnız başını kapsayan altyazı. Whisper çalışmazsa bozuk altyazı saklanır, kartın `uyari` alanı nedenini söyler. Kart transkriptin dilini (`dil`) ve kullanılan altyazıyı (`altyazi`) yazar; dublajlı bir videoda dil belirlenemezse ya da transkript başka dildeyse `uyari` ekler |
 | X, Reddit, GitHub, makale | Defuddle; yoksa düz HTTP ile metin |
 | Mail | Seçili metin; tamamı için ajanın Gmail/Outlook bağlantısı |
 | PDF, metin dosyası | `pdftotext` ya da doğrudan okuma; görselleri ajan açar |

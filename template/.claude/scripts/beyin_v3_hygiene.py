@@ -89,6 +89,8 @@ SORU_SKIP_DIRS = re.compile(r'(?:daily|knowledge|receipts|tasks|notes|nodes|node
 # template ships "📦 900-Archive".
 
 TERMINAL_STATUSES = {'done', 'cancelled', 'kapandi'}
+# The words triage and the morning summary also read as the end of a task.
+EXTENDED_TERMINAL_STATUSES = frozenset(TERMINAL_STATUSES | {'completed', 'tamamlandi', 'iptal', 'closed'})
 # Directories a walk must never descend into: they are code, not notes.
 CODE_DIRS = {'node_modules', 'venv', '.venv', '__pycache__'}
 WALK_LIMIT = 20000  # directories; a doctor report must stay bounded on any vault
@@ -320,9 +322,12 @@ def _front_status(text):
 
 def _archived_body(text):
     """Frontmatter marks an archive or a closed record: its body grows by design."""
+    from beyin_v3 import RETIRED_STATUSES, _status_word
     values = _front_values(text, ('type', 'durum', 'status'))
-    return (values.get('type') == 'gecmis' or values.get('durum') in ('arsiv', 'archive') or
-            values.get('status') in ('done', 'cancelled'))
+    # Either field, in the words the core retires a note with or triage closes a task with.
+    # From AvenoxBeyin 3.30.0 (#1689), MIT License, Copyright (c) 2026 Avenox.
+    words = {_status_word({'status': values[key]}) for key in ('durum', 'status') if values.get(key)}
+    return values.get('type') == 'gecmis' or bool(words & (RETIRED_STATUSES | EXTENDED_TERMINAL_STATUSES))
 
 
 def _excluded(relative, companions=frozenset()):

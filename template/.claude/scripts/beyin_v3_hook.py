@@ -15,7 +15,8 @@ import uuid
 
 EVENTS = {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "PreCompact", "SessionEnd"}
 HOOK_BUDGET = 3.8  # seconds; installed POSIX hooks are killed at 5
-SYNC_WAIT = 1.5  # seconds the prompt hook waits for the source sync before reading the last index
+SYNC_WAIT = 1.5  # most seconds the prompt hook waits for the source sync before reading the last index
+SEARCH_RESERVE = 2.5  # seconds of HOOK_BUDGET that wait leaves for the search
 # {python} is the launcher the injected texts use elsewhere (companion.hygiene_notice): the desktop
 # installs Python on Windows with only the py launcher on PATH, where python3 is at best the
 # Microsoft Store stub. Pyn allows exactly these two spellings of the receipt command.
@@ -762,7 +763,12 @@ def main():
             pending = failed = False
             try:
                 if process is not None:
-                    process.wait(timeout=SYNC_WAIT)
+                    # The wait and the search share one budget. After a sync that is still running only
+                    # the previous index is left to read, so waiting must never cost the search its
+                    # time: past the client's own limit the turn would get no context at all.
+                    # From AvenoxBeyin 3.29.0 (#1591), MIT License, Copyright (c) 2026 Avenox.
+                    process.wait(timeout=min(SYNC_WAIT, max(0.0, HOOK_BUDGET - SEARCH_RESERVE
+                                                             - (time.monotonic() - started))))
             except subprocess.TimeoutExpired:
                 pending = True
             if process is not None and not pending and process.returncode:

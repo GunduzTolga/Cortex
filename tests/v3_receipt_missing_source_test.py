@@ -90,6 +90,20 @@ class MissingReceiptSourceViewTest(unittest.TestCase):
         self.assertIn(f'[[{gone}]]', self.views())
         self.assertNotIn('file missing on disk', self.views())
 
+    def test_a_path_placeholder_is_plain_text_in_both_views_only(self):
+        # From AvenoxBeyin 3.29.0 (#1585), MIT License, Copyright (c) 2026 Avenox: Obsidian reads the
+        # <proje> of projects/<proje>/ as an open HTML tag, and the view's layout breaks after it.
+        summary = ('projects/<proje>/ and `projects/<proje>/` plus <br> and [[notes/task]], projects/<proje adı>/'
+                   ' then `unmatched projects/<other>/')
+        source = self.receipt('synthetic-placeholder', summary)
+        original = (self.vault / source).read_bytes()
+        expected = (summary.replace('<proje>', '&lt;proje&gt;', 1).replace('<proje adı>', '&lt;proje adı&gt;')
+                    .replace('<other>', '&lt;other&gt;'))
+        for _ in range(2):
+            self.assertEqual(self.engine.sync()['status'], 'succeeded')
+            self.assertEqual(self.views().count(expected), 2, self.views())
+            self.assertEqual((self.vault / source).read_bytes(), original)
+
     def test_a_receipts_listing_error_keeps_the_links(self):
         # A listing that fails for a moment must not rewrite every view as missing and back.
         source = self.receipt('synthetic-listing', 'Listing outcome.')

@@ -54,7 +54,12 @@ WARM_NAME = "passages-warm.json"
 # A pool the cache file could not take is built again after this long, not after every change.
 WARM_RETRY_SECONDS = 86400
 CACHE_VERSION = 1
-CACHE_MAX_BYTES = 64 * 1024 * 1024
+# The index of a vault of eight or nine thousand notes passes 64 MiB. A cache that is refused leaves
+# every prompt to start the index again. From AvenoxBeyin 3.28.0, MIT License, Copyright (c) 2026 Avenox.
+CACHE_MAX_BYTES = 128 * 1024 * 1024
+# From this many records on the cache is written as ASCII: one emoji in a heading would widen the
+# whole text a prompt decodes to four bytes a character.
+CACHE_ESCAPE_RECORDS = 1024
 MAX_EXCLUDES = 64
 # Tokenising budget per call for records the cache does not know yet. At least one record
 # is always processed, so progress is guaranteed on any machine.
@@ -268,10 +273,15 @@ def _write_cache(path, blob):
     """True when the cache was written."""
     temporary = None
     try:
-        data = json.dumps(blob, ensure_ascii=False, separators=(",", ":"))
+        # Measured in bytes, as _read_cache does: a cache over the limit is refused by every read.
+        escape = len(blob.get("records", ())) >= CACHE_ESCAPE_RECORDS
+        data = json.dumps(blob, ensure_ascii=escape, separators=(",", ":")).encode("utf-8")
+        if escape and len(data) > CACHE_MAX_BYTES:
+            del data  # the escapes alone may be what does not fit
+            data = json.dumps(blob, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         if len(data) > CACHE_MAX_BYTES or path.is_symlink():
             return False
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, prefix=".passages-",
+        with tempfile.NamedTemporaryFile("wb", dir=path.parent, prefix=".passages-",
                                          suffix=".tmp", delete=False) as handle:
             temporary = handle.name
             os.chmod(temporary, 0o600)
