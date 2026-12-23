@@ -107,23 +107,27 @@ export function claudeStatus(text: string): { signedIn: boolean | null; detail: 
   }
 }
 
-/** What `codex login status` says. */
-export function codexStatus(text: string): { signedIn: boolean | null; detail: string | null } {
+/**
+ * What `codex login status` says. Its sentence for a key was changed ("Logged in using an API key" until 0.17x, "API key
+ * configured" in 0.180, seen on 23 December), and the window then called a tool with a good key unknown; so where no
+ * sentence is known its exit code is taken: 0 only when it is signed in.
+ */
+export function codexStatus(text: string, code: number | null = null): { signedIn: boolean | null; detail: string | null } {
   if (/not logged in/i.test(text)) return { signedIn: false, detail: null };
   if (/logged in using chatgpt/i.test(text)) return { signedIn: true, detail: 'ChatGPT' };
-  if (/logged in using an? api key/i.test(text)) return { signedIn: true, detail: 'API key' };
-  if (/logged in/i.test(text)) return { signedIn: true, detail: null };
+  if (/logged in using an? api key|api key configured - /i.test(text)) return { signedIn: true, detail: 'API key' };
+  if (/logged in/i.test(text) || code === 0) return { signedIn: true, detail: null };
   return { signedIn: null, detail: null };
 }
 
-/** One of the tool's own commands, its output, or null when it would not answer in time. */
-function ask(id: CliId, args: string[]): Promise<string | null> {
+/** One of the tool's own commands: its output, null when it would not answer in time, and its exit code. */
+function ask(id: CliId, args: string[]): Promise<{ text: string | null; code: number | null }> {
   const program = programOf(id);
-  if (!program) return Promise.resolve(null);
+  if (!program) return Promise.resolve({ text: null, code: null });
   return new Promise((resolve) => {
     execFile(program.command, [...program.args, ...args], { cwd: os.homedir(), env: childEnv(program.env), timeout: STATUS_TIMEOUT, windowsHide: true, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
       const text = `${stdout ?? ''}\n${stderr ?? ''}`.trim();
-      resolve(err && !text ? null : text);
+      resolve({ text: err && !text ? null : text, code: err ? (typeof err.code === 'number' ? err.code : null) : 0 });
     });
   });
 }
@@ -190,8 +194,11 @@ async function statusNow(tool: (typeof TOOLS)[number]): Promise<CliAuth> {
   const keyUsable = keptReadable(tool.id) || Boolean(variable && process.env[variable]);
   // A key kept here is what the chat starts the tool with: said first.
   if (tool.key === 'cortex' && keptHere(tool.id) && keptReadable(tool.id)) return { ...base, signedIn: true, detail: 'API key' };
-  if (tool.id === 'claude') return { ...base, ...claudeStatus((await ask('claude', ['auth', 'status', '--json'])) ?? '') };
-  if (tool.id === 'codex') return { ...base, ...codexStatus((await ask('codex', ['login', 'status'])) ?? '') };
+  if (tool.id === 'claude') return { ...base, ...claudeStatus((await ask('claude', ['auth', 'status', '--json'])).text ?? '') };
+  if (tool.id === 'codex') {
+    const { text, code } = await ask('codex', ['login', 'status']);
+    return { ...base, ...codexStatus(text ?? '', code) };
+  }
   return { ...base, signedIn: keyUsable, detail: keyUsable ? 'API key' : null };
 }
 
