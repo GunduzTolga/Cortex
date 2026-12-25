@@ -96,7 +96,7 @@ okunan cümlelerden ve ağla gelen 64 sıradan konuşma anından (FLEURS) olmas�
 0,1 saniye sürer.
 
 Zor seçilmiş 16 yapay kişi (MMS, dfki ve aksanlı LibriTTS-R sesleri; "Hey Pıyn", "Ey Payn", "He Pan" gibi söyleyişler;
-yarısında 8 kHz bant). Öğretme sessiz odada, ölçü temiz, kısık, yankılı, fanlı ve konuşmalı odalarda:
+altısında Bluetooth kulaklık gibi dar bant). Öğretme sessiz odada, ölçü temiz, kısık, yankılı, fanlı ve konuşmalı odalarda:
 
 | | Öğretmeden | Öğretince |
 | --- | --- | --- |
