@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
+import { ASKED_AS, type RehearsalAsk } from '../shared/rehearsal';
 import type { AppNotice, AppUpdate, BootstrapPayload, WindowSettings } from '../shared/api';
 import { onSettingsUnsaved, readSettings, settingsUnreadable, settingsUnsaved, tidyName, updateSettings } from './services/settings';
 import { applyTheme } from './services/theme';
@@ -28,6 +29,7 @@ import * as vaultNotes from './services/vaultNotes';
 import { installUpdate, onUpdateTrouble, pendingUpdate, quietFile, startUpdates, updatesSwitchedOn, updatesWanted } from './services/updater';
 import * as meeting from './services/meeting';
 import { callMicrophone, isMicWindow, meetingSound } from './services/micWindow';
+import * as rehearsal from './services/rehearsal';
 import * as voiceCall from './services/voiceCall';
 
 /**
@@ -346,6 +348,7 @@ export function registerIpc(): void {
   // The voice call (services/voiceCall.ts, shared/voiceCall.ts): the wake listener rests while it holds the microphone.
   handle('voiceCall:start', () => {
     if (meeting.inMeeting()) throw new Error('A meeting is being written down: finish it first.');
+    rehearsal.endRehearsal();
     try {
       voiceCall.startVoiceCall(
         setup.voiceCallLaunch(),
@@ -371,6 +374,29 @@ export function registerIpc(): void {
     if (typeof text === 'string' && typeof number === 'number') voiceCall.sayInVoiceCall(text, number, language === 'en' ? 'en' : 'tr');
   });
   handle('voiceCall:hush', () => voiceCall.hushVoiceCall());
+  // "Sesi dene" (services/rehearsal.ts, shared/rehearsal.ts): the wake listener rests while it holds the microphone,
+  // or "Hey Pyn" said to try it would open yakala's window too.
+  handle('rehearsal:start', () => {
+    if (meeting.inMeeting()) throw new Error('A meeting is being written down: finish it first.');
+    if (voiceCall.inVoiceCall()) throw new Error('A voice call is going on: end it first.');
+    try {
+      rehearsal.startRehearsal(
+        setup.voiceCallLaunch('deneme'),
+        callMicrophone,
+        (event) => {
+          if (event.type === 'ended') callHoldsMicrophone(voiceCall.inVoiceCall() || meeting.inMeeting());
+          broadcast('rehearsal:event', event);
+        },
+        () => readSettings().language === 'en',
+      );
+    } finally {
+      callHoldsMicrophone(rehearsal.inRehearsal());
+    }
+  });
+  handle('rehearsal:ask', (what) => {
+    if (typeof what === 'string' && Object.hasOwn(ASKED_AS, what)) rehearsal.askRehearsal(what as RehearsalAsk);
+  });
+  handle('rehearsal:end', () => rehearsal.endRehearsal());
   // A meeting written down (services/meeting.ts, shared/meeting.ts): the wake listener rests while it is recorded.
   meeting.onMeeting(
     (status) => broadcast('meeting:event', status),
@@ -380,6 +406,7 @@ export function registerIpc(): void {
   handle('meeting:status', () => meeting.meetingStatus());
   handle('meeting:start', (name, prefs) => {
     if (voiceCall.inVoiceCall()) throw new Error('A voice call is going on: end it first.');
+    rehearsal.endRehearsal();
     meeting.startMeeting(name, prefs, () => setup.voiceCallLaunch('toplanti'), meetingSound);
   });
   handle('meeting:models', (tool) => meeting.meetingModels(tool));

@@ -4062,6 +4062,154 @@ class MeetTest(unittest.TestCase):
         self.assertEqual([one['olay'] for one in events], ['yukleniyor', 'hata', 'bitti'])
 
 
+class RehearseTest(unittest.TestCase):
+    """The settings' "Sesi dene" (`--deneme`): the wake phrase tried, a sentence written, and the phrase learnt
+    from the person's own voice, with the microphone, the models and the clock stood in for."""
+
+    setUp0 = ServeTest.setUp
+    send, until, quiet, pause, until_asked = ServeTest.send, ServeTest.until, ServeTest.quiet, ServeTest.pause, ServeTest.until_asked
+    wait_for = ServeTest.wait_for
+
+    def setUp(self):
+        self.setUp0()
+        test = self
+
+        class Net:
+            """Knows a moment by one number; taught, it is as sure of the phrase as `after` says."""
+            born, last, taught, after, spoils = 0.0, 0.0, None, 9.0, False
+
+            def inside(self, sound):
+                return sound.name
+
+            def weigh(self, inside, last):
+                if inside == 'laf':
+                    return 9.0 if last and self.spoils else -9.0
+                return last if last else {'iyi': 9.0, 'zor': -1.0}[inside]
+
+            def learn(self, phrase, talk):
+                test.learnt = (phrase, talk)
+                return self.after
+
+            def keep(self, last, **about):
+                self.last, self.taught, test.kept = last, 123.0, about
+
+            def forget(self):
+                self.last, self.taught = 0.0, None
+        self.net, self.kept = Net(), None
+        self.hey = types.SimpleNamespace(net=self.net, features=lambda sound: sound)
+        self.helper.open_ear = lambda: True
+        self.wake.at, self.wake.silent, self.wake.voice, self.wake.voiced = 0, 16000, None, 0
+        self.wake.heard = lambda seen=None: None
+
+    def rehearse(self, _until='yazar', **config):
+        def lines():
+            while True:
+                line = self.lines.get()
+                if line is None:
+                    return
+                yield line
+        self.thread = threading.Thread(target=self.helper.rehearse, args=(Path(self.tmp.name) / 'state', dict(ses.DEFAULTS, **config), lines()), daemon=True)
+        self.thread.start()
+        self.addCleanup(lambda: (self.send('kapat'), self.hold.set(), self.thread.join(5)))
+        return self.until(_until)
+
+    def say(self, name, seconds=0.8, sure=0.7):
+        """Someone says it into the microphone, and pauses."""
+        self.wake.looks = [(Sound(name), sure, 0.3)]
+        self.assertTrue(self.wait_for(lambda: not self.wake.looks), 'looked at')
+        self.wake.voice, self.wake.silent = (0, int(seconds * 16000)), 16000
+
+    def test_the_phrase_is_tried_before_the_writing_model_has_loaded(self):
+        gate, load = threading.Event(), self.helper.load_model
+        self.helper.load_model = lambda *args: gate.wait(5) and load(*args)
+        self.addCleanup(gate.set)
+        first = self.rehearse('hazir', mikrofon='Kulaklık')
+        self.assertEqual((first['soz'], first['ogretildi']), (True, None))
+        self.send('soz')
+        self.assertEqual(self.until('dinliyor')['ne'], 'soz')
+        self.say('zor', sure=0.7)
+        tried = self.until('soz')
+        self.assertEqual((tried['puan'], tried['acar']), (0.27, False), 'how surely, and that the window would stay shut')
+        self.say('iyi')
+        self.assertEqual((self.until('soz')['acar'], self.asked), (True, []), 'Whisper writes nothing for it')
+        self.send('yaz')
+        self.assertIsNone(self.until('dinliyor')['ne'], 'the writing model is not there yet')
+        gate.set()
+        self.until('yazar')
+
+    def test_a_sentence_is_written_once_and_the_microphone_let_go(self):
+        self.written['cumle'] = 'Yarın toplantı var.'
+        self.rehearse()
+        self.send('yaz')
+        self.assertEqual(self.until('dinliyor')['ne'], 'yaz')
+        self.recorder.speak('cumle')
+        self.pause()
+        self.until('yaziliyor')
+        self.assertEqual(self.until('metin')['metin'], 'Yarın toplantı var.')
+        self.assertIsNone(self.recorder.stream)
+        self.send('yaz')
+        self.until('dinliyor')
+        self.pause(12.5)
+        self.assertEqual(self.until('metin')['neden'], 'sessiz', 'nobody spoke')
+
+    def teach(self):
+        self.send('ogren')
+        self.assertEqual(self.until('dinliyor')['ne'], 'ogren')
+        for number in range(1, ses.HEY_LESSONS + 1):
+            self.say('zor')
+            sample = self.until('ornek')
+            self.assertEqual((sample['no'], sample['gerek']), (number, ses.HEY_LESSONS))
+        self.assertTrue(self.wait_for(lambda: not self.wake.running), 'the microphone rests until the person goes on')
+        self.send('siradan')
+        self.until('dinliyor')
+        self.wake.looks = [(Sound('laf'), 0.85, 0.3)]
+        self.assertTrue(self.wait_for(lambda: not self.wake.looks))
+        self.wake.voiced = 5 * 16000
+        self.assertEqual(self.until('siradan')['sn'], 5.0)
+        self.wake.voiced = int(13 * 16000)
+        return self.until('ogrendi')
+
+    def test_a_persons_own_phrase_is_learnt_from_six_and_their_ordinary_words(self):
+        self.rehearse()
+        done = self.teach()
+        self.assertEqual((done['once'], done['sonra'], done['kac'], done['kaydedildi'], done['ogretildi']), (0, 6, 6, True, 123.0))
+        self.assertEqual(self.learnt, (['zor'] * 6, ['laf']))
+        self.assertEqual(self.kept, {'once': 0, 'sonra': 6, 'kac': 6}, 'numbers only: no sound is kept')
+        self.send('soz')
+        self.until('dinliyor')
+        self.say('zor')
+        self.assertTrue(self.until('soz')['acar'], 'recognised from now on')
+        self.send('unut')
+        self.until('unutuldu')
+        self.assertIsNone(self.net.taught)
+
+    def test_what_would_open_the_window_over_their_ordinary_words_is_not_kept(self):
+        self.net.spoils = True
+        self.rehearse()
+        done = self.teach()
+        self.assertEqual((done['kaydedildi'], self.kept, done['ogretildi']), (False, None, None))
+
+    def test_a_sentence_or_a_cough_is_no_lesson(self):
+        self.rehearse()
+        self.send('ogren')
+        self.until('dinliyor')
+        self.say('laf', seconds=3.0)
+        self.assertEqual(self.until('ornek')['neden'], 'uzun')
+        self.say('laf', seconds=0.1)
+        self.assertEqual(self.until('ornek')['neden'], 'kisa')
+        self.send('siradan')
+        self.assertIsNone(self.until('dinliyor')['ne'], 'not before the phrase was said enough')
+
+    def test_where_the_phrase_cannot_be_tried_a_sentence_still_can(self):
+        self.hey = None
+        self.assertFalse(self.rehearse('hazir')['soz'])
+        self.until('yazar')
+        self.send('soz')
+        self.assertIsNone(self.until('dinliyor')['ne'])
+        self.send('yaz')
+        self.assertEqual(self.until('dinliyor')['ne'], 'yaz')
+
+
 class ConverseTest(unittest.TestCase):
     """The desktop app's voice call (`--sohbet`): the app's sound in, what was said out after each pause,
     with the microphone, Whisper and the clock stood in for as ServeTest has them."""
@@ -4609,6 +4757,34 @@ class RecorderTest(unittest.TestCase):
         self.assertLess(net.score(self.np.zeros((net.frames, net.size), dtype='float32')), 0.5)
         self.assertLess(net.score(self.np.tile(net.mean, (net.frames, 1))), 0.5)
         self.assertEqual((len(net.nets), net.mean.shape, float(net.spread.min()) > 0), (3, (512,), True))
+
+    def test_a_voice_is_learnt_kept_read_again_and_forgotten(self):
+        np, own = self.np, Path(self.tmp.name) / 'state' / 'ses' / ses.HEY_OWN
+        logged, rng = [], np.random.default_rng(4)
+        self.helper.log = logged.append
+        net, other = self.helper.HeyNet(own), self.helper.HeyNet(own)
+        voice = net.mean + net.spread * rng.normal(0, 1, (net.frames, net.size))
+        phrase = [voice + net.spread * rng.normal(0, 0.2, voice.shape) for _ in range(6)]
+        talk = [net.mean + net.spread * rng.normal(0, 1, voice.shape) for _ in range(8)]
+        before = [net.score(one) for one in phrase]
+        self.assertLess(max(before), 0.7, 'not recognised as it came')
+        last = net.learn([net.inside(one) for one in phrase], [net.inside(one) for one in talk])
+        self.assertEqual([net.score(one) for one in phrase], before, 'learning alone changes nothing')
+        net.keep(last, once=0, sonra=6, kac=6)
+        self.assertGreater(min(net.score(one) for one in phrase), 0.7)
+        self.assertLess(max(net.score(one) for one in talk), 0.7)
+        self.assertGreater(other.score(phrase[0]), 0.7, 'the listener, running all the while, takes it up by itself')
+        self.assertEqual(set(json.loads(own.read_text(encoding='utf-8'))), {'surum', 'ag', 'at', 'sayilar', 'once', 'sonra', 'kac'})
+        self.assertIsNotNone(net.taught)
+        net.forget()
+        self.assertEqual((own.exists(), net.score(phrase[0]), other.score(phrase[0]), other.taught), (False, before[0], before[0], None))
+        net.keep(last)
+        said = json.loads(own.read_text(encoding='utf-8'))
+        own.write_text(json.dumps(dict(said, ag='baska-ag')), encoding='utf-8')
+        self.assertEqual(self.helper.HeyNet(own).score(phrase[0]), before[0], 'taught to other networks: not used')
+        own.write_text('{bozuk', encoding='utf-8')
+        self.assertEqual(self.helper.HeyNet(own).score(phrase[0]), before[0])
+        self.assertTrue(any('öğretilmemiş gibi' in line for line in logged))
 
     def test_a_click_is_not_speech_and_nothing_said_is_kept_whole(self):
         recorder = self.helper.Recorder(dict(ses.DEFAULTS))

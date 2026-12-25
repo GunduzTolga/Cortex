@@ -2464,6 +2464,8 @@ class VoiceLink:
         # hears, 'sorun' with why ('mikrofon', 'sessiz', 'model') and a sentence, 'kapali'; None
         # until it says.
         self.wake, self.wake_problem, self.wake_message = None, None, ''
+        # Which microphone it hears by, and who holds it: 'uygulama' (Cortex) or 'yardimci' (Python).
+        self.wake_microphone, self.wake_holder = '', None
         # The wake phrase heard and not yet confirmed (the helper's 'duydu'): 'bakiyor' while Whisper
         # checks it, 'hazirlaniyor' while its model still loads; None once a window opened for it or
         # it was not the phrase. And what kind of trouble kept the model from loading ('hata', `tur`).
@@ -2490,8 +2492,11 @@ class VoiceLink:
             durum = event.get('durum') if event.get('durum') in ('dinliyor', 'sorun', 'kapali') else None
             problem = event.get('neden') if durum == 'sorun' and event.get('neden') in ('mikrofon', 'sessiz', 'model') else None
             message = str(event.get('mesaj') or '')[:200] if durum == 'sorun' else ''
-            changed = (durum, problem, message) != (self.wake, self.wake_problem, self.wake_message)
-            self.wake, self.wake_problem, self.wake_message = durum, problem, message
+            microphone = str(event.get('mikrofon') or '')[:120] if durum == 'dinliyor' else ''
+            holder = event.get('tutan') if durum == 'dinliyor' and event.get('tutan') in ('uygulama', 'yardimci') else None
+            said = (durum, problem, message, microphone, holder)
+            changed = said != (self.wake, self.wake_problem, self.wake_message, self.wake_microphone, self.wake_holder)
+            self.wake, self.wake_problem, self.wake_message, self.wake_microphone, self.wake_holder = said
             return changed
         if kind == 'hazir':
             self.ready, self.what, self.error, self.wait, self.progress = True, event.get('aciklama') or '', '', self.FIRST_WAIT, None
@@ -3830,7 +3835,8 @@ def listen_windows(vault, state, spec=None, mutex_name=LISTENER_MUTEX, stop_name
                                  mb=mb, toplam=total, duydu=link.candidate if wake else None,
                                  uyandirma=wake and link.listens(),
                                  uyandirma_sorun=link.wake_problem if wake else None,
-                                 uyandirma_mesaj=link.wake_message if wake else '', **key)
+                                 uyandirma_mesaj=link.wake_message if wake else '',
+                                 mikrofon=link.wake_microphone if wake else '', tutan=link.wake_holder if wake else None, **key)
         except Exception:
             pass
     say_voice()

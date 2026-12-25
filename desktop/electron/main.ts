@@ -17,6 +17,7 @@ import { startVaultSync, syncBeforeQuit } from './services/vaultSync';
 import { startTailnet } from './services/tailnet';
 import { startMicrophoneWord, stopMicrophoneWord } from './services/microphone';
 import { startMicCapture, stopMicCapture } from './services/micWindow';
+import { endRehearsal } from './services/rehearsal';
 import { endVoiceCall } from './services/voiceCall';
 import { inMeeting, leaveMeeting, onMeetingNotice } from './services/meeting';
 import { keepStartWithWindows, listeningNow, startTray, trayNotice } from './services/tray';
@@ -690,6 +691,7 @@ app.on('before-quit', (event) => {
   stopBrowserLink();
   stopMicrophoneWord();
   endVoiceCall();
+  endRehearsal();
   leaveMeeting();
   stopMicCapture();
   stopWatching();

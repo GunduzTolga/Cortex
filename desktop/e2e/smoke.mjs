@@ -450,6 +450,48 @@ elif args[:2] == ['ses', 'sohbet']:
             break
     talk.write('bitti\n')
     talk.close()
+elif args[:2] == ['ses', 'deneme']:
+    # "Sesi dene" (the helper's rehearse): each thing tried is answered at once; what it is sent goes to deneme.log.
+    def say(**event):
+        sys.stdout.write(json.dumps(event, ensure_ascii=False) + '\n')
+        sys.stdout.flush()
+    tried = open(os.path.join(folder, 'deneme.log'), 'a', encoding='utf-8')
+    learnt = os.path.join(folder, 'ogretildi')
+    say(olay='yukleniyor', mikrofon=None)
+    say(olay='hazir', soz=True, ogretildi=1790000000 if os.path.exists(learnt) else None)
+    say(olay='yazar', aciklama='small (işlemci)')
+    heard = 0
+    for line in sys.stdin:
+        word = json.loads(line)
+        if 'ses' in word:
+            heard += 1
+            if heard == 1:
+                tried.write('ses\n')
+            if heard % 5 == 0:
+                say(olay='seviye', deger=0.6)
+            continue
+        name = word.get('komut')
+        tried.write(str(name) + '\n')
+        tried.flush()
+        if name in ('soz', 'yaz', 'ogren', 'siradan', 'dur'):
+            say(olay='dinliyor', ne=None if name == 'dur' else name)
+        if name == 'soz':
+            say(olay='soz', puan=0.97, acar=True, sn=0.7)
+            say(olay='soz', puan=0.41, acar=False, sn=0.7)
+        elif name == 'ogren':
+            for number in range(1, 7):
+                say(olay='ornek', no=number, gerek=6, acar=number > 4)
+        elif name == 'siradan':
+            say(olay='siradan', sn=12.0, gerek=12.0)
+            open(learnt, 'w').close()
+            say(olay='ogrendi', once=2, sonra=6, kac=6, kaydedildi=True, ogretildi=1790000000)
+        elif name == 'yaz':
+            say(olay='yaziliyor')
+            say(olay='metin', metin='Yarın toplantı var.')
+        elif name == 'kapat':
+            break
+    tried.write('bitti\n')
+    tried.close()
 elif args[:2] == ['ses', 'toplanti']:
     # A meeting (the helper's meet): a line of the person's once a second of their sound has come; over, it ends.
     def say(**event):
@@ -479,7 +521,8 @@ elif args[:1] == ['toplanti']:
 elif args[:1] == ['ses']:
     print(json.dumps({'kurulu': True, 'acik': True, 'uyandirma': False, 'otomatik_dinle': True, 'motor': 'vulkan',
                       'model': 'large-v3-turbo (ekran kartı, Vulkan)', 'komutlar': commands, 'adla_kaydet': ['gönder', 'tamam'], 'uyandirma_sozu': phrase,
-                      'sohbet': True, 'toplanti': True, 'dogal_ses': natural_status()}, ensure_ascii=False))
+                      'sohbet': True, 'toplanti': True, 'deneme': True, 'ogretildi': 1790000000 if os.path.exists(os.path.join(folder, 'ogretildi')) else None,
+                      'dogal_ses': natural_status()}, ensure_ascii=False))
 else:
     print('bilinmeyen komut', file=sys.stderr)
     sys.exit(2)
@@ -1257,6 +1300,31 @@ if (process.platform === 'win32' && (await page.evaluate(() => window.cortex.set
     'allowed, it is turned on with the engine’s own setting, and the leave is kept',
     (await soon(() => fs.readFileSync(askedLog, 'utf8').includes('ses ayar --uyandirma ac'))) &&
       (await page.waitForFunction(async () => (await window.cortex.bootstrap()).settings.wakeConsent === true, null, { timeout: 5_000 }).then(() => true, () => false)),
+  );
+  /*
+    "Sesi dene" (src/ui/VoiceTest.tsx): the microphone (Chromium's stand-in, through the hidden recording window) is heard,
+    the phrase tried, then taught in the person's own voice, and a sentence written. Closed, its helper ends.
+  */
+  const tryLog = () => (fs.existsSync(path.join(path.dirname(askedLog), 'deneme.log')) ? fs.readFileSync(path.join(path.dirname(askedLog), 'deneme.log'), 'utf8').trim().split(/\r?\n/) : []);
+  await page.locator('[data-setup-voice-test]').scrollIntoViewIfNeeded();
+  await page.locator('[data-setup-voice-test]').click();
+  await page.locator('[data-voice-test-phrase]:not([disabled])').click();
+  check(
+    'the voice is tried from the settings: "Hey Pyn" says how surely it was recognised, and how many would open the window',
+    (await shownSoon(page.locator('[data-voice-test-try="shut"]', { hasText: '%41' }), 20_000)) && (await page.locator('[data-voice-test-try="opens"]').count()) === 1,
+  );
+  await page.locator('[data-voice-test-phrase]').click();
+  await page.locator('[data-voice-test-teach]').click();
+  await page.locator('[data-voice-test-read]').click();
+  check('said six times and a text read, the phrase is learnt from the person’s own voice', await shownSoon(page.locator('[data-voice-test-learnt="true"]'), 10_000));
+  await page.locator('[data-voice-test-write]').click();
+  check('a sentence said is shown as it was written', await shownSoon(page.locator('[data-voice-test-written]', { hasText: 'Yarın toplantı var.' }), 10_000));
+  await shoot('07g-voice-test.png');
+  await page.keyboard.press('Escape');
+  check(
+    'its microphone was given to the helper, which ends as the window closes, and the settings say it was taught',
+    (await soon(() => tryLog().at(-1) === 'bitti')) && tryLog().includes('ses') && (await page.locator('[data-voice-test-window]').count()) === 0 && (await shownSoon(page.locator('[data-setup-note="voice-test"]', { hasText: /own voice|kendi sesinle/ }), 10_000)),
+    tryLog().join(' '),
   );
   // Pyn's own voice: named with its license, installed by the engine's own job, a man's voice chosen, and taken away.
   const natural = page.locator('[data-setup-natural]');

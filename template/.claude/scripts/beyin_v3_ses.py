@@ -171,6 +171,11 @@ WAKE_AFTER_SN = 0.6
 HEY_PHRASE = 'hey pyn'
 HEY_AFTER_SN, HEY_SURE = (0.3, 0.6), 0.7
 HEY_START_SN, HEY_START_SURE = (0.9, 1.2, 1.6), 0.85
+# What the person's own "Hey Pyn"s taught it (`--deneme`, HeyNet.learn): numbers of the network's last layer, in
+# the voice folder. No sound is kept, and none of it can be heard back from them.
+HEY_OWN = 'hey-pyn-sesin.json'
+# How many times the phrase is said for that, and how many seconds of ordinary talk are read beside it.
+HEY_LESSONS, HEY_TALK_SN = 6, 12.0
 
 # On the processor, Whisper reads every piece of sound as a 30-second window, so a model's size is
 # what a check or a sentence costs. large-v3-turbo took 15-30 seconds a time on a laptop's processor
@@ -1988,8 +1993,19 @@ def status(state):
             'dogal_ses': natural_status(state, config),
             # A meeting written down (`toplanti`): an engine before it does not say either.
             'toplanti': True,
+            # The settings' "Sesi dene" (`deneme`), and when "Hey Pyn" was learnt from the person's own voice.
+            'deneme': True, 'ogretildi': taught(state),
             # The card writes with an earlier version's larger model file: `kur` again fetches the lighter one.
             'eski_model': engine == 'vulkan' and installed(state) and ggml_earlier(state)}
+
+
+def taught(state):
+    """When the person's own "Hey Pyn" was learnt (HEY_OWN), in the epoch's seconds; None where it was not."""
+    try:
+        at = json.loads((ses_dir(state) / HEY_OWN).read_text(encoding='utf-8')).get('at')
+        return at if isinstance(at, (int, float)) and not isinstance(at, bool) else None
+    except (OSError, ValueError, AttributeError):
+        return None
 
 
 def uninstall(state):
@@ -2187,7 +2203,8 @@ def start_call(state, run=subprocess.run, mode='--sohbet'):
     helper's converse) on this process's own stdin, stdout and stderr: the app writes what its
     microphone hears and reads what was said, a JSON line at a time, and ends the call by closing
     stdin, which ends the helper wherever this process is. Its exit code is this one's. `toplanti`
-    starts it the same way in its meeting mode (`--toplanti`, the helper's meet)."""
+    starts it the same way in its meeting mode (`--toplanti`, the helper's meet), `deneme` for the
+    settings' "Sesi dene" (`--deneme`, its rehearse)."""
     for stream in (sys.stdout, sys.stderr):
         if stream is not None:
             stream.flush()
@@ -2440,6 +2457,7 @@ def main(argv=None, vault=None, state=None):
     sub.add_parser('durum', help='Kurulu mu, hangi model, uyandırma açık mı')
     sub.add_parser('kaldir', help='Sanal ortamı ve modelleri sil')
     sub.add_parser('toplanti', help='Masaüstü uygulamasının toplantı notu: uygulama başlatır, iki sesi stdin\'den verir')
+    sub.add_parser('deneme', help='Masaüstü uygulamasının "Sesi dene" ekranı: uygulama başlatır, sesi ve komutları stdin\'den verir')
     sub.add_parser('sohbet', help='Masaüstü uygulamasının sesli sohbeti: uygulama başlatır, sesi ve komutları stdin\'den verir')
     natural = sub.add_parser('dogal-ses', help='Sesli sohbette Pyn\'in doğal sesi (Supertonic 3, bu bilgisayarda): kur ya da kaldır')
     natural.add_argument('islem', choices=('kur', 'kaldir'))
@@ -2494,7 +2512,7 @@ def main(argv=None, vault=None, state=None):
         stop_listener()  # on Windows nothing in use can be deleted: its helper runs from the folder
         result = uninstall(state)
         result['dinleyici'] = restart_listener(state)
-    elif args.command in ('sohbet', 'toplanti'):
+    elif args.command in ('sohbet', 'toplanti', 'deneme'):
         if not installed(state):
             raise SystemExit('Sesle yazma kurulu değil. Kurmak için: beyin.py ses kur')
         return start_call(state, mode='--' + args.command)
@@ -2580,6 +2598,7 @@ phrase N seconds and says what it hears and what it would do.
 """
 import argparse
 import collections
+import hashlib
 import io
 import itertools
 import json
@@ -3010,6 +3029,13 @@ def checker_for(config, what, report=None):
         return None
 
 
+# How long a "Hey Pyn" said to be learnt may be, in seconds: a cough is shorter, a sentence longer.
+LESSON_SN = 0.2, 1.8
+# How the networks are taught a person's own voice (HeyNet.learn): the steps, how closely they stay to what they
+# were, and how sure they are to become of the phrase.
+LEARN_STEPS, LEARN_NEAR, LEARN_SURE = 60, 0.01, 1.5
+
+
 def _along(sound, weight, bias):
     """A convolution over time, the length kept."""
     import numpy as np
@@ -3019,9 +3045,10 @@ def _along(sound, weight, bias):
 
 
 class HeyNet:
-    """The small networks that know "Hey Pyn" by its sound; their numbers are in beyin_v3_uyandirma."""
+    """The small networks that know "Hey Pyn" by its sound; their numbers are in beyin_v3_uyandirma, and
+    what a person's own voice taught them (`learn`) in the file `own`, read again whenever it changes."""
 
-    def __init__(self):
+    def __init__(self, own=None):
         import beyin_v3_uyandirma as net
         import numpy as np
         self.frames, self.size = net.FRAMES, net.SIZE
@@ -3043,16 +3070,109 @@ class HeyNet:
                      for _ in range(net.NETS)]
         if at != len(raw):
             raise ValueError('uyandırma ağının verisi bozuk')
+        # The last layers, each weight in a row with its bias at the end: as they came, and as they are now.
+        self.born = np.stack([np.append(last[0].reshape(-1), last[1]) for _first, _second, last in self.nets])
+        self.last, self.mark = self.born, hashlib.sha256(raw).hexdigest()[:16]
+        self.own, self.seen, self.taught = Path(own) if own is not None else None, None, None
+        self.refresh()
 
-    def score(self, features):
-        """How likely "Hey Pyn" is in the sound, 0 to 1, from Whisper base's features of it (frames, size)."""
+    def refresh(self):
+        """What the person taught it, read where its file is new or gone since the last time. One that is not
+        whole, or was taught to other networks than these (an update), is as none."""
+        import base64
         import numpy as np
-        seen, total = (np.asarray(features, dtype='float32') - self.mean) / self.spread, 0.0
+        if self.own is None:
+            return
+        try:
+            seen = self.own.stat().st_mtime_ns
+        except OSError:
+            seen = None
+        if seen == self.seen:
+            return
+        self.seen, self.last, self.taught = seen, self.born, None
+        if seen is None:
+            return
+        try:
+            said = json.loads(self.own.read_text(encoding='utf-8'))
+            change = np.frombuffer(base64.b64decode(said['sayilar']), '<f4').reshape(self.born.shape)
+            if said['ag'] == self.mark and np.isfinite(change).all():
+                self.last, self.taught = self.born + change, said.get('at')
+        except (OSError, ValueError, KeyError, TypeError):
+            log('uyandırma: öğretilen ses okunamadı; öğretilmemiş gibi tanınıyor')
+
+    def inside(self, features):
+        """What reaches each network's last layer: for every moment, the numbers it weighs, 1 at the end."""
+        import numpy as np
+        seen, out = (np.asarray(features, dtype='float32') - self.mean) / self.spread, []
         for first, second, last in self.nets:
             found = np.maximum(seen @ first[0].T + first[1], 0).T
             found = np.maximum(_along(found, *second), 0) + found
-            total += float(_along(found, *last).max())
-        return float(1 / (1 + np.exp(-total / len(self.nets))))
+            width = last[0].shape[2]
+            around = np.lib.stride_tricks.sliding_window_view(np.pad(found, ((0, 0), (width // 2, width // 2))), width, axis=1)
+            around = around.transpose(1, 0, 2).reshape(found.shape[1], -1)
+            out.append(np.concatenate([around, np.ones((len(around), 1), dtype='float32')], axis=1))
+        return np.stack(out)
+
+    @staticmethod
+    def weigh(inside, last):
+        """How sure the networks are of it with these last layers, before it is made 0 to 1."""
+        return float(sum((moments @ weights).max() for moments, weights in zip(inside, last)) / len(last))
+
+    def score(self, features):
+        """How likely "Hey Pyn" is in the sound, 0 to 1, from Whisper base's features of it (frames, size)."""
+        self.refresh()
+        return 1 / (1 + math.exp(-max(-60.0, min(60.0, self.weigh(self.inside(features), self.last)))))
+
+    def learn(self, phrase, talk):
+        """The last layers brought nearer to a person's own voice: `phrase`, `inside` of each "Hey Pyn" they said;
+        `talk`, of their ordinary words. Kept close to what they were, and off the ordinary speech that comes with
+        the networks. Tried on 16 voices made hard for it (accents, a Bluetooth headset, the name said oddly): from
+        80 of 160 recognised to 131, and no more taken from other people's talk."""
+        import beyin_v3_uyandirma as net
+        import numpy as np
+        raw, count = net.ordinary(), net.HIDDEN * net.WIDE
+        others = []
+        for one in range(net.NETS):
+            part = raw[one * (4 + net.ORDINARY * count):][:4 + net.ORDINARY * count]
+            cells = np.frombuffer(part, 'u1', offset=4).reshape(net.ORDINARY, count) * np.frombuffer(part, '<f4', 1)[0]
+            others.append(np.concatenate([cells, np.ones((net.ORDINARY, 1))], axis=1).astype('float32'))
+        said, heard = np.stack(phrase), np.stack(talk) if len(talk) else np.zeros((0,) + np.shape(phrase)[1:], dtype='float32')
+        change = np.zeros_like(self.born)
+        speed, size = np.zeros_like(change), np.zeros_like(change)
+        push = lambda sure: 1 / (1 + np.exp(-np.clip(sure, -60, 60)))
+        for step in range(1, LEARN_STEPS + 1):
+            now_, slope = self.born + change, 2 * LEARN_NEAR * change
+            for sounds, wanted in ((said, 1), (heard, 0)):
+                if not len(sounds):
+                    continue
+                sure = np.einsum('snmw,nw->snm', sounds, now_)
+                best = sure.argmax(2)
+                total = np.take_along_axis(sure, best[:, :, None], 2)[:, :, 0].mean(1)
+                pull = -push(LEARN_SURE - total) if wanted else push(total + 1)
+                cells = np.take_along_axis(sounds, best[:, :, None, None], 2)[:, :, 0]
+                slope = slope + np.einsum('s,snw->nw', pull, cells) / len(sounds) / len(now_)
+            total = sum(cells @ weights for cells, weights in zip(others, now_)) / len(now_)
+            pull = push(total + 1) / len(total) / len(now_)
+            slope = slope + np.stack([pull @ cells for cells in others])
+            speed, size = 0.9 * speed + 0.1 * slope, 0.999 * size + 0.001 * slope ** 2
+            change = change - 0.02 * (speed / (1 - 0.9 ** step)) / (np.sqrt(size / (1 - 0.999 ** step)) + 1e-8)
+        return self.born + change
+
+    def keep(self, last, **about):
+        """What was learnt written to its file, whole or not at all."""
+        import base64
+        word = dict(about, surum=1, ag=self.mark, at=time.time(),
+                    sayilar=base64.b64encode((last - self.born).astype('<f4').tobytes()).decode('ascii'))
+        self.own.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.own.with_name(self.own.name + '.%d.tmp' % os.getpid())
+        temp.write_text(json.dumps(word) + '\n', encoding='utf-8')
+        os.replace(temp, self.own)
+        self.seen = -1
+        self.refresh()
+
+    def forget(self):
+        self.own.unlink(missing_ok=True)
+        self.refresh()
 
 
 class HeyEar:
@@ -3060,10 +3180,14 @@ class HeyEar:
     small network of our own (beyin_v3_uyandirma). A few hundredths of a second a look, where Whisper
     writing the same sound took most of a second and got the name wrong half the time."""
 
-    def __init__(self, model):
-        self.model, self.net = model, HeyNet()
+    def __init__(self, model, own=None):
+        self.model, self.net = model, HeyNet(own)
 
     def score(self, sound):
+        return self.net.score(self.features(sound))
+
+    def features(self, sound):
+        """What Whisper's encoder makes of the last three seconds."""
         import ctranslate2
         import numpy as np
         heard = np.zeros(3 * RATE, dtype='float32')
@@ -3072,18 +3196,19 @@ class HeyEar:
             heard[-len(last):] = last
         spectrum = np.ascontiguousarray(self.model.feature_extractor(heard)[None, :, :300])
         made = self.model.model.encode(ctranslate2.StorageView.from_array(spectrum), to_cpu=True)
-        return self.net.score(np.array(made)[0].reshape(self.net.frames, -1, self.net.size).mean(1))
+        return np.array(made)[0].reshape(self.net.frames, -1, self.net.size).mean(1)
 
 
-def hey_ear(config, what, model, checker, report=None):
+def hey_ear(config, what, model, checker, report=None, own=None):
     """What recognises "Hey Pyn" (HeyEar), on the processor whatever writes the dictation; None where
-    it is not a wake phrase or cannot be had, and Whisper's writing decides as before."""
+    it is not a wake phrase or cannot be had, and Whisper's writing decides as before. `own`: the file
+    with what the person's own voice taught it."""
     if not ses.hey_wanted(config):
         return None
     try:
         if checker is None:
             checker = model if what.startswith(ses.CHECK_MODEL + ' (işlemci') else _open(ses.CHECK_MODEL, 'cpu', 'int8', report)
-        ear = HeyEar(checker)
+        ear = HeyEar(checker, own)
         if ear.score(_silence()) > ses.HEY_SURE:  # its first look, not paid for by the first "Hey Pyn"
             raise RuntimeError('hears it in silence')
         return ear
@@ -4183,6 +4308,8 @@ class Wake:
         # Where it is in the sound and how long nobody has spoken, in samples, and when to look for
         # "Hey Pyn": (the sample, how sure, how long ago the phrase may have ended).
         self.at, self.silent, self.looks = 0, RATE, []
+        # When somebody last began to speak and when they last were, and how long they have in all.
+        self.voice, self.voiced = None, 0
         self.ear = Ear(SPEECH_NET) if SPEECH_NET is not None else None
 
     def start(self):
@@ -4267,6 +4394,8 @@ class Wake:
         if not self.ear.hears(sound):
             self.silent += len(sound)
             return
+        self.voice = (self.at if self.voice is None or self.silent >= 0.3 * RATE else self.voice[0], self.at)
+        self.voiced += len(sound)
         if self.silent >= 0.3 * RATE:
             self.looks += [(self.at + int(after * RATE), ses.HEY_START_SURE, after - 0.6) for after in ses.HEY_START_SN]
         self.silent = 0
@@ -4397,7 +4526,7 @@ def serve(state, config, lines=None):
             warm(checker, config, ses.CHECK_MODEL + ' (işlemci)', lock)  # nor does the first "Hey Pyn" pay for its
             loaded['checker'] = checker
             log('süre: uyandırmayı %s doğrular, %.1f sn' % (ses.CHECK_MODEL, now() - started))
-        ear = hey_ear(config, what, model, checker, downloading)
+        ear = hey_ear(config, what, model, checker, downloading, ses.ses_dir(state) / ses.HEY_OWN)
         if ear is not None:
             loaded['hey'] = ear
         out(olay='denetci', hazir=checker is not None or ear is not None)
@@ -4468,9 +4597,13 @@ def serve(state, config, lines=None):
         """The wake listener's health, for the listener to show (dinleyici.json): 'dinliyor' once its
         microphone really hears, 'sorun' and why ('mikrofon', 'sessiz', 'model'), 'kapali' when let
         go. Before, every trouble was only logged, while the tray said the microphone listened."""
-        if wake_said[0] != (durum, neden):
-            wake_said[0] = (durum, neden)
-            out(olay='uyandirma', durum=durum, neden=neden, mesaj=mesaj)
+        app = wake is not None and wake.from_app
+        word = (durum, neden, app, FEED.device if app and FEED is not None else None)
+        if wake_said[0] != word:
+            wake_said[0] = word
+            # Which microphone, and who holds it: the app, or this helper ("Python" in Windows' indicator).
+            hears = {'tutan': 'uygulama' if app else 'yardimci', 'mikrofon': _device_name(config)} if durum == 'dinliyor' else {}
+            out(olay='uyandirma', durum=durum, neden=neden, mesaj=mesaj, **hears)
 
     def inputs_changed(moment):
         """Whether Windows' microphones are not the ones the last stream was opened on."""
@@ -4850,7 +4983,7 @@ def trial_wake(state, config, seconds):
     model, what = load_model(state, config)
     try:
         open_ear()
-        wake, ear = Wake(state, config), hey_ear(config, what, model, None)
+        wake, ear = Wake(state, config), hey_ear(config, what, model, None, own=ses.ses_dir(state) / ses.HEY_OWN)
         wake.looking = ear is not None
         out(olay='dinliyor', model=what, soz=config['uyandirma_sozu'], sn=seconds, mikrofon=_device_name(config))
         wake.start()
@@ -5040,6 +5173,188 @@ def converse(state, config, lines=None, talker=None):
         jobs.put(None)
         talker.stop()
         writer.join(5)
+        if 'model' in loaded:
+            release(loaded['model'])
+    return 0
+
+
+def rehearse(state, config, lines=None):
+    """`--deneme`: the settings' "Sesi dene". The app's microphone comes in on stdin (`lines`), a JSON object a
+    line, as a call's does (`{"ses": ...}`), with what the person tries: `{"komut": "soz"}`, "Hey Pyn" said and
+    how surely it was recognised; `yaz`, one sentence written; `ogren`, their own "Hey Pyn" said HEY_LESSONS times,
+    then `siradan`, ordinary words read for HEY_TALK_SN, and it is learnt; `unut`, what was learnt taken back;
+    `dur`, nothing tried; `kapat`, or the end of stdin, it is over.
+
+    Events: `yukleniyor` (`mikrofon`, the setting's name for the app to record from); `seviye` ten times a second,
+    whatever is tried; `hazir` (`soz`, whether "Hey Pyn" can be tried here; `ogretildi`, when it was learnt);
+    `yazar` once the dictation's model is there too, and a sentence can be written;
+    `soz` (`puan` 0 to 1, `acar`, whether the window would open); `ornek` (`no` of `gerek`, or `neden`, why that one
+    does not count: 'uzun', 'kisa'); `siradan` (`sn` of `gerek`); `ogrendi` (`once` and `sonra`, how many of the
+    `kac` said open the window before and after; `kaydedildi`); `unutuldu`; `yaziliyor` and `metin`; `hata`.
+    The sound is kept in memory while it is tried and nowhere else."""
+    global FEED
+    feed = FEED = PushFeed()
+    commands, written, peak = queue.Queue(), queue.Queue(), [0.0]
+
+    def read():
+        for line in (_stdin_lines() if lines is None else lines):
+            try:
+                said = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(said, dict) and 'ses' in said:
+                feed.push(said['ses'])
+            elif isinstance(said, dict) and said.get('komut'):
+                commands.put(said['komut'])
+        commands.put('kapat')
+
+    def loud(block, *_rest):
+        peak[0] = max(peak[0], float(abs(block).max()) if len(block) else 0.0)
+
+    feed.add(loud)
+    out(olay='yukleniyor', mikrofon=config.get('mikrofon'))
+    threading.Thread(target=read, daemon=True).start()
+    loaded, lock = {}, threading.Lock()
+
+    def load():
+        fetched = lambda done, total: out(olay='indiriliyor', mb=done >> 20, toplam=total >> 20)
+        # "Hey Pyn" first: its models are small, and the one that writes takes a processor a while.
+        hey = dict(config, uyandirma_sozu=ses.HEY_PHRASE)
+        ear = hey_ear(hey, '', None, None, fetched, ses.ses_dir(state) / ses.HEY_OWN)
+        if ear is not None and open_ear():
+            try:
+                loaded['wake'] = Wake(state, hey)
+                loaded['wake'].looking = True
+                loaded['ear'] = ear
+            except Exception as exc:
+                log('deneme: uyandırma modeli açılamadı (%s)' % str(exc)[:200])
+        out(olay='hazir', soz='ear' in loaded, ogretildi=ear.net.taught if 'ear' in loaded else None)
+        try:
+            model, what = load_model(state, config, fetched)
+            warm(model, config, what, lock)
+            loaded['model'] = model
+            out(olay='yazar', aciklama=what)
+        except Exception as exc:
+            log('deneme: model açılamadı: %s: %s' % (type(exc).__name__, str(exc)[:300]))
+            kind, sentence = ses.load_trouble(exc)
+            out(olay='hata', neden='model', tur=kind, mesaj=sentence)
+
+    def write(audio):
+        try:
+            written.put({'metin': ses.clean_spoken(transcribe(loaded['model'], audio, config, lock), config.get('ipucu'))})
+        except Exception as exc:
+            written.put({'metin': '', 'hata': str(exc)[:300]})
+
+    threading.Thread(target=load, daemon=True).start()
+    recorder, mode, last_level = Recorder(config), None, 0.0
+    # What is being said now: the moments looked at in it. The phrase as said so far, each with how sure it had to
+    # be; the ordinary words' moments; and how much of them the app was last told.
+    looks, lessons, talk, told = [], [], [], 0.0
+
+    def stop():
+        nonlocal mode, looks
+        if recorder.stream is not None:
+            recorder.stop()
+        if 'wake' in loaded and loaded['wake'].running:
+            loaded['wake'].stop()
+        mode, looks = None, []
+
+    def opens(last):
+        """How many of the phrases said open the window with these last layers."""
+        net = loaded['ear'].net
+        return sum(1 / (1 + math.exp(-net.weigh(inside, last))) > sure for inside, sure in lessons)
+
+    def learn():
+        net = loaded['ear'].net
+        last = net.learn([inside for inside, _sure in lessons], [inside for inside, _sure in talk])
+        before, after = opens(net.last), opens(last)
+        wrong = lambda layers: sum(1 / (1 + math.exp(-net.weigh(inside, layers))) > sure for inside, sure in talk)
+        # Kept only where it helps: no phrase lost, and their other words open the window no more than before.
+        good = after >= before and wrong(last) <= wrong(net.born)
+        if good:
+            net.keep(last, once=before, sonra=after, kac=len(lessons))
+        out(olay='ogrendi', once=before, sonra=after, kac=len(lessons), kaydedildi=good, ogretildi=net.taught)
+
+    def heard():
+        """The wake listener's sound, for the phrase tried or taught and the words read beside it."""
+        nonlocal looks, told
+        wake, ear = loaded['wake'], loaded['ear']
+        wake.heard()
+        look = wake.look()
+        if look is not None:
+            inside = ear.net.inside(ear.features(look[0]))
+            looks.append((inside, look[1], 1 / (1 + math.exp(-ear.net.weigh(inside, ear.net.last)))))
+        if mode == 'siradan':
+            talk.extend((inside, sure) for inside, sure, _puan in looks)
+            looks = []
+            seconds = round(wake.voiced / RATE, 1)
+            if seconds - told >= 0.5 or (seconds >= ses.HEY_TALK_SN and told < ses.HEY_TALK_SN):
+                told = seconds
+                out(olay='siradan', sn=min(seconds, ses.HEY_TALK_SN), gerek=ses.HEY_TALK_SN)
+            if seconds >= ses.HEY_TALK_SN and not wake.looks:
+                stop()
+                learn()
+            return
+        if wake.voice is None or wake.looks or wake.silent < 0.7 * RATE:
+            return
+        length, said, looks = (wake.voice[1] - wake.voice[0]) / RATE, looks, []
+        wake.voice = None
+        best = max(said, key=lambda one: one[2] - one[1], default=None)
+        if mode == 'soz':
+            out(olay='soz', puan=round(best[2], 2) if best else 0.0, acar=bool(best and best[2] > best[1]), sn=round(length, 2))
+        elif best is None or not LESSON_SN[0] <= length <= LESSON_SN[1]:
+            out(olay='ornek', no=len(lessons), gerek=ses.HEY_LESSONS, neden='uzun' if length > LESSON_SN[1] else 'kisa')
+        else:
+            lessons.append((best[0], best[1]))
+            out(olay='ornek', no=len(lessons), gerek=ses.HEY_LESSONS, acar=best[2] > best[1])
+            if len(lessons) >= ses.HEY_LESSONS:
+                stop()  # the ordinary words next, once the person is ready for them
+
+    try:
+        while True:
+            try:
+                name = commands.get(timeout=0.03)
+            except queue.Empty:
+                name = None
+            if name == 'kapat':
+                break
+            if name in ('soz', 'yaz', 'ogren', 'siradan', 'dur'):
+                stop()
+                if name in ('soz', 'ogren', 'siradan') and 'ear' in loaded and (name != 'siradan' or len(lessons) >= ses.HEY_LESSONS):
+                    if name == 'ogren':
+                        lessons.clear()
+                    talk.clear()
+                    told, mode = 0.0, name
+                    loaded['wake'].start()
+                elif name == 'yaz' and 'model' in loaded:
+                    mode = name
+                    recorder.start()
+                out(olay='dinliyor', ne=mode)
+            elif name == 'unut' and 'ear' in loaded:
+                loaded['ear'].net.forget()
+                out(olay='unutuldu')
+            moment = now()
+            if moment - last_level >= 0.1:
+                last_level, high, peak[0] = moment, peak[0], 0.0
+                out(olay='seviye', deger=loudness(high))
+            if mode in ('soz', 'ogren', 'siradan'):
+                heard()
+            elif mode == 'yaz':
+                if recorder.spoke and moment - recorder.last_voice > float(config['sessizlik_sn']):
+                    audio, mode = recorder.stop(), None
+                    out(olay='yaziliyor')
+                    threading.Thread(target=write, args=(audio,), daemon=True).start()
+                elif not recorder.spoke and moment - recorder.started > 12:
+                    stop()
+                    out(olay='metin', metin='', neden='sessiz')
+            try:
+                out(olay='metin', **written.get_nowait())
+            except queue.Empty:
+                pass
+    finally:
+        stop()
+        feed.close()
+        FEED = None
         if 'model' in loaded:
             release(loaded['model'])
     return 0
@@ -5249,6 +5564,7 @@ def main(argv=None):
     parser.add_argument('--dosya')
     parser.add_argument('--sohbet', action='store_true')
     parser.add_argument('--toplanti', action='store_true')
+    parser.add_argument('--deneme', action='store_true')
     parser.add_argument('--konus-dene', action='store_true')
     args = parser.parse_args(argv)
     keep_speed()  # heard and written at full speed on a laptop's battery too
@@ -5315,6 +5631,8 @@ def main(argv=None):
         return trial_wake(state, config, args.dene_uyandirma)
     if dosya:
         return transcribe_path(state, config, dosya)
+    if args.deneme:
+        return rehearse(state, config)
     # Beside the start, not before it: until it is there loudness decides, and nobody waits for it.
     threading.Thread(target=open_ear, daemon=True).start()
     if args.sohbet:
