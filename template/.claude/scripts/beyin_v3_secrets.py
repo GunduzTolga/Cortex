@@ -744,7 +744,8 @@ def _custom_literals(state):
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 64 * 1024:
         raise ValueError('secret-patterns.txt must be a regular file no larger than 64 KiB')
     values = []
-    for number, raw in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+    # utf-8-sig: with Notepad's BOM the first line was another value and nothing matched it.
+    for number, raw in enumerate(path.read_text(encoding='utf-8-sig').splitlines(), 1):
         value = raw.strip()
         if not value or value.startswith('#'):
             continue

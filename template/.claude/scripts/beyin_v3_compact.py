@@ -655,6 +655,28 @@ def compact(vault, state, dry_run=False, now=None):
         return {'status': 'needs_attention', 'reason': str(exc), 'files': {}}
 
 
+_ARCHIVE_RECORD = re.compile(r'## [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC, ')
+
+
+def _open_merge(text, archive=False):
+    """Whether an unresolved git merge stands in the text. In an archive it holds a moved record; a merge
+    example quoted in moved text does not count.
+    From AvenoxBeyin 3.36.0 (#2137), MIT License, Copyright (c) 2026 Avenox."""
+    inside, middle, record = False, False, not archive
+    for line in text.splitlines():
+        if line.startswith('<<<<<<<'):
+            inside, middle, record = True, False, not archive
+        elif inside and line.rstrip() == '=======':
+            middle = True
+        elif inside and _ARCHIVE_RECORD.match(line):
+            record = True
+        elif inside and line.startswith('>>>>>>>'):
+            if middle and record:
+                return True
+            inside = False
+    return False
+
+
 def _compact_files(vault, target, configured, dry_run=False, now=None):
     now = now or datetime.now(timezone.utc)
     month = now.astimezone().strftime('%Y-%m')  # the person's month, as the cards are dated
@@ -675,6 +697,10 @@ def _compact_files(vault, target, configured, dry_run=False, now=None):
         report = {'chars': len(text), 'limit': limit}
         if not limit or len(text) <= limit:
             files[name] = dict(report, status='within_limit' if limit else 'limit_off')
+            continue
+        if _open_merge(text):
+            files[name] = dict(report, status='needs_attention',
+                               reason='unresolved git conflict markers; nothing moved, resolve the merge first')
             continue
         archive_name = f'{Path(name).stem}-{month}.md'
         archive_relative = f'{relative}/{ARCHIVE_DIRECTORY}/{archive_name}'
@@ -720,6 +746,10 @@ def _compact_files(vault, target, configured, dry_run=False, now=None):
             existing = previous.decode('utf-8') if previous is not None else None
         except UnicodeDecodeError:
             files[name] = dict(report, status='needs_attention', reason='existing archive is not UTF-8; nothing moved')
+            continue
+        if existing and _open_merge(existing, archive=True):
+            files[name] = dict(report, status='needs_attention',
+                               reason='unresolved git conflict markers in the archive; nothing moved, resolve the merge first')
             continue
         newline = result['newline'] if result else '\r\n' if '\r\n' in text else '\n'
         heading = '## ' + now.strftime('%Y-%m-%d %H:%M UTC') + ', ' + name + ', '

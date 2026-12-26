@@ -1565,6 +1565,8 @@ class MemoryStore:
         if self.read_only:
             if not self.state_dir.is_dir() or not self.database.is_file():
                 raise ValueError("read-only runtime is not initialized")
+            if os.path.exists(str(self.database) + "-journal"):
+                self._finish_cut_write()
             try:
                 with self._connect() as db:
                     binding = db.execute("SELECT value FROM metadata WHERE key='vault_root'").fetchone()
@@ -1629,6 +1631,19 @@ class MemoryStore:
         if binding and binding[0] != root:
             raise bound_elsewhere(binding[0])
         return bool(binding)
+
+    def _finish_cut_write(self):
+        """Let SQLite undo an index write that a power cut or a kill stopped halfway. A read-only connection
+        cannot roll the journal back; one read on a writable one does. A live writer's is not touched.
+        From AvenoxBeyin 3.34.0, MIT License, Copyright (c) 2026 Avenox."""
+        try:
+            db = sqlite3.connect(self.database.resolve().as_uri() + "?mode=rw", uri=True, timeout=min(0.5, self.busy_timeout))
+            try:
+                db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+            finally:
+                db.close()
+        except sqlite3.Error:
+            pass  # the read that follows says what is wrong
 
     @contextmanager
     def _connect(self):
