@@ -63,7 +63,7 @@ Durum: yapıldı (`electron/services/browserPanel.ts`, `src/chat/BrowserPane.tsx
 Durum: aşama 2a yapıldı, Claude Code için (`shared/browserAgent.ts`, `electron/services/browserAgent.ts`,
 `pageScript.ts`, `agentMcp.ts`, `agentFiles.ts`; birim testleri `tests/browserAgent.test.ts`,
 `tests/claudeChat.test.ts`; uçtan uca `e2e/smoke.mjs` "Pyn drives the browser"). Aşama 2b'de Codex ve yerel modeller
-eklendi (aşağıda); ACP araçları (OpenCode, Gemini CLI, Qwen Code) henüz yok.
+eklendi, 1.0.82'de ACP araçları (OpenCode, Gemini CLI, Qwen Code) (aşağıda).
 
 **Yol: Claude Code'un kendi denetim kanalı.** Claude Code'a ayrı bir süreç, boru ya da port verilmez. Cortex onu zaten
 `stream-json` denetim protokolüyle sürüyor; aynı kanalda:
@@ -92,11 +92,29 @@ araçları orada çalışır. Yalnız tarayıcı sohbetin yanında açıkken ver
 bağlamında yer kaplar. Resim göremeyen sunucular için `browser_screenshot` ve `browser_click_point` verilmez. Bir tur en
 çok 40 araç adımı sürer; eski adımların cevapları kısaltılarak gönderilir. Sayfa okununca gelen kutusu aracı verilmez.
 
-**ACP araçları (OpenCode, Gemini CLI, Qwen Code): henüz yok.** Bunlar MCP sunucusunu ayrı bir süreç olarak ister
-(`session/new` içinde `mcpServers`); Cortex'in kendi programını köprü olarak çalıştırmak mümkün (Electron'un
-`runAsNode` sigortası kapatılmadı). Ama bu araçlar sayfadan sonra sormaya zorlanamaz: bugün sayfa onlara ancak
-"Yine de gönder" uyarısıyla gider. Tarayıcı araçları için de aynı uyarıyı, sohbet başına bir kez soran bir kart
-gerekir. İkisi birlikte yapılacak.
+**ACP araçları (OpenCode, Gemini CLI, Qwen Code; 1.0.82).** Bunlar bir MCP sunucusunu adresinden alabiliyor
+(`initialize` cevabında `mcpCapabilities.http`). Cortex bu bilgisayarda, yalnız 127.0.0.1'de bir kapı açar
+(`electron/services/agentDoor.ts`): her programın ya da oturumun rastgele bir anahtarı vardır; `Origin` taşıyan (yani
+bir web sayfasından gelen) ve kapıyı başka bir adla çağıran istek reddedilir. Bekleyen çağrı 10 saniyede bir "sürüyor"
+der, çünkü OpenCode bir dakika ses çıkmayan çağrıyı bırakıyor; kart ise kişiyi daha uzun bekleyebilir.
+
+*OpenCode sormaya bir eklentiyle bağlanır* (`openCodePlugin.ts`). OpenCode adımlarını sormadan yapar ve ACP'den
+sordurulamaz. Cortex onu kendi eklentisiyle başlatır (`OPENCODE_CONFIG_CONTENT`); OpenCode her adımdan önce
+(`tool.execute.before`, alt ajanlarınki de) eklentiyi çağırır, eklenti Cortex'e sorar. Sohbette sayfa yoksa adım
+beklemeden sürer; varsa, yalnız bakan adımlar dışında, kişiye kart çıkar ve ret adımı durdurur. Kişinin kendi OpenCode
+ayarları, eklentileri ve kuralları yerinde kalır. Gerçek OpenCode 1.19.6 ile, sahte bir model sunucusuna karşı denendi:
+- `OPENCODE_PERMISSION={"*":"ask"}` elendi: kişinin "yasak" dediği adımı "sor"a çeviriyor.
+- Tarayıcı, oturum açılırken değil program başlarken tanıtılır. OpenCode aynı adlı MCP sunucusunu bütün oturumları için
+  bir tane tutuyor; aynı anda açılan iki oturum birbirininkini kapattı ("Not connected"). Hangi sohbetin çağırdığını
+  eklenti söyler (`_session`).
+- Eklentili ilk açılışta OpenCode kendi eklenti paketini bir kez indiriyor. Kasasında Cortex'in OpenCode eklentisi olan
+  birinde bu zaten yapılmıştır; sonraki açılış 1 saniye.
+
+*Sormaya bağlanamayan araçta* (Gemini CLI, Qwen Code; eklentisi yüklenmeyen OpenCode) sayfa okunmadan önce sohbet
+başına bir kez kart çıkar: araç, sayfadan sonra adımlarını sormayabilir. Gemini CLI ve Qwen Code gerçek programla
+denenmedi; protokolün sahte bir aracıyla denendi.
+
+Elle "Sayfayı ekle" OpenCode'da eskisi gibi uyarır; adımlar ardından yine sorulur.
 
 | Araç | Ne yapar | Sorulur mu |
 | --- | --- | --- |

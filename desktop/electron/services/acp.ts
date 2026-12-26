@@ -128,14 +128,19 @@ export function systemProxyKnown(wait = PROXY_FIRST_WAIT): Promise<void> {
  * address), so a proxy file (PAC) that sends some addresses straight is not followed for those; a program already
  * running keeps the proxy it was started with until it is started again.
  */
+/** This computer reached without a proxy, added to what the environment lists: a hook's port, a model server. */
+export function pastProxy(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const key = Object.keys(env).find((one) => /^no_proxy$/i.test(one) && env[one]) ?? 'NO_PROXY';
+  const listed = (env[key] ?? '').split(',').map((one) => one.trim()).filter(Boolean);
+  for (const local of ['localhost', '127.0.0.1', '::1']) if (!listed.some((one) => one.toLowerCase() === local)) listed.push(local);
+  return { [key]: listed.join(',') };
+}
+
 export function withSystemProxy(env: NodeJS.ProcessEnv, proxy: string | null = systemProxy): NodeJS.ProcessEnv {
   if (!proxy || env.CORTEX_NO_SYSTEM_PROXY || Object.keys(env).some((key) => PROXY_NAMES.test(key) && env[key])) return env;
   // This computer is added to the person's own list too, under the name they used: a model server here is not asked
   // for through the proxy because they listed their company's addresses (the second review, R2S-3).
-  const noProxyKey = Object.keys(env).find((key) => /^no_proxy$/i.test(key) && env[key]) ?? 'NO_PROXY';
-  const listed = (env[noProxyKey] ?? '').split(',').map((one) => one.trim()).filter(Boolean);
-  for (const local of ['localhost', '127.0.0.1', '::1']) if (!listed.some((one) => one.toLowerCase() === local)) listed.push(local);
-  return { ...env, HTTPS_PROXY: proxy, HTTP_PROXY: proxy, [noProxyKey]: listed.join(',') };
+  return { ...env, HTTPS_PROXY: proxy, HTTP_PROXY: proxy, ...pastProxy(env) };
 }
 
 export class AcpConnection {

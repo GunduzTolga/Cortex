@@ -3,10 +3,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { app } from 'electron';
 import type { CliId, ConfigOption, PermissionKind, ToolStatus } from '../../shared/chat';
-import { AcpConnection, AcpError, systemProxyKnown } from './acp';
+import { AGENT_SERVER } from '../../shared/browserAgent';
+import { AcpConnection, AcpError, pastProxy, systemProxyKnown } from './acp';
+import { type Door, doorsReady, openDoor } from './agentDoor';
+import { answerMcp } from './agentMcp';
 import { type Backend, ChatRefusal, OUTPUT_MAX, STOP_GRACE, Stopped, TITLE_MAX, type Turn, TurnFailure, cardPath, cardTextFor, cutSaid, scrubberFor, shownPath, textOf, unlessStopped, vaultWord } from './chatKit';
 import { launchFor } from './clis';
 import { keptReadable } from './keys';
+import { openCodeAsks, openCodeCard, openCodeEnv } from './openCodePlugin';
 import { readSettings } from './settings';
 
 /**
@@ -16,6 +20,11 @@ import { readSettings } from './settings';
  * Its words are recorded from OpenCode's own (14 October): thought and
  * message chunks, tool calls and their updates with locations, usage, config
  * options for the model, the mode and the effort.
+ *
+ * Pyn's browser tools (services/browserAgent.ts) go to a program that takes an MCP server at an address, by a door of
+ * Cortex's own on this computer (services/agentDoor.ts). OpenCode is given a plugin beside it that asks Cortex before each
+ * of its steps (services/openCodePlugin.ts), so that one that has read a page asks the person, as Claude Code does. A
+ * program that cannot be made to ask is let to read a page only once the person was told so and allowed it.
  */
 
 interface Conn {
@@ -28,6 +37,22 @@ interface Conn {
   /** The turns waiting for it to be ready. */
   waiting: number;
   canResume: boolean;
+  /** It takes MCP servers at an address. */
+  http: boolean;
+  /** OpenCode's one door, for its plugin and its browser tools; the others have one for each session (Seat). */
+  door: Door | null;
+  /** Told of the browser at its start (openCodeEnv): its sessions are not told again. */
+  told: boolean;
+  /** OpenCode's plugin answered: each step of its own is asked of Cortex first. */
+  hooked: boolean;
+  /** Steps the person allowed on a card (`<session> <call>`), not asked for again where the person's own rules ask too. */
+  allowed: Set<string>;
+  doors: Door[];
+}
+
+/** Whose browser a session's door is: the chat it was taken for, once one has. */
+interface Seat {
+  chatId: string | null;
 }
 
 /**
@@ -40,11 +65,13 @@ export const READY_MAX = { ms: 180_000 };
 const conns = new Map<CliId, Conn>();
 /** Each chat's session, in the program it lives in. */
 const sessions = new Map<string, { conn: Conn; sessionId: string }>();
+/** Chats let to read pages with a program that cannot be made to ask (mayRead). */
+const unheld = new Set<string>();
 /**
  * A session begun to show a new chat's model and mode before its first message (probe), taken by the next new chat of
  * its CLI rather than left unused: one at most for each CLI, so opening new chats leaves no trail of empty sessions.
  */
-const spares = new Map<CliId, { conn: Conn; sessionId: string; options: ConfigOption[] }>();
+const spares = new Map<CliId, { conn: Conn; sessionId: string; options: ConfigOption[]; seat: Seat }>();
 /** A probe going on, for each CLI. */
 const probing = new Map<CliId, Promise<ConfigOption[]>>();
 /** Each chat's settings as its program last gave them: the model a refusal was for. */
@@ -143,11 +170,20 @@ function connectionFor(cli: CliId, vault: string): Promise<Conn> {
   had?.acp.close();
   const launch = launchFor(cli);
   if (!launch) throw new ChatRefusal(`${cli} is not installed on this machine.`);
-  const conn = { cli, vault, canResume: false, settled: false, waiting: 0 } as Conn;
-  conn.acp = new AcpConnection(launch, vault, {
+  const conn = { cli, vault, canResume: false, settled: false, waiting: 0, http: false, door: null, told: false, hooked: false, allowed: new Set(), doors: [] } as unknown as Conn;
+  let env = launch.env;
+  if (cli === 'opencode') {
+    conn.door = openDoor({ mcp: browserFor(conn, null), step: (one) => stepOf(conn, one), hello: () => void (conn.hooked = true) });
+    if (conn.door) conn.doors.push(conn.door);
+    const given = conn.door && openCodeEnv(conn.door);
+    conn.told = Boolean(given);
+    env = { ...env, ...(given ?? {}) };
+  }
+  conn.acp = new AcpConnection({ ...launch, env: { ...env, ...pastProxy() } }, vault, {
     notify: (method, params) => heard(conn, method, params),
-    request: (method, params) => asked(method, params),
+    request: (method, params) => asked(conn, method, params),
     exited: () => {
+      for (const door of conn.doors) door.close();
       if (conns.get(cli) === conn) conns.delete(cli);
       for (const [chatId, held] of sessions) if (held.conn === conn) sessions.delete(chatId);
       if (spares.get(cli)?.conn === conn) spares.delete(cli);
@@ -161,8 +197,9 @@ function connectionFor(cli: CliId, vault: string): Promise<Conn> {
       clientInfo: { name: 'Cortex', version: app.getVersion() },
     })
     .then(async (result) => {
-      const answer = result as { agentCapabilities?: { sessionCapabilities?: { resume?: unknown } }; authMethods?: Array<{ id?: unknown }> } | null;
+      const answer = result as { agentCapabilities?: { sessionCapabilities?: { resume?: unknown }; mcpCapabilities?: { http?: unknown } }; authMethods?: Array<{ id?: unknown }> } | null;
       conn.canResume = Boolean(answer?.agentCapabilities?.sessionCapabilities?.resume);
+      conn.http = answer?.agentCapabilities?.mcpCapabilities?.http === true;
       // A key kept by Cortex is in the program's environment; it is told to use it, by the way in it names for a key (14 October).
       const method = KEY_METHODS[cli];
       if (method && keptReadable(cli) && answer?.authMethods?.some((one) => one.id === method)) await conn.acp.request('authenticate', { methodId: method });
@@ -184,14 +221,104 @@ function connectionFor(cli: CliId, vault: string): Promise<Conn> {
   return conn.ready.then(() => conn);
 }
 
+/** The browser's MCP server as a session of the program's is told of it; none where it takes none at an address. */
+function serversOf(conn: Conn, seat: Seat): unknown[] {
+  if (!conn.http || conn.told) return [];
+  let door = conn.door;
+  if (!door) {
+    door = openDoor({ mcp: browserFor(conn, seat) });
+    if (door) conn.doors.push(door);
+  }
+  return door ? [{ type: 'http', name: AGENT_SERVER, url: `${door.url}/mcp`, headers: [{ name: 'Authorization', value: `Bearer ${door.word}` }] }] : [];
+}
+
+/**
+ * The turn a session of the program's belongs to: its chat's; for one that is no chat's - a sub-agent's, or none said -
+ * the only one going on in the program. Null where that cannot be told.
+ */
+function turnOfSession(conn: Conn, session: string): Turn | null {
+  const now = running.get(session);
+  if (now?.conn === conn) return now.turn;
+  if ([...sessions.values()].some((held) => held.conn === conn && held.sessionId === session)) return null;
+  const going = [...running.values()].filter((one) => one.conn === conn);
+  return going.length === 1 ? going[0].turn : null;
+}
+
+/** The browser's calls from a program, answered for the chat they come from: `seat`'s, or the one the call names (OpenCode's plugin). */
+function browserFor(conn: Conn, seat: Seat | null): (message: unknown) => Promise<Record<string, unknown> | null> {
+  const callers = new Map<string, string>();
+  return async (message) => {
+    const { id, method, params } = message as { id?: unknown; method?: unknown; params?: { arguments?: unknown; requestId?: unknown } };
+    if (method === 'notifications/cancelled') return answerMcp(callers.get(String(params?.requestId)) ?? '', message);
+    if (method !== 'tools/call') return answerMcp('', message);
+    const { _session, ...given } = (typeof params?.arguments === 'object' && params.arguments !== null ? params.arguments : {}) as Record<string, unknown>;
+    const refuse = (text: string) => ({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text }], isError: true } });
+    const own = seat?.chatId ? sessions.get(seat.chatId)?.sessionId : typeof _session === 'string' ? _session : undefined;
+    const turn = turnOfSession(conn, own ?? '');
+    if (!turn) return refuse('The browser is used by the chat being answered now; this call belongs to none.');
+    if (!(await mayRead(conn, turn))) return refuse('The person did not let this chat use the browser. Do not try another way to reach the page; say so and ask.');
+    callers.set(String(id), turn.chatId);
+    try {
+      return await answerMcp(turn.chatId, { ...(message as object), params: { ...params, arguments: given } });
+    } finally {
+      callers.delete(String(id));
+    }
+  };
+}
+
+/**
+ * Whether the chat may hold a web page's content. A program that asks Cortex before its steps may: once it has read one,
+ * they are asked of the person (stepOf). One that cannot be made to is told of first, once for a chat, as a page added
+ * by hand is; so is OpenCode in a chat that already holds one, where its plugin did not load this time (run).
+ */
+async function mayRead(conn: Conn, turn: Turn): Promise<boolean> {
+  if (conn.hooked || unheld.has(turn.chatId)) return true;
+  // Another program's chat holds one only after this card, or after the window's own warning (PAGE_HELD_CLIS).
+  if (turn.holdsPage?.() && !conn.door) return true;
+  const tr = readSettings().language !== 'en';
+  const chosen = await turn.ask({
+    title: tr
+      ? 'Bu araç, tarayıcıda bir sayfa okuduktan sonra komut çalıştırmak gibi adımlarını sana sormadan yapabilir; kötü niyetli bir sayfa onu kandırabilir. Bu sohbette yine de sayfa okusun mu?'
+      : 'After reading a page in the browser, this tool may take steps such as running commands without asking you; a page that means harm could trick it. Let it read pages in this chat all the same?',
+    kind: 'fetch',
+    paths: [],
+    options: [
+      { id: 'allow', name: tr ? 'Bu sohbette izin ver' : 'Allow in this chat', kind: 'allow_once' },
+      { id: 'deny', name: tr ? 'Reddet' : 'Reject', kind: 'reject_once' },
+    ],
+  });
+  if (chosen === 'allow') unheld.add(turn.chatId);
+  return chosen === 'allow';
+}
+
+/** A step OpenCode is about to take (openCodePlugin.ts): let go on, or asked of the person where a page's content is in the chat. Null to go on. */
+async function stepOf(conn: Conn, { tool, session, call, args }: { tool: string; session: string; call: string; args: Record<string, unknown> }): Promise<string | null> {
+  // Leave given on a card is for that step: never for another that comes with the same id.
+  conn.allowed.delete(`${session} ${call}`);
+  if (!openCodeAsks(tool)) return null;
+  const turn = turnOfSession(conn, session);
+  if (!turn) {
+    // Not known whose it is: refused where it may be of a chat that holds a page.
+    return [...running.values()].some((one) => one.conn === conn && one.turn.holdsPage?.()) ? 'Cortex cannot tell which chat this step belongs to, and one of them holds a web page’s content. Ask the person to try again when the other chat is done.' : null;
+  }
+  if (!turn.holdsPage?.()) return null;
+  const tr = readSettings().language !== 'en';
+  const say = cardTextFor(turn.vault, vaultWord(tr));
+  const chosen = await turn.ask(openCodeCard(tool, args, say, (file) => cardPath(turn.vault, file, say), tr));
+  if (chosen !== 'allow') return 'The person did not allow this step. Do not try another way to do the same thing; say so and ask.';
+  if (call) conn.allowed.add(`${session} ${call}`);
+  return null;
+}
+
 /** The chat's session in this program: the one it had where the program can resume it, else a new one, given the person's last choices for this CLI. */
 async function sessionFor(turn: Turn, conn: Conn): Promise<string> {
   const held = sessions.get(turn.chatId);
   if (held && held.conn === conn) return held.sessionId;
   const known = turn.sessionId;
+  let seat: Seat = { chatId: turn.chatId };
   if (known && conn.canResume) {
     try {
-      const resumed = (await conn.acp.request('session/resume', { sessionId: known, cwd: conn.vault, mcpServers: [] })) as { configOptions?: unknown } | null;
+      const resumed = (await conn.acp.request('session/resume', { sessionId: known, cwd: conn.vault, mcpServers: serversOf(conn, seat) })) as { configOptions?: unknown } | null;
       if (turn.signal.aborted) throw new Stopped();
       sessions.set(turn.chatId, { conn, sessionId: known });
       const options = optionsOf(resumed?.configOptions);
@@ -210,8 +337,10 @@ async function sessionFor(turn: Turn, conn: Conn): Promise<string> {
     spares.delete(conn.cli);
     sessionId = spare.sessionId;
     options = spare.options;
+    seat = spare.seat;
+    seat.chatId = turn.chatId;
   } else {
-    const made = (await conn.acp.request('session/new', { cwd: conn.vault, mcpServers: [] })) as { sessionId?: unknown; configOptions?: unknown } | null;
+    const made = (await conn.acp.request('session/new', { cwd: conn.vault, mcpServers: serversOf(conn, seat) })) as { sessionId?: unknown; configOptions?: unknown } | null;
     // Stopped meanwhile: the session is left unrecorded rather than written over a later turn's.
     if (turn.signal.aborted) throw new Stopped();
     if (typeof made?.sessionId !== 'string') throw new TurnFailure('The program did not start a session.', null);
@@ -320,11 +449,16 @@ function heard(conn: Conn, method: string, params: unknown): void {
 }
 
 /** A request from a program: leave for a step, asked of the person on a card; nothing else is answered. */
-async function asked(method: string, params: unknown): Promise<unknown> {
+async function asked(conn: Conn, method: string, params: unknown): Promise<unknown> {
   if (method !== 'session/request_permission') throw new AcpError(`Cortex does not answer ${method}.`, -32601);
   const { sessionId, toolCall, options } = (params ?? {}) as { sessionId?: unknown; toolCall?: Record<string, unknown>; options?: unknown };
   const turn = typeof sessionId === 'string' ? running.get(sessionId)?.turn : undefined;
   if (!turn) return { outcome: { outcome: 'cancelled' } };
+  // Allowed on a card a moment ago, as a step after a page was read (stepOf): the person's own rule asks for the same one.
+  if (conn.allowed.delete(`${sessionId as string} ${textOf(toolCall?.toolCallId, 200)}`)) {
+    const once = (Array.isArray(options) ? options : []).find((one) => typeof one === 'object' && one !== null && one.kind === 'allow_once') as { optionId?: unknown } | undefined;
+    if (typeof once?.optionId === 'string') return { outcome: { outcome: 'selected', optionId: once.optionId } };
+  }
   // A card hides nothing: the vault said as a word, a path outside it whole, the title to its end (chatKit.ts).
   const say = cardTextFor(turn.vault, vaultWord(readSettings().language !== 'en'));
   const choices = (Array.isArray(options) ? options : [])
@@ -458,7 +592,7 @@ async function withOpencodeCause(cli: CliId, failure: TurnFailure, since: number
  * Not while another chat's turn waits on it too: that one is not cut off by this chat's Stop.
  */
 async function connected(turn: Turn): Promise<Conn> {
-  await systemProxyKnown();
+  await Promise.all([systemProxyKnown(), doorsReady()]);
   const ready = connectionFor(turn.cli, turn.vault);
   const starting = conns.get(turn.cli);
   if (starting) starting.waiting += 1;
@@ -490,6 +624,7 @@ export const acpBackend: Backend = {
     try {
       const conn = await connected(turn);
       sessionId = await unlessStopped(turn.signal, sessionFor(turn, conn));
+      if (turn.holdsPage?.() && !(await mayRead(conn, turn))) return 'cancelled';
       const letGo = new Promise<{ stopReason: string }>((resolve) => {
         entry = { turn, conn, letGo: () => resolve({ stopReason: 'cancelled' }) };
         running.set(sessionId as string, entry);
@@ -538,7 +673,7 @@ export const acpBackend: Backend = {
     const asked = (async () => {
       // Counted among those waiting for the program, as a turn is: a chat's Stop while this asks does not end the
       // program under it (the second review, R2S-6).
-      await systemProxyKnown();
+      await Promise.all([systemProxyKnown(), doorsReady()]);
       const ready = connectionFor(cli, vault);
       const starting = conns.get(cli);
       if (starting) starting.waiting += 1;
@@ -550,9 +685,10 @@ export const acpBackend: Backend = {
       }
       const had = spares.get(cli);
       if (had && had.conn === conn) return had.options;
-      const made = (await conn.acp.request('session/new', { cwd: conn.vault, mcpServers: [] })) as { sessionId?: unknown; configOptions?: unknown } | null;
+      const seat: Seat = { chatId: null };
+      const made = (await conn.acp.request('session/new', { cwd: conn.vault, mcpServers: serversOf(conn, seat) })) as { sessionId?: unknown; configOptions?: unknown } | null;
       if (typeof made?.sessionId !== 'string') return [];
-      const spare = { conn, sessionId: made.sessionId, options: optionsOf(made.configOptions) ?? [] };
+      const spare = { conn, sessionId: made.sessionId, options: optionsOf(made.configOptions) ?? [], seat };
       spares.set(cli, spare);
       // Shown as it will run: OpenCode's model of a provider signed in to, where none was chosen.
       spare.options = await signedInModel(conn, spare.sessionId, spare.options, prefs);
@@ -583,6 +719,7 @@ export const acpBackend: Backend = {
   forget(chatId) {
     sessions.delete(chatId);
     shown.delete(chatId);
+    unheld.delete(chatId);
   },
 
   shutdown() {

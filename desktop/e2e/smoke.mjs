@@ -1794,6 +1794,30 @@ const panelSoon = async (test, timeout = 15_000) => {
   }
   return null;
 };
+// Pyn begins to work in it before the person ever opened it: it comes beside the chat by itself. The window listened
+// only from the first press of the button, and Pyn said "opened" with nothing to see (26 December).
+await setInMain(({ BrowserWindow }, state) => BrowserWindow.getAllWindows()[0].webContents.send('browserPanel:state', state), {
+  made: false, url: '', title: '', loading: false, canGoBack: false, canGoForward: false, failed: null, download: null,
+  agent: { driving: true, paused: false, step: null, chatId: 'e2e' },
+});
+check('Pyn begins to work in the browser: it comes beside the chat without its button pressed', await shownSoon(page.locator('[data-browser-pane]')));
+// Beside it in the narrowest window, the chat keeps every button inside: the send button was past the edge.
+const roomy = await setInMain(({ BrowserWindow }) => {
+  const win = BrowserWindow.getAllWindows()[0];
+  const before = win.getBounds();
+  win.setSize(win.getMinimumSize()[0], before.height);
+  return before;
+});
+await page.waitForTimeout(400);
+const cutOff = await page.evaluate(() =>
+  [...document.querySelectorAll('[data-chat-main] button, [data-chat-main] textarea')]
+    .filter((one) => one.getBoundingClientRect().width && one.getBoundingClientRect().right > window.innerWidth)
+    .map((one) => one.title || one.textContent),
+);
+check('beside the browser in the narrowest window, no button of the chat is cut off', cutOff.length === 0, cutOff);
+await setInMain(({ BrowserWindow }, bounds) => BrowserWindow.getAllWindows()[0].setBounds(bounds), roomy);
+await page.locator('[data-browser-close]').click();
+await page.locator('[data-browser-pane]').waitFor({ state: 'detached' });
 await page.locator('[data-browser-toggle]').click();
 check(
   'the browser opens beside the chat, on its left, and asks for an address: no page is loaded unasked',

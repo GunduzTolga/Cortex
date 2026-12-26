@@ -233,6 +233,8 @@ export function ChatView({ visible }: { visible: boolean }) {
 
   useEffect(() => {
     void useChat.getState().boot();
+    // Listened to from the start, not from the first press of its button: Pyn opened a page and no browser was seen (26 December).
+    useBrowserPanel.getState().boot();
     // The notes are read for what an answer links to: a link to a note not yet read would show as one not written, and make it.
     if (!useNotes.getState().index) void useNotes.getState().refresh();
   }, []);
@@ -371,7 +373,7 @@ export function ChatView({ visible }: { visible: boolean }) {
     <div className="flex h-full min-h-0" data-chat-view>
       {/* With the browser shown, the page takes the list's room, as in the person's picture: the page wide, the chat beside it. */}
       {browserShown ? <BrowserPane visible={visible} /> : <ChatList />}
-      <main className={browserShown ? 'relative flex w-[min(30rem,42%)] min-w-[22rem] shrink-0 flex-col' : 'relative flex min-w-0 flex-1 flex-col'} data-chat-main>
+      <main className={browserShown ? 'relative flex w-[clamp(22rem,38%,46rem)] shrink-0 flex-col' : 'relative flex min-w-0 flex-1 flex-col'} data-chat-main>
         {!browserShown ? (
           <div className="absolute right-4 top-3 z-10 flex gap-1.5">
             {canMeet && meetingOff && !calling ? (

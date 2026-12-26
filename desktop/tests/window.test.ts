@@ -70,7 +70,9 @@ test("the main process reaches the network through Chromium's stack, which keeps
   // Node's own fetch ignored a company proxy: GitHub's sign-in and the Git download failed where the browser worked.
   for (const file of ['electron'].flatMap(sources)) {
     if (file.endsWith('netFetch.ts')) continue;
-    assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /(?<![.\w])fetch\(/, file);
+    // The plugin's text runs in OpenCode, not here, and its one request goes to Cortex on this computer (agentDoor.ts).
+    const text = fs.readFileSync(file, 'utf8').replace(file.endsWith('openCodePlugin.ts') ? 'await fetch(door + to, ' : /$^/, '');
+    assert.doesNotMatch(text, /(?<![.\w])fetch\(/, file);
   }
 });
 

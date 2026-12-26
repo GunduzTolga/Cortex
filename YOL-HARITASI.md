@@ -27,7 +27,7 @@ Durum: sürüyor
 - [ ] Özel repolar için yalnız okuyan GitHub izni
 
 ## 4. Yayın
-- [ ] 1.0.68'den sonraki sürümleri yayımla: 1.0.81 birleşince kendiliğinden
+- [x] 1.0.68'den sonraki sürümleri yayımla: 1.0.81 kendiliğinden çıktı (2026-12-26)
 - [ ] Windows kurulum dosyasının imzası (bekliyor: sertifika kararı)
 - [ ] Telefon uygulamasının imza sırları (bekliyor: GitHub'a eklenmesi)
 
@@ -42,6 +42,11 @@ Durum: sürüyor
 - [x] Uygulamanın içinde güncelleme tuşu (2026-12-26)
 - [x] Birleşen sürümün kendiliğinden yayınlanması (2026-12-26)
 - [ ] Kurulu uygulamanın yayınlanan sürüme kendisinin geçmesi (bekliyor: Windows'ta deneme)
+
+## 7. Tarayıcı her araçla, 1.0.82
+- [x] Pyn'in tarayıcıyı OpenCode ile de kullanması, sesle istenince de (2026-12-26)
+- [x] Tarayıcı açıkken sohbetin sığması (2026-12-26)
+- [ ] Kullanıcının kendi modeliyle deneme: "tarayıcıyı aç, … ara" (bekliyor: Windows'ta deneme)
 
 ## Sonra
 - [ ] Toplantı başlayınca kendiliğinden önermek
@@ -62,6 +67,9 @@ Durum: sürüyor
 - [x] Hız karşılaştırmasında iki kopya da aynı motoru çalıştırdı, fark yok göründü (mantık, 2026-12-26) → önlem: ölçümden önce her kopyanın kendi motorunu çalıştırdığına bakıldı
 - [x] "Hey Pyn" konuşurken kendiliğinden açılıyor, sesini öğretende 5-10 dakikada bir (hata, 2026-12-26) → önlem: sınav artık saatlerce gerçek karşılıklı konuşma; öğretmenin sınırını deneyen test
 - [x] Sağ alttaki simgeye çift tıklayınca uygulama açılmıyor: ilk tıkta açılan menü ikincisini yutuyor (hata, 2026-12-26) → önlem: simgenin tıklarını deneyen test
+- [x] Tarayıcı açılınca sohbet daralıyor, gönder ve mikrofon düğmesi pencerenin dışında kalıyor (hata, 2026-12-26) → önlem: ekran testi en dar pencerede taşan düğme arıyor
+- [x] Tarayıcı araçları OpenCode'a verilmemişti ve uygulama bunu söylemiyordu (mantık, 2026-12-26) → önlem: OpenCode'a verildi; testi eklentiyi gerçekten yükleyip adım attırıyor
+- [x] Pyn "açtım" diyor ama tarayıcı görünmüyor: pencere, tarayıcı bir kez elle açılmadan dinlemiyordu (hata, 2026-12-26) → önlem: ekran testi tarayıcıyı Pyn'in açtığı anı deniyor
 
 ## Yapmayacaklarımız
 - Jira gibi pano, sprint ve Gantt: tek kişi için doldurması yük olur.
