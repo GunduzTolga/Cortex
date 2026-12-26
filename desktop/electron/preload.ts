@@ -144,7 +144,7 @@ const api: CortexApi = {
     state: () => invoke('browserPanel:state'),
   },
   voiceCall: {
-    start: () => invoke('voiceCall:start'),
+    start: (chat, cli) => invoke('voiceCall:start', chat, cli),
     listen: (through) => invoke('voiceCall:listen', through === true),
     hold: (release) => invoke('voiceCall:hold', release === true),
     end: () => invoke('voiceCall:end'),

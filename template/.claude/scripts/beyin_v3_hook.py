@@ -168,6 +168,32 @@ def prompt_text(payload):
     return ""
 
 
+# What the desktop app adds after the person's own words, for the tool: how a spoken answer should read (its SPOKEN_NOTE
+# and heardNote, desktop/shared/voiceCall.ts) and a web page added to the message (pageBlock, browserPage.ts). Searched
+# with the message, the English note outweighed a short Turkish sentence: whatever was said in a voice call, the same
+# 5,000 characters of unrelated notes came with it, half a second later (measured on a vault of 900 notes, 26 December).
+APP_NOTE = re.compile(r"\n\n(?:\((?:Said aloud in a voice call;|They spoke over your last answer:|They spoke before your last answer )"
+                      r"|\[Web page content [^\]\n]{1,80}: begins\])")
+# Words that ask nothing of a vault. A message of these alone is a greeting, a thank-you, a "tamam": no note answers it,
+# and the ones found for it by a chance word cost time and led the answer astray.
+SMALL_TALK = frozenset("""
+merhaba merhabalar selam selamlar slm mrb gunaydin iyi gunler aksamlar geceler nasilsin nasilsiniz misin misiniz miyiz musun
+musunuz naber nbr ne haber nasil gidiyor var yok valla ben de bende seni beni duyuyor duyabiliyor geliyor sesim ses mi mu
+tesekkur tesekkurler ederim eyvallah sagol sagolasin sag ol cok tamam tamamdir peki olur oldu evet hayir aynen harika super
+guzel gorusuruz gorusmek uzere hosca kal kendine bak bay by bye pyn payn knka kanka kanki abi hocam hey hi hello how are you
+thanks thank so much ok okay yes no good morning night evening great nice see later can hear me test deneme bir iki uc
+""".split())
+
+
+def asked(text):
+    """The person's own words, as the vault is searched with them: nothing for small talk."""
+    found = APP_NOTE.search(text)
+    text = text[:found.start()] if found else text
+    from beyin_v3_companion import fold
+    words = re.findall(r"[a-z0-9]+", fold(text))
+    return "" if len(words) <= 12 and all(word in SMALL_TALK for word in words) else text
+
+
 def receipt_context(vault, state):
     """The newest receipt by its created_at stamp (#112), read from the runtime index."""
     import sqlite3
@@ -801,7 +827,7 @@ def main():
                     wake(state)  # meaning search, where it is set up: ready by the first question
                 except Exception:
                     pass
-            query = prompt_text(payload)
+            query = asked(prompt_text(payload))
             project = payload.get('project')
             project = project if isinstance(project, str) and project.strip() else None
             session = hashlib.sha256(str(payload.get('session_id', 'unknown')).encode()).hexdigest()[:24]

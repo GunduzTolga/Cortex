@@ -350,7 +350,7 @@ export function registerIpc(): void {
   handle('browserPanel:forget', () => browserPanel.forgetPanel());
   handle('browserPanel:state', () => browserPanel.panelState());
   // The voice call (services/voiceCall.ts, shared/voiceCall.ts): the wake listener rests while it holds the microphone.
-  handle('voiceCall:start', () => {
+  handle('voiceCall:start', (into, cli) => {
     if (meeting.inMeeting()) throw new Error('A meeting is being written down: finish it first.');
     rehearsal.endRehearsal();
     try {
@@ -370,6 +370,7 @@ export function registerIpc(): void {
       callHoldsMicrophone(voiceCall.inVoiceCall());
       keepDrawing(voiceCall.inVoiceCall());
     }
+    void chat.warmChat(into ?? null, cli);
   });
   handle('voiceCall:listen', (through) => voiceCall.listenVoiceCall(through === true));
   handle('voiceCall:hold', (release) => voiceCall.holdVoiceCall(release === true));

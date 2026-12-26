@@ -492,6 +492,41 @@ function turnOf(chat: Live, signal: AbortSignal, attachments: readonly HeldAttac
   };
 }
 
+/**
+ * A voice call begins on this chat, or on a new one with this tool: the tool is started now, while the call's own voice
+ * model loads, so the first question finds it open (Backend.warm). Nothing is asked of a model, and nothing is said of a
+ * failure here: the first message starts the tool itself, and says what is wrong.
+ */
+export async function warmChat(id: unknown, cli: unknown): Promise<void> {
+  try {
+    const vault = currentVault();
+    const programs = programsEnded;
+    let chat: Live;
+    if (id === null) {
+      if (!CLI_IDS.includes(cli as CliId) || isServer(cli as CliId) || !launchFor(cli as CliId)) return;
+      const now = Date.now();
+      chat = fresh({ id: `warm-${randomUUID()}`, title: '', cli: cli as CliId, createdAt: now, updatedAt: now, vault, sessionId: null }, []);
+      // The settings a new chat shows are what its first turn starts with (sendChat): started with the same.
+      const shown = shownNew.get(cli as CliId);
+      if (shown?.length) {
+        chat.options = shown;
+        chat.stale = true;
+      }
+    } else {
+      chat = liveOf(id);
+      if (chat.running || chat.stored.page || chat.stored.vault !== vault) return;
+    }
+    const backend = backendOf(chat.stored.cli);
+    if (!backend.warm) return;
+    await vaultSettled();
+    if (programs !== programsEnded || currentVault() !== vault || chat.running) return;
+    const turn = turnOf(chat, new AbortController().signal);
+    await backend.warm(id === null ? { ...turn, setOptions: () => undefined } : turn);
+  } catch (err) {
+    console.warn('[chat] not started ahead of the call:', err instanceof Error ? err.message : err);
+  }
+}
+
 /** A restart of the CLIs asked for while a turn went on, made when the last turn ends (restartIdleChats). */
 let restartWanted = false;
 

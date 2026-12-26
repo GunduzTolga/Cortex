@@ -45,8 +45,11 @@ export type VoiceCallEvent =
   | { type: 'ended'; message: string | null };
 
 export interface VoiceCallApi {
-  /** The helper started and the microphone held for it; refused where there is no voice typing to use. */
-  start(): Promise<void>;
+  /**
+   * The helper started and the microphone held for it; refused where there is no voice typing to use. The chat it talks
+   * in (null, a new one with `cli`) has its tool started meanwhile, so the first answer does not wait for that.
+   */
+  start(chat: string | null, cli: string | null): Promise<void>;
   /** Listen from now: what came before is dropped. `through`: it goes on while Pyn answers, its voice taken out of the microphone's sound. */
   listen(through?: boolean): Promise<void>;
   /** Stop listening: nothing heard is sent. While Pyn answers the microphone stays held; `release` (muted), it is let go. */

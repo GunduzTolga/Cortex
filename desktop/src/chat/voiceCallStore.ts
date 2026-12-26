@@ -431,7 +431,8 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
       call = mine;
       set({ silent: !speaker.audible });
       try {
-        await window.cortex.voiceCall.start();
+        // The tool that answers is started while the voice model loads (electron/services/chat.ts, warmChat).
+        await window.cortex.voiceCall.start(mine.chat, useChat.getState().cli);
       } catch (err) {
         if (call === mine) stopCall();
         useApp.getState().toast({ tone: 'error', title: say('voice.ended'), detail: refusal(messageOf(err)) });
