@@ -839,6 +839,22 @@ const clearToasts = async () => {
 const draft = (name) => vaultNote(`Drafts/${name}`);
 const keptAside = (title) => fs.readdirSync(vaultNote('Drafts')).find((name) => new RegExp(`^${title} \\((conflict|çakışma) \\d{4}-\\d\\d-\\d\\d \\d\\d\\.\\d\\d\\)\\.md$`).test(name));
 
+// The list drawn under a pointer that rests does not take the choice from the best match; the pointer moved does.
+await page.keyboard.press('Control+o');
+const secondRow = await notesView.locator('[data-switch-at="1"]').boundingBox();
+await page.keyboard.press('Escape');
+await page.mouse.move(secondRow.x + 60, secondRow.y + secondRow.height / 2);
+await page.keyboard.press('Control+o');
+await notesView.locator('[data-switch-at="1"]').waitFor();
+await page.waitForTimeout(400);
+const chosenRow = () => notesView.locator('[data-switch-chosen]').first().getAttribute('data-switch-at');
+const restingChose = await chosenRow();
+await page.mouse.move(secondRow.x + 64, secondRow.y + secondRow.height / 2, { steps: 2 });
+const movedChose = await chosenRow();
+await page.keyboard.press('Escape');
+await page.mouse.move(4, 4);
+check('in the quick switcher Enter is the best match’s while the pointer rests over the list, and the pointer’s once it is moved', restingChose === '0' && movedChose === '1', `${restingChose}, ${movedChose}`);
+
 // Typed just after a save, while the index is still built again with the time before it (desktop-ui-1).
 await openNote('E2E Race', 'Drafts/E2E Race.md');
 const held = (await holdChannel('notes:index', 900)) && (await holdChannel('notes:read'));
