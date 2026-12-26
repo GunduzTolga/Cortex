@@ -402,8 +402,9 @@ export function HotkeyBusy() {
           data="setup-voice-key"
           chosen={HOTKEYS.find((one) => hotkeyLabel(one) === key) ?? null}
           onChoose={(spec) => {
-            if (!busy && hotkeyLabel(spec) !== key) void move(spec);
+            if (hotkeyLabel(spec) !== key) void move(spec);
           }}
+          disabled={busy}
           options={HOTKEYS.map((one) => ({ id: one, label: hotkeyLabel(one) }))}
         />
         {busy ? <Spinner size={12} label={t('setup.working')} /> : null}
@@ -452,8 +453,9 @@ function NaturalVoiceBlock({ natural, status }: { natural: NaturalVoiceStatus; s
               data="setup-natural-voice"
               chosen={natural.voice}
               onChoose={(voice) => {
-                if (!busy && voice !== natural.voice) void set({ pynVoice: voice });
+                if (voice !== natural.voice) void set({ pynVoice: voice });
               }}
+              disabled={busy}
               options={natural.voices.map((one) => ({ id: one, label: t(one === 'erkek' ? 'setup.natural.man' : 'setup.natural.woman') }))}
             />
           </Row>
