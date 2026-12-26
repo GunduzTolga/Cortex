@@ -439,6 +439,8 @@ export function voiceOf(result: Record<string, unknown>): VoiceStatus | null {
     // An engine from before the voice call does not say: no call is offered that it would refuse.
     calls: result.sohbet === true,
     meets: result.toplanti === true,
+    rehearses: result.deneme === true,
+    taught: typeof result.ogretildi === 'number' ? result.ogretildi : null,
     natural: naturalOf(result.dogal_ses),
   };
 }
@@ -653,7 +655,7 @@ export function openNoteWindow(): boolean {
  * The voice call's helper (services/voiceCall.ts): the vault engine's `beyin.py ses sohbet`, which runs the voice
  * helper on its own input and output. Where voice typing is (Windows); null without a vault or a Python.
  */
-export function voiceCallLaunch(mode: 'sohbet' | 'toplanti' = 'sohbet'): CallLaunch | null {
+export function voiceCallLaunch(mode: 'sohbet' | 'toplanti' | 'deneme' = 'sohbet'): CallLaunch | null {
   const vault = vaultOrNull();
   const python = pythonOf();
   if (!vault || !python || process.platform !== 'win32') return null;

@@ -3,6 +3,7 @@ import type { CortexApi } from '../shared/api';
 import type { BrowserLinkStatus } from '../shared/browserLink';
 import type { PanelState } from '../shared/browserPanel';
 import type { MeetingSide, MeetingStatus } from '../shared/meeting';
+import type { RehearsalEvent } from '../shared/rehearsal';
 import type { VoiceCallEvent } from '../shared/voiceCall';
 import type { CliId } from '../shared/chat';
 import type { GithubStatus } from '../shared/github';
@@ -150,6 +151,11 @@ const api: CortexApi = {
     say: (text, number, language) => invoke('voiceCall:say', text, number, language),
     hush: () => invoke('voiceCall:hush'),
   },
+  rehearsal: {
+    start: () => invoke('rehearsal:start'),
+    ask: (what) => invoke('rehearsal:ask', what),
+    end: () => invoke('rehearsal:end'),
+  },
   meeting: {
     status: () => invoke('meeting:status'),
     start: (name, prefs) => invoke('meeting:start', name, prefs),
@@ -232,6 +238,7 @@ const api: CortexApi = {
     browserLink: (handler) => listen<BrowserLinkStatus>('browserLink:status', handler),
     browserPanel: (handler) => listen<PanelState>('browserPanel:state', handler),
     voiceCall: (handler) => listen<VoiceCallEvent>('voiceCall:event', handler),
+    rehearsal: (handler) => listen<RehearsalEvent>('rehearsal:event', handler),
     meeting: (handler) => listen<MeetingStatus>('meeting:event', handler),
     meetingLevel: (handler) => listen<Record<MeetingSide, number>>('meeting:level', handler),
     chat: (handler) => listen('chat:event', handler),

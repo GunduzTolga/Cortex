@@ -37,7 +37,9 @@ let sessionHeld = false;
  * is given every piece.
  */
 let linkWants: Recording | null = null;
-let call: { sound: (samples: Float32Array) => void; trouble: (why: string) => void } | null = null;
+let call: { sound: (samples: Float32Array) => void; trouble: (why: string) => void; named?: (name: string) => void } | null = null;
+/** The name of the microphone it records from now, for one who asks after it was opened. */
+let device = '';
 /** A meeting being written down (services/meeting.ts): the microphone, and beside it what the computer plays. */
 let meeting: { microphone: string | null; system: boolean; sound: Parameters<MeetingSound['start']>[1]; trouble: Parameters<MeetingSound['start']>[2] } | null = null;
 /** What the window was last told to record; null while it records nothing. */
@@ -143,7 +145,11 @@ function listen(): void {
   ipcMain.on('mic:word', (event, word: unknown) => {
     if (!fromWindow(event) || !word || typeof word !== 'object') return;
     const { aygit, hata } = word as Record<string, unknown>;
-    if (typeof aygit === 'string') link?.word({ aygit: aygit.slice(0, 120) });
+    if (typeof aygit === 'string') {
+      device = aygit.slice(0, 120);
+      link?.word({ aygit: device });
+      call?.named?.(device);
+    }
     if (typeof hata === 'string' && hata) {
       link?.word({ hata: hata.slice(0, 200) });
       call?.trouble(hata.slice(0, 200));
@@ -209,9 +215,11 @@ const windowCapture: Capture = {
  * call is not tied to it). Its sound goes to the call while it holds the microphone, to the helper too while it wants it.
  */
 export const callMicrophone: CallMicrophone = {
-  start(microphone, sound, trouble, echo) {
+  start(microphone, sound, trouble, echo, named) {
     listen();
-    call = { sound, trouble };
+    call = { sound, trouble, named };
+    // Recording already, the same way: it says no name again.
+    if (recording?.microphone === microphone && recording.echo === echo && device) named?.(device);
     record({ microphone, echo });
   },
   stop() {

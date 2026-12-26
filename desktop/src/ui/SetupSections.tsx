@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { AudioLines, Check, Download, Keyboard, Mic, Play, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { COMMAND_WORDS, CPU_MODELS, HOTKEYS, VOICE_COMMANDS, WAKE_PHRASES, engineAction, hotkeyLabel, percentOfStep, wakePhraseLabel } from '@shared/setup';
-import type { CpuModel, Hotkey, ListenerWord, MeaningStatus, NaturalVoiceStatus, PynVoice, SetupJob, SetupStatus, VoiceCommands, WakePhrase, WakeTrouble } from '@shared/setup';
+import type { CpuModel, Hotkey, ListenerWord, MeaningStatus, NaturalVoiceStatus, PynVoice, SetupJob, SetupStatus, VoiceCommands, VoiceStatus, WakePhrase, WakeTrouble } from '@shared/setup';
 import type { Key } from '../i18n';
 import { useLanguage, useT } from '../i18n/useT';
 import { useApp } from '../store/app';
 import { useSetup } from '../store/setup';
 import { Row, SaveButton, Section, Segments } from './settingsParts';
 import { Button, Spinner, Switch, inputClass } from './ui';
+import { VoiceTest } from './VoiceTest';
 
 /**
  * Cortex set up from the settings window (shared/setup.ts): the memory
@@ -324,6 +325,11 @@ export function VoiceHelperBar() {
     <>
       <HelperState word={word} phrase={phrase} />
       <WakeTroubleNote word={word} english={english} />
+      {word.uyandirma && word.mikrofon ? (
+        <p className="px-3 text-[11.5px] leading-relaxed text-zinc-500" data-setup-voice-hears={word.tutan ?? ''}>
+          {t(word.tutan === 'yardimci' ? 'setup.voice.hears.python' : 'setup.voice.hears', { microphone: word.mikrofon })}
+        </p>
+      ) : null}
     </>
   );
 }
@@ -479,6 +485,26 @@ function NaturalVoiceBlock({ natural, status }: { natural: NaturalVoiceStatus; s
   );
 }
 
+/** "Sesi dene": the window that tries the voice, and whether the phrase was learnt from the person's own (VoiceTest.tsx). */
+function VoiceTestBlock({ voice, busy }: { voice: VoiceStatus; busy: boolean }) {
+  const t = useT();
+  const language = useLanguage();
+  const [open, setOpen] = useState(false);
+  const day = voice.taught ? new Date(voice.taught * 1000).toLocaleDateString(language === 'en' ? 'en' : 'tr', { day: 'numeric', month: 'long' }) : null;
+  return (
+    <div className="mt-1">
+      <Row label={t('setup.voice.test')}>
+        <Button tone="ghost" disabled={busy} onClick={() => setOpen(true)} data-setup-voice-test>
+          <AudioLines size={13} />
+          {t('voiceTest.try')}
+        </Button>
+      </Row>
+      <Note data="voice-test">{day ? t('setup.voice.test.taught', { day }) : t('setup.voice.test.hint')}</Note>
+      <VoiceTest open={open} onClose={() => setOpen(false)} voice={voice} />
+    </div>
+  );
+}
+
 function VoiceSection({ status }: { status: SetupStatus }) {
   const t = useT();
   const english = useLanguage() === 'en';
@@ -503,6 +529,7 @@ function VoiceSection({ status }: { status: SetupStatus }) {
       ) : voice.installed ? (
         <>
           {voice.on ? <VoiceHelperBar /> : null}
+          {voice.rehearses ? <VoiceTestBlock voice={voice} busy={busy} /> : null}
           <Switch checked={voice.on} onChange={(on) => void set({ on })} label={t('setup.voice.on')} hint={t('setup.voice.on.hint')} data-setup-voice-on />
           <Switch checked={voice.auto} onChange={(auto) => void set({ auto })} label={t('setup.voice.auto')} hint={t('setup.voice.auto.hint')} data-setup-voice-auto />
           <Switch

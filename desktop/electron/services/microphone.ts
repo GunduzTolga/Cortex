@@ -159,6 +159,8 @@ export function readListener(file: string = listenerFile(), alive: (pid: number)
     uyandirma_sorun: WAKE_TROUBLES.includes(said.uyandirma_sorun as WakeTrouble) ? (said.uyandirma_sorun as WakeTrouble) : null,
     uyandirma_mesaj: typeof said.uyandirma_mesaj === 'string' ? said.uyandirma_mesaj.slice(0, 300) : '',
     kisayol: said.kisayol === 'tamam' || said.kisayol === 'mesgul' ? said.kisayol : null,
+    ...(typeof said.mikrofon === 'string' && said.mikrofon ? { mikrofon: said.mikrofon.slice(0, 120) } : {}),
+    ...(said.tutan === 'uygulama' || said.tutan === 'yardimci' ? { tutan: said.tutan } : {}),
     ...(WAKE_HEARD.includes(said.duydu as WakeHeard) ? { duydu: said.duydu as WakeHeard } : {}),
     ...(LOAD_TROUBLES.includes(said.hata_turu as LoadTrouble) ? { hata_turu: said.hata_turu as LoadTrouble } : {}),
   };

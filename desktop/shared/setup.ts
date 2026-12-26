@@ -38,6 +38,10 @@ export interface VoiceStatus {
   calls?: boolean;
   /** The engine writes a meeting down (`ses toplanti`); false from one before it. */
   meets?: boolean;
+  /** The settings' "Sesi dene" (`ses deneme`, shared/rehearsal.ts); false from an engine before it. */
+  rehearses?: boolean;
+  /** When "Hey Pyn" was learnt from the person's own voice, in the epoch's seconds; null where it was not. */
+  taught?: number | null;
   /** Pyn's own voice in that call (`ses dogal-ses`); null from an engine before it. */
   natural?: NaturalVoiceStatus | null;
 }
@@ -230,6 +234,10 @@ export interface ListenerWord {
   uyandirma_mesaj: string;
   /** Whether the listener holds its key ('tamam'), or another app does ('mesgul'); null until it knows, or from an engine that does not say. */
   kisayol: 'tamam' | 'mesgul' | null;
+  /** The microphone the wake phrase is listened for by; not there while it is not, or from an engine that does not say. */
+  mikrofon?: string;
+  /** Who holds it: the app ('uygulama'), or the helper itself ('yardimci'), which Windows calls Python. */
+  tutan?: 'uygulama' | 'yardimci';
 }
 
 /** Why the wake listener does not hear (beyin_v3_ses.WAKE_TROUBLE): no sound comes from the microphone, only exact silence (Windows' privacy switch), or its small model would not load. */

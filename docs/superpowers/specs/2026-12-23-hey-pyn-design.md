@@ -88,6 +88,31 @@ Whisper `small`ın yazdığı, 39 gerçek kayıt, 638 kelime:
 
 Sessiz odadaki fark dört kelime: aynı ses birkaç milisaniye farklı kesilince model arada bir harfi başka yazıyor.
 
+## Kendi sesinle öğretme (1.0.77)
+
+Ağ bazı seslerde zorlanıyor: şive, sözün başka söylenişi, Bluetooth kulaklığın dar bandı. Kişi sözü 6 kez söyler, sonra
+12 saniye sıradan cümle okur. Yalnız ağın son katmanı (ağ başına 353 sayı) uyarlanır: söylenen sözlerden emin olsun,
+okunan cümlelerden ve ağla gelen 64 sıradan konuşma anından (FLEURS) olmasın, eski ağırlıklardan da uzaklaşmasın. Hesap
+0,1 saniye sürer.
+
+Zor seçilmiş 16 yapay kişi (MMS, dfki ve aksanlı LibriTTS-R sesleri; "Hey Pıyn", "Ey Payn", "He Pan" gibi söyleyişler;
+altısında Bluetooth kulaklık gibi dar bant). Öğretme sessiz odada, ölçü temiz, kısık, yankılı, fanlı ve konuşmalı odalarda:
+
+| | Öğretmeden | Öğretince |
+| --- | --- | --- |
+| Zor 16 kişi, "Hey Pyn" açtı | 80/160 | 131/160 |
+| Zaten iyi tanınan 16 kişi | 151/160 | 152/160 |
+| Zor kişilerin kendi benzer sözleri açtı | 14/80 | 21/80 |
+| Başkalarının gerçek konuşması (22 dk × 16 kişi) | 0 | 0 |
+
+Son satırda hazır 64 an, ölçüden ayrı kayıtlardan seçildi; ürünle gelen 64 an bütün kayıtlardan. Eşiği kaydırmak
+denendi (103/160, saatte 0,6 yanlış açılma) ve bırakıldı.
+
+Öğretme yalnız işe yararsa kaydedilir: söylenen sözlerden hiçbiri kaybolmamalı, okunan cümleler pencereyi eskisinden çok
+açmamalı. Dosya, ağın özetini de taşır; ağ değişince eskisi kullanılmaz.
+
+Gerçek uygulamada, sanal mikrofonla ve en zor sesle: 5 sözden öğretmeden önce 1'i, öğrettikten sonra 5'i açtı.
+
 ## Bilinen sınırlar
 
 - Gerçek insan sesiyle "Hey Pyn" denenmedi; elde yalnız yapay sesler var.

@@ -1,6 +1,7 @@
 import type { BrowserLinkApi, BrowserLinkStatus } from './browserLink';
 import type { BrowserPanelApi, PanelState } from './browserPanel';
 import type { MeetingApi, MeetingSide, MeetingStatus } from './meeting';
+import type { RehearsalApi, RehearsalEvent } from './rehearsal';
 import type { VoiceCallApi, VoiceCallEvent } from './voiceCall';
 import type { ChatApi, ChatPush, CliId } from './chat';
 import type { DailyStatus, DailyWorkApi } from './dailyWork';
@@ -165,6 +166,8 @@ export interface CortexApi {
   browserPanel: BrowserPanelApi;
   /** Talking with Pyn: the voice call (shared/voiceCall.ts). */
   voiceCall: VoiceCallApi;
+  /** "Sesi dene": the microphone, "Hey Pyn" and writing tried, and the phrase learnt from the person's voice (shared/rehearsal.ts). */
+  rehearsal: RehearsalApi;
   /** A meeting written down and made into a note (shared/meeting.ts). */
   meeting: MeetingApi;
   /** The app's own update from the releases (electron/services/updater.ts). */
@@ -190,6 +193,7 @@ export interface CortexApi {
     browserPanel(handler: (state: PanelState) => void): () => void;
     /** The voice call: the helper loading, listening, what it heard, its end. */
     voiceCall(handler: (event: VoiceCallEvent) => void): () => void;
+    rehearsal(handler: (event: RehearsalEvent) => void): () => void;
     /** The meeting being written down, as it changes; and how loud each side is, a few times a second. */
     meeting(handler: (status: MeetingStatus) => void): () => void;
     meetingLevel(handler: (levels: Record<MeetingSide, number>) => void): () => void;

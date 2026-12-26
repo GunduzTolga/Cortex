@@ -180,6 +180,7 @@ const RULES: Rule[] = [
   { pattern: /^That message is too long to send\.$/, say: () => 'Bu mesaj gönderilemeyecek kadar uzun.' },
   { pattern: /^A meeting is being written down: finish it first\.$/, say: () => 'Bir toplantı yazıya dökülüyor: önce onu bitir.' },
   { pattern: /^A voice call is going on: end it first\.$/, say: () => 'Sesli sohbet sürüyor: önce onu bitir.' },
+  { pattern: /^Trying the voice needs voice typing set up first \(Settings → Voice typing\)\.$/, say: () => 'Sesi denemek için önce sesle yazmayı kur (Ayarlar → Sesle yazma).' },
   { pattern: /^A voice call needs voice typing set up first \(Settings → Voice typing\)\.$/, say: () => 'Sesli sohbet için önce sesle yazmayı kur (Ayarlar → Sesle yazma).' },
   { pattern: /^Not a CLI the chat knows\.$/, say: () => 'Bu, sohbetin tanıdığı bir yapay zeka aracı değil.' },
   { pattern: /^That chat was held in another vault\.$/, say: () => 'Bu sohbet başka bir kasada tutuluyordu.' },

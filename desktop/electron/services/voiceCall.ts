@@ -25,8 +25,8 @@ export interface CallLaunch {
 
 /** What records for the call: the hidden recording window (micWindow.ts), or a test's stand-in. */
 export interface CallMicrophone {
-  /** Record from `microphone` (part of a device's name; null, the default), each piece to `sound`; `echo`: what the app plays taken out of it. */
-  start(microphone: string | null, sound: (samples: Float32Array) => void, trouble: (why: string) => void, echo: boolean): void;
+  /** Record from `microphone` (part of a device's name; null, the default), each piece to `sound`; `echo`: what the app plays taken out of it; `named`, told the microphone's name once it is open. */
+  start(microphone: string | null, sound: (samples: Float32Array) => void, trouble: (why: string) => void, echo: boolean, named?: (name: string) => void): void;
   stop(): void;
 }
 
@@ -55,6 +55,9 @@ export function soundLine(samples: Float32Array): string {
 
 /** Why the helper stopped, from the end of what it wrote to its error stream; null when it said nothing. */
 export function stopReason(stderr: string, english: boolean): string | null {
+  if (/invalid choice: '?deneme/.test(stderr)) {
+    return english ? 'The vault’s engine is from before this: update it in Settings → Cortex.' : 'Kasadaki motor bundan önceki bir sürüm: Ayarlar → Cortex’ten güncelle.';
+  }
   if (/invalid choice: 'sohbet'|argument command: invalid choice/.test(stderr)) {
     return english
       ? 'The vault’s engine is from before voice calls: update it in Settings → Cortex.'
