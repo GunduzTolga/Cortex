@@ -929,6 +929,15 @@ class _SignatureCache:
             self.db.executemany(f'INSERT OR REPLACE INTO source_signatures({self.COLUMNS}) VALUES (?,?,?,?,?,?,?,?)', changed)
 
 
+# Properties that name a record, link it or set its policy. The secret filter leaves these as written: a
+# masked id, project or reference would point somewhere else.
+STRUCTURAL_FIELDS = frozenset((
+    'id', 'kind', 'status', 'project', 'project_id', 'priority', 'revision', 'supersedes', 'evidence_refs', 'refs',
+    'source_sha256', 'completion_contract', 'visibility', 'trust', 'trusted', 'sensitivity', 'remote_allowed',
+    'kaynak_guveni', 'validity', 'created_at', 'updated_at', 'due_at', 'due', 'review_at', 'rejected_at', 'generated',
+    'event_id', 'session', 'harness'))
+
+
 class SyncEngine:
     # What the last scan skipped on the user's word; None while no index.json exists.
     index_exclusions = None
@@ -982,52 +991,31 @@ class SyncEngine:
                 total_redacted += count
                 protected[field] = redacted_text
 
-        if 'facts' in protected and isinstance(protected['facts'], dict):
-            def _walk_facts(facts_dict):
-                nonlocal total_redacted
-                result = {}
-                for k, v in facts_dict.items():
-                    if isinstance(v, str):
-                        v_redacted, count = redact_secrets(v, self.state)
-                        if count > 0:
-                            result[k] = v_redacted
-                            total_redacted += count
-                        else:
-                            cand_redacted, c2 = redact_secrets(f'{k}: {json.dumps(v, ensure_ascii=False)}', self.state)
-                            if c2 > 0:
-                                result[k] = '[REDACTED]'
-                                total_redacted += c2
-                            else:
-                                result[k] = v
-                    elif isinstance(v, dict):
-                        result[k] = _walk_facts(v)
-                    elif isinstance(v, list):
-                        new_list = []
-                        for item in v:
-                            if isinstance(item, str):
-                                item_redacted, count = redact_secrets(item, self.state)
-                                if count > 0:
-                                    new_list.append(item_redacted)
-                                    total_redacted += count
-                                else:
-                                    cand_redacted, c2 = redact_secrets(f'{k}: {json.dumps(item, ensure_ascii=False)}', self.state)
-                                    if c2 > 0:
-                                        new_list.append('[REDACTED]')
-                                        total_redacted += c2
-                                    else:
-                                        new_list.append(item)
-                            elif isinstance(item, dict):
-                                new_list.append(_walk_facts(item))
-                            elif isinstance(item, list):
-                                new_list.append(_walk_facts({k: item})[k])
-                            else:
-                                new_list.append(item)
-                        result[k] = new_list
+        def _redact_value(value, key, prose):
+            nonlocal total_redacted
+            if isinstance(value, str):
+                shown, count = redact_secrets(value, self.state, preserve_status=prose)
+                if count == 0:
+                    # Under a secret's name the value goes as a whole. In prose the name has to be that of a
+                    # secret itself: `description: "Parola: gerekli"` is a sentence quoted by this probe.
+                    _, count = redact_secrets(f'{key}: {json.dumps(value, ensure_ascii=False)}', self.state)
+                    if count and (not prose or redact_secrets(f'{key}: "Zq7Xw9Kt2Lm4"', self.state)[1]):
+                        shown = '[REDACTED]'
                     else:
-                        result[k] = v
-                return result
+                        count = 0
+                total_redacted += count
+                return shown
+            if isinstance(value, dict):
+                return {name: _redact_value(item, name, prose) for name, item in value.items()}
+            if isinstance(value, list):
+                return [_redact_value(item, key, prose) for item in value]
+            return value
 
-            protected['facts'] = _walk_facts(protected['facts'])
+        # Every other field a writer fills (summary, tags, aliases, owner, one of their own) is read like
+        # facts. From AvenoxBeyin 3.34.0 (#1838), MIT License, Copyright (c) 2026 Avenox.
+        for field in protected:
+            if field not in STRUCTURAL_FIELDS and field not in ('title', 'next_action', 'completion_criterion'):
+                protected[field] = _redact_value(protected[field], field, field != 'facts')
 
         return protected, total_redacted
 

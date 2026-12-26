@@ -420,6 +420,27 @@ def _anchor_matches(text, old, crlf):
             for match in re.finditer('(?=(%s))' % pattern, text)]
 
 
+def _header_secret(engine, before, text):
+    """Whether an edit writes a secret that only its property's name tells, such as a list under `parola:`;
+    the text scan cannot see it. One the header held before is no reason to refuse.
+    After AvenoxBeyin 3.38.0, MIT License, Copyright (c) 2026 Avenox."""
+    from beyin_v3_sync import parse
+
+    def leaves(value):
+        items = value.values() if isinstance(value, dict) else value if isinstance(value, list) else None
+        return [value] if items is None else [leaf for item in items for leaf in leaves(item)]
+
+    def named(content):
+        try:
+            fields = parse(content)[0]
+        except ValueError:
+            return set()  # sync names the unreadable header
+        return {word for value, shown in zip(leaves(fields), leaves(engine._protect_metadata(fields)[0])) if value != shown
+                for word in set(value.split()) - set(shown.split())}
+    after = named(text)
+    return bool(after and after - named(before))
+
+
 def _apply(engine, request, committed):
     from beyin_v3_sync import _hash, _safe_replace, publish_new
     if not isinstance(request, dict):
@@ -481,7 +502,7 @@ def _apply(engine, request, committed):
             return {'status': 'unchanged', 'source': source, 'sha256': actual}
         # Preserve the exact requested bytes. With the opt-in filter enabled,
         # reject a secret-bearing result instead of silently rewriting its anchors.
-        if engine._protect(text)[1]:
+        if engine._protect(text)[1] or _header_secret(engine, decode_utf8(raw or b''), text):
             raise ValueError('secret_filter rejected note-edit content; remove secrets before retrying')
         backup = None
         if raw is not None:
