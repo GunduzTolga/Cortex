@@ -4786,6 +4786,24 @@ class RecorderTest(unittest.TestCase):
         self.assertEqual(self.helper.HeyNet(own).score(phrase[0]), before[0])
         self.assertTrue(any('öğretilmemiş gibi' in line for line in logged))
 
+    def test_teaching_brings_other_peoples_talk_no_nearer_than_is_allowed(self):
+        # 26 December: a voice taught in full opened the window over real conversations every five or ten minutes.
+        import beyin_v3_uyandirma as numbers
+        np, net, count = self.np, self.helper.HeyNet(), numbers.HIDDEN * numbers.WIDE
+        raw, others = numbers.ordinary(), []
+        for one in range(numbers.NETS):
+            part = raw[one * (4 + numbers.ORDINARY * count):][:4 + numbers.ORDINARY * count]
+            cells = np.frombuffer(part, 'u1', offset=4).reshape(-1, count) * np.frombuffer(part, '<f4', 1)[0]
+            others.append(np.concatenate([cells, np.ones((len(cells), 1))], axis=1).astype('float32'))
+        nearest = lambda last: float((sum(cells @ weights for cells, weights in zip(others, last)) / numbers.NETS).max())
+        # A voice as unlucky as can be: its "Hey Pyn" is, to the networks, the talk they must stay shut for.
+        phrase = [np.stack([np.repeat(cells[[at]], net.frames, 0) for cells in others]) for at in range(6)]
+        most = max(self.helper.LEARN_ROOM, nearest(net.born))
+        self.assertLessEqual(nearest(net.learn(phrase, [])), most + 1e-3)
+        self.helper.LEARN_SHARES = (1.0,)
+        self.helper.LEARN_ROOM = 99.0
+        self.assertGreater(nearest(net.learn(phrase, [])), most, 'without the bound it would come nearer')
+
     def test_a_click_is_not_speech_and_nothing_said_is_kept_whole(self):
         recorder = self.helper.Recorder(dict(ses.DEFAULTS))
         recorder.start()

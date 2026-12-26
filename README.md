@@ -198,7 +198,7 @@ Tam açıklama: [Gizlilik ve güvenlik](docs/KULLANIM.md#gizlilik-ve-güvenlik).
 
 | Sürüm | Öne çıkan |
 | --- | --- |
-| [1.0.80](docs/v3/releases/1.0.80.md) | Kurulum tek ekranda: bir kez seçiyorsun, hepsi arka planda kuruluyor. Sesli sohbet daha çabuk cevap veriyor; küre artık sarı ve içinde duman var. |
+| [1.0.80](docs/v3/releases/1.0.80.md) | Kurulum tek ekranda: bir kez seçiyorsun, hepsi arka planda kuruluyor. Sesli sohbet daha çabuk cevap veriyor, "Hey Pyn" yanında konuşulurken kendiliğinden açılmıyor. |
 | [1.0.79](docs/v3/releases/1.0.79.md) | Projeler sekmesi: ne kadarı bitti, son exe ve APK nerede, seni ne bekliyor. Her projede aynı biçimde yol haritası; Claude onu işin içinde güncel tutuyor. |
 | [1.0.78](docs/v3/releases/1.0.78.md) | Hafıza motorunda düzeltmeler: `özel: true` yazılan not da gizli, kalın ya da tabloda yazılan şifre de maskeleniyor, "kiranın", "18500" gibi sorular notunu buluyor, büyük kasada cevap daha çabuk başlıyor. |
 | [1.0.77](docs/v3/releases/1.0.77.md) | Ayarlar'da "Sesi dene": mikrofonun duyuluyor mu, "Hey Pyn" tutuyor mu, söylediğin nasıl yazılıyor, hepsi görünüyor; "Hey Pyn"i kendi sesinle öğretebiliyorsun. |

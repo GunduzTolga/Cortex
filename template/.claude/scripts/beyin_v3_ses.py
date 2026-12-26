@@ -168,9 +168,11 @@ WAKE_AFTER_SN = 0.6
 # knows no "Pyn" and wrote something else for 26 of 60 (23 December). It is looked for this long after the
 # small model hears "hey", and this long after somebody begins to speak, for the small model misses one
 # voice in five altogether. Each with how sure it must be: speech begins far more often than "hey" is heard.
+# Over people talking that is some forty looks a minute: measured on read sentences alone, it was not seen that the
+# window opened by itself there (26 December).
 HEY_PHRASE = 'hey pyn'
-HEY_AFTER_SN, HEY_SURE = (0.3, 0.6), 0.7
-HEY_START_SN, HEY_START_SURE = (0.9, 1.2, 1.6), 0.85
+HEY_AFTER_SN, HEY_SURE = (0.3, 0.6), 0.6
+HEY_START_SN, HEY_START_SURE = (0.9, 1.2, 1.6), 0.7
 # What the person's own "Hey Pyn"s taught it (`--deneme`, HeyNet.learn): numbers of the network's last layer, in
 # the voice folder. No sound is kept, and none of it can be heard back from them.
 HEY_OWN = 'hey-pyn-sesin.json'
@@ -3034,6 +3036,9 @@ LESSON_SN = 0.2, 1.8
 # How the networks are taught a person's own voice (HeyNet.learn): the steps, how closely they stay to what they
 # were, and how sure they are to become of the phrase.
 LEARN_STEPS, LEARN_NEAR, LEARN_SURE = 60, 0.01, 1.5
+# How near the phrase the ordinary moments that come with the networks may be brought by it (before 0 to 1), and how
+# much of what was learnt is tried until they are not.
+LEARN_ROOM, LEARN_SHARES = 0.0, (1.0, 0.85, 0.7, 0.55, 0.4, 0.25)
 
 
 def _along(sound, weight, bias):
@@ -3127,7 +3132,7 @@ class HeyNet:
         """The last layers brought nearer to a person's own voice: `phrase`, `inside` of each "Hey Pyn" they said;
         `talk`, of their ordinary words. Kept close to what they were, and off the ordinary speech that comes with
         the networks. Tried on 16 voices made hard for it (accents, a Bluetooth headset, the name said oddly): from
-        80 of 160 recognised to 131, and no more taken from other people's talk."""
+        73 of 160 recognised to 138; over 4.5 hours of real conversation, once in two hours it was taken for it."""
         import beyin_v3_uyandirma as net
         import numpy as np
         raw, count = net.ordinary(), net.HIDDEN * net.WIDE
@@ -3156,7 +3161,16 @@ class HeyNet:
             slope = slope + np.stack([pull @ cells for cells in others])
             speed, size = 0.9 * speed + 0.1 * slope, 0.999 * size + 0.001 * slope ** 2
             change = change - 0.02 * (speed / (1 - 0.9 ** step)) / (np.sqrt(size / (1 - 0.999 ** step)) + 1e-8)
-        return self.born + change
+        # Only as much of it as other people's talk allows: taught in full, a voice hard for it opened the window
+        # over real conversations three times as often, once every ten minutes and more (26 December).
+        def nearest(last):
+            return sum(cells @ weights for cells, weights in zip(others, last)) / len(last)
+
+        most = max(LEARN_ROOM, float(nearest(self.born).max()))
+        for share in LEARN_SHARES:
+            if float(nearest(self.born + share * change).max()) <= most:
+                return self.born + share * change
+        return self.born
 
     def keep(self, last, **about):
         """What was learnt written to its file, whole or not at all."""

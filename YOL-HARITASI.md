@@ -55,6 +55,7 @@ Durum: sürüyor
 - [x] Uygulama kendi ağ isteklerini engelliyor, "GitHub'a ulaşılamadı" diyor (hata, 2026-12-26) → önlem: ekran testi gerçek uygulamadan gerçekten istek atıyor
 - [x] Sesli sohbette kişinin sözü yerine uygulamanın eklediği not kasada aranıyor (hata, 2026-12-26) → önlem: uygulamanın notlarını kaynağından okuyup motorla sınayan test
 - [x] Hız karşılaştırmasında iki kopya da aynı motoru çalıştırdı, fark yok göründü (mantık, 2026-12-26) → önlem: ölçümden önce her kopyanın kendi motorunu çalıştırdığına bakıldı
+- [x] "Hey Pyn" konuşurken kendiliğinden açılıyor, sesini öğretende 5-10 dakikada bir (hata, 2026-12-26) → önlem: sınav artık saatlerce gerçek karşılıklı konuşma; öğretmenin sınırını deneyen test
 
 ## Yapmayacaklarımız
 - Jira gibi pano, sprint ve Gantt: tek kişi için doldurması yük olur.
