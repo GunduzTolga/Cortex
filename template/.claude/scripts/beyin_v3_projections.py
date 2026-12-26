@@ -773,6 +773,19 @@ def _literal_path_placeholders(summary):
     return ''.join(parts)
 
 
+def historical_receipts(state):
+    """The receipts/ files that were there before V3 and stay out of the generated views.
+
+    A receipt named <hash>.md is V3's own: another computer synced it here before this one's first
+    install, which listed every file of the folder. Taken for V2 history, such a receipt was missing
+    from daily/v3 and the synced page stopped growing on the second computer.
+    From AvenoxBeyin 3.38.0, MIT License, Copyright (c) 2026 Avenox.
+    """
+    migration = Path(state) / 'v2-migration.json'
+    previous = json.loads(migration.read_text(encoding='utf-8')) if migration.exists() else {}
+    return {name for name in previous.get('historical_receipts', []) if not re.fullmatch(r'receipts/[0-9a-f]{64}\.md', name)}
+
+
 def _receipt_view_contents(engine, db, warnings=None, receipt_sources=None):
     """Desired views from immutable receipts, without writing files or tracking state.
 
@@ -781,9 +794,7 @@ def _receipt_view_contents(engine, db, warnings=None, receipt_sources=None):
     those receipt files (ownership proof for a view that lags behind the receipts).
     """
     _hash, _, render = engine.projection_helpers()
-    migration = engine.state/'v2-migration.json'
-    previous = json.loads(migration.read_text(encoding='utf-8')) if migration.exists() else {}
-    historical = set(previous.get('historical_receipts', []))
+    historical = historical_receipts(engine.state)
     zone = _local_zone()
     grouped = defaultdict(list)
     for row in db.execute('SELECT payload FROM receipts ORDER BY id'):
