@@ -31,8 +31,9 @@ import tempfile
 import time
 import unicodedata
 
-from beyin_v3 import (HARNESSES, STOPWORDS, _allowed_statuses, _json, _name_match_score, _status_allowed, _strict_terms,
-                      _tokens, pack_context, query_words, records_generation)
+from beyin_v3 import (HARNESSES, STOPWORDS, QuestionCodes, _allowed_statuses, _json, _name_candidates, _name_match_score,
+                      _status_allowed, _strict_terms, _tokens, pack_context, query_words, record_aliases, record_surface,
+                      records_generation, second_stems, signature_epoch)
 
 # #83 chose 0.15 on one 263-note Turkish vault without a coverage cap. With the cap, on a
 # second 1,285-note vault 0.20 is the lowest floor that keeps everyday and agent-command
@@ -218,9 +219,7 @@ def split_blocks(text, target=BLOCK_TARGET, overlap=BLOCK_OVERLAP):
 
 
 def _meta(record):
-    aliases = record.get("aliases", [])
-    aliases = aliases if isinstance(aliases, list) else []
-    alias_text = " ".join(a[:160] for a in aliases[:32] if isinstance(a, str))
+    alias_text = " ".join(record_aliases(record))
     facts = record.get("facts") or {}
     return _tokens(record["source"] + " " + str(record.get("title", "")) + " " + alias_text +
                    (" " + _json(facts) if facts else ""))
@@ -251,8 +250,10 @@ def _valid(entry, text):
 
 # Derived tokens depend on the stemmer, not only on the record: a release that changes
 # _tokens must rebuild the cache instead of mixing old and new stems. The probe needs a
-# word every new rule changes: the #430 verb and vowel-loss rules, the apostrophe (#hafiza).
-_PROBE = "Kütüphanesindeki notlarımızı güncellediler; running tests quickly İstanbul ŞEHİR 2026 kurulmalı metni claude Kaya'nın"
+# word every new rule changes: the #430 verb and vowel-loss rules, the apostrophe (#hafiza), the -ki
+# and the o of telefonda (1.0.78).
+_PROBE = ("Kütüphanesindeki notlarımızı güncellediler; running tests quickly İstanbul ŞEHİR 2026 kurulmalı metni claude Kaya'nın"
+          " telefonda O'Reilly")
 _PARAMS = [BLOCK_TARGET, BLOCK_OVERLAP, hashlib.sha256(" ".join(sorted(_tokens(_PROBE))).encode()).hexdigest()[:16]]
 
 
@@ -311,8 +312,9 @@ class Index:
         self.saved = saved
 
 
-def build(state_dir, pool, write=True, deadline=None):
-    """Index for `pool`; raises IndexPending when `deadline` stops a cold build midway."""
+def build(state_dir, pool, write=True, deadline=None, only=False):
+    """Index for `pool`; raises IndexPending when `deadline` stops a cold build midway. With `only`
+    the cache keeps nothing else: the words of a deleted or hidden note go with it."""
     path = Path(state_dir) / CACHE_NAME
     blob = _read_cache(path) or {"records": {}}
     cached = blob["records"]
@@ -346,7 +348,7 @@ def build(state_dir, pool, write=True, deadline=None):
     saved = None
     if write and changed:
         # Keep other pools' entries (another audience or project) within a bound.
-        records = dict(cached) if len(cached) <= 2 * len(fresh) + 256 else {}
+        records = dict(cached) if not only and len(cached) <= 2 * len(fresh) + 256 else {}
         records.update(fresh)
         state = {"version": CACHE_VERSION, "params": _PARAMS, "records": records}
         if complete:
@@ -365,13 +367,19 @@ def _weight(shared, frequency, total, size):
     return weight / idf_max / math.log(10 + size)
 
 
-def search(index, terms, limit=5, floor=FLOOR, min_shared=MIN_SHARED, variants=None):
+def _surface(passage):
+    record, head, start, end = passage[:4]
+    return record_surface(record, head + "\n" + record["text"][start:end])
+
+
+def search(index, terms, limit=5, floor=FLOOR, min_shared=MIN_SHARED, variants=None, seconds=None, codes=()):
     """Best admitted passage per source, ranked. Returns [(rank weight, passage), ...].
 
     `variants` maps a term to the vault's words that stand for it; a term without an entry
-    is matched as it is."""
+    is matched as it is. `seconds` is second_stems of the question, for a passage that holds none
+    of a term's own words; `codes` its QuestionCodes: a passage that holds one answers it."""
     terms = _strict_terms(terms)
-    if not terms:
+    if not terms or limit < 1:
         return []
     variants = variants or {}
     # For a one-word query two shared terms are impossible; keep the calibrated weight floor.
@@ -380,28 +388,76 @@ def search(index, terms, limit=5, floor=FLOOR, min_shared=MIN_SHARED, variants=N
     sources_total = max(1, index.sources)
     wanted = min(len(terms), COVERAGE_CAP)
     probes = [(term, [" " + form + " " for form in (variants.get(term) or (term,))]) for term in sorted(terms)]
+    # A genitive ("balonun" is balon+un or balo+nun) reads as the root the notes use more.
+    seconds = {term: (second, " " + second + " ", test) for term, (second, test) in (seconds or {}).items()
+               if term != second + "n" or index.source_df.get(second, 0) > index.source_df.get(term, 0)}
+    held, others = {}, terms  # `others`: what a passage without the code is asked for
+    if codes:
+        every = [[" " + stem + " " for stem in stems] for stems in codes.stems]
+        for at, passage in enumerate(index.passages):
+            if any(all(probe in passage[4] for probe in stems) for stems in every):
+                held[at] = codes.held_by(_surface(passage))
+        held = {at: stems for at, stems in held.items() if stems}
+        if held or codes.capital:
+            # A passage that does not hold the code shares no word with it: SÜRÜM-10 is not ÇÖZÜM-10.
+            others = terms - codes.parts
+            probes = [(term, alternatives) for term, alternatives in probes if term in others]
     best = {}
-    for passage in index.passages:
+
+    def rated(passage, shared, sure):
+        """The passage's rank with these words of the question, or None when they are too few."""
+        if len(shared) < min_shared and not sure:
+            return None
+        size = passage[4].count(" ") - 1
+        coverage = 1.0 if sure else min(1.0, len(shared) / wanted)
+        if _weight(shared, index.block_df, passages_total, size) * coverage < floor and not sure:
+            return None
+        return _weight(shared, index.source_df, sources_total, size) * coverage + sure
+
+    def named(record, sure):
+        names_wanted = terms if sure else others
+        score = _name_match_score(record, names_wanted)
+        if seconds and not score:
+            names = " ".join(_name_candidates(record))
+            also = {second for second, _probe, test in seconds.values() if test(names)}
+            score = _name_match_score(record, names_wanted | also) if also else 0
+        return 10.0 * score
+
+    def keep(rank, passage):
+        ident = passage[0]["id"]
+        if ident not in best or rank > best[ident][0]:
+            best[ident] = (rank, passage)
+
+    hoped = []  # (the rank with every second stem, ...): whether the passage writes the words is still to be read
+    for at, passage in enumerate(index.passages):
         tokens = passage[4]
-        shared = []
-        for _term, alternatives in probes:
+        shared, missed = sorted(held.get(at, ())), []
+        for term, alternatives in probes:
             hit = next((probe for probe in alternatives if probe in tokens), None)
             if hit is not None:
                 shared.append(hit[1:-1])
-        if len(shared) < min_shared:
+            elif term in seconds and seconds[term][1] in tokens:
+                missed.append(seconds[term])
+        sure = at in held
+        if missed:
+            rank = rated(passage, shared + [second for second, _probe, _test in missed], sure)
+            if rank is not None:
+                hoped.append((rank + named(passage[0], sure), at, shared, missed, sure))
             continue
-        size = tokens.count(" ") - 1
-        coverage = min(1.0, len(shared) / wanted)
-        if _weight(shared, index.block_df, passages_total, size) * coverage < floor:
-            continue
-        rank = _weight(shared, index.source_df, sources_total, size) * coverage
-        record = passage[0]
-        name_score = _name_match_score(record, terms)
-        if name_score > 0:
-            rank += 10.0 * name_score
-        current = best.get(record["id"])
-        if current is None or rank > current[0]:
-            best[record["id"]] = (rank, passage)
+        rank = rated(passage, shared, sure)
+        if rank is not None:
+            keep(rank + named(passage[0], sure), passage)
+    # Best hope first, and no further than the answer needs: a common word would otherwise have the
+    # text of most passages read for a question that shows five.
+    hoped.sort(key=lambda one: (-one[0], one[1]))
+    for hope, at, shared, missed, sure in hoped:
+        if len(best) >= limit and sorted((rank for rank, _passage in best.values()), reverse=True)[limit - 1] > hope:
+            break
+        passage = index.passages[at]
+        surface = _surface(passage)
+        rank = rated(passage, shared + [second for second, _probe, test in missed if test(surface)], sure)
+        if rank is not None:
+            keep(rank + named(passage[0], sure), passage)
     ranked = list(best.values())
     ranked.sort(key=lambda item: (item[1][0].get("updated_at", ""), item[1][0]["id"]), reverse=True)
     ranked.sort(key=lambda item: -item[0])
@@ -482,6 +538,30 @@ def strict_records(store, exclude=DEFAULT_EXCLUDE):
     return [json.loads(row[0]) for row in rows]
 
 
+def signatures(store):
+    """{id: (source, stat signature)} that sync settled for the records as they are in the index now.
+
+    Empty when any of them may not be: another writer has touched the records since (the counter the
+    signatures were saved with has moved), or another version of the engine wrote them.
+    From AvenoxBeyin 3.31.0 (#1726), MIT License, Copyright (c) 2026 Avenox.
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    try:
+        # Not imported from beyin_v3_sync: loading that module costs every prompt its compile time.
+        epoch = signature_epoch(os.path.join(here, "beyin_v3_sync.py"), os.path.join(here, "beyin_v3.py"))
+        with store._connect() as db:
+            stored = dict(db.execute("SELECT key, value FROM metadata WHERE key IN "
+                                     "('source_signature_epoch', 'signature_generation')"))
+            generation = records_generation(db)
+            if stored.get("source_signature_epoch") != epoch or generation is None or (
+                    stored.get("signature_generation") != generation):
+                return {}
+            return {ident: (source, tuple(signature)) for ident, source, *signature in db.execute(
+                "SELECT id, source, size, mtime_ns, ctime_ns, ino FROM source_signatures WHERE payload_sha256 <> ''")}
+    except (sqlite3.Error, OSError):
+        return {}
+
+
 def warm(store):
     """Build the per-turn index after a sync, in a sync worker no prompt waits for (the Stop at the
     end of an agent turn). True when it built.
@@ -501,7 +581,7 @@ def warm(store):
     records = strict_records(store, config["exclude"])
     eligible, _stale = store._eligible("internal", None, records=records)
     candidates = pool(store, eligible, None, config["exclude"], superseded=store.superseded_ids())
-    index = build(store.state_dir, candidates, write=True)
+    index = build(store.state_dir, candidates, write=True, only=True)
     if stamp["generation"] is not None:
         _write_cache(Path(store.state_dir) / WARM_NAME, dict(stamp, saved=index.saved, at=time.time()))
     return True
@@ -572,8 +652,25 @@ def context_for(store, harness, query, project=None, audience="internal", status
     if isinstance(statuses, str):
         statuses = [statuses]
     config = settings(store.state_dir)
+    # The signatures first: a sync that commits between the two reads leaves an old signature beside a
+    # new record, which then does not match its file, never the other way round.
+    known = signatures(store)
     records = strict_records(store, config["exclude"])
-    eligible, stale_count = store._eligible(audience, project, records=records)
+    args = (store, query, project, audience, statuses, limit, budget_chars, today, config, records)
+    result = _context_from(*args, known)
+    if not known or not result["records"]:
+        return result
+    # A signature misses a rewrite that kept size and times, such as a note made private: what goes
+    # into the prompt is read from disk again, and one that changed has the search read everything.
+    delivered = {record["id"] for record in result["records"]}
+    current, _stale = store._eligible(audience, project, records=[one for one in records if one["id"] in delivered])
+    if {record["id"] for record in current} == delivered:
+        return result
+    return _context_from(*args, None)
+
+
+def _context_from(store, query, project, audience, statuses, limit, budget_chars, today, config, records, known):
+    eligible, stale_count = store._eligible(audience, project, records=records, signatures=known)
     # Retired by any trusted record, the left-out ones included (#201): the last sync's result
     # while the index is unchanged, so the left-out payloads are not decoded for it either.
     candidates = pool(store, eligible, statuses, config["exclude"], superseded=store.superseded_ids())
@@ -587,7 +684,8 @@ def context_for(store, harness, query, project=None, audience="internal", status
         return pack_context(records, limit, budget_chars, stale_count)
     from beyin_v3_esanlam import variants as synonyms
     variants = synonyms(terms, index.block_df)
-    found = search(index, terms, limit + DAY_LOGS, config["floor"], variants=variants)
+    found = search(index, terms, limit + DAY_LOGS, config["floor"], variants=variants,
+                   seconds=second_stems(query, terms), codes=QuestionCodes(query))
     notes = [item for item in found if not _DAY_LOG.match(str(item[1][0].get("source", "")))][:limit]
     logs = [] if notes else [item for item in found if _DAY_LOG.match(str(item[1][0].get("source", "")))
                              and _covers(item[1][4], terms, variants) >= LOG_COVERAGE][:DAY_LOGS]

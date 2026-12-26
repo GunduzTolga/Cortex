@@ -334,6 +334,8 @@ Bunun dışındaki her istek senin açtığın bir şeyden gelir: Yakala'nın sa
   ---
   ```
 
+  `visibility: gizli`, `özel: true`, `gizli: evet`, `görünürlük: gizli` ve `özel` ya da `gizli` etiketi de aynı işi görür. `hassas: true` ya da `visibilty: private` (yazım hatası) notu gizlemez; `beyin.py sync` ve `beyin.py doctor` böyle notları adıyla söyler.
+
 - **Hassas klasörler:** adında `Kasa`, `Şifre`, `Parola`, `Kimlik`, `Finans`, `Müşteri`, `Vergi`, `Fatura`, `Maaş`, `Özel`, `Gizli`, `Gizlilik`, `Private`, `Secret`, `Password`, `Credential` sözcüklerinden biri (ekleriyle: "Şifreler", "Müşterilerim") ayrı bir kelime olarak geçen klasörler ve alt klasörleri indekse hiç girmez. Türkçe harf ve büyük/küçük harf fark etmez; Obsidian'da görünmeye devam ederler. Nokta ile başlayan klasörler (`.gizli/`) de indekslenmez. Asistanın böyle bir klasördeki notu görmesini istiyorsan klasörün adını değiştir.
 - **Başka bir klasörü indeks dışı tutmak:** `preferences --index-exclude-dir <ad>`. Bu bir indeks ayarıdır; gizli kalması gerekenler için yukarıdaki iki yolu kullan.
 - **Ayrı kasa:** sağlık ya da finans gibi notlar için Cortex'i kurmadığın ayrı bir kasa en temiz yoldur.

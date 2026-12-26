@@ -23,7 +23,7 @@ import re
 import stat
 import time
 
-from beyin_v3 import sensitive_fold
+from beyin_v3 import is_link, sensitive_fold
 
 FOLDER = 'correction-cues'
 CUE_WINDOW_DAYS = 7
@@ -74,7 +74,7 @@ def rule_signature(vault):
             continue
         except OSError:
             return None
-        if stat.S_ISREG(info.st_mode) and not getattr(info, 'st_reparse_tag', 0):
+        if stat.S_ISREG(info.st_mode) and not is_link(info):
             signature.append((path.relative_to(root).as_posix(), info.st_size, info.st_mtime_ns))
     return hashlib.sha256(json.dumps(sorted(signature)).encode()).hexdigest()
 
@@ -154,7 +154,7 @@ def unsaved_sessions(vault, state, current=None, now=None):
             continue
         try:
             info = entry.stat(follow_symlinks=False)
-            if not stat.S_ISREG(info.st_mode) or getattr(info, 'st_reparse_tag', 0):
+            if not stat.S_ISREG(info.st_mode) or is_link(info):
                 continue
             value = _read(entry.path)
             last = value.get('last') if isinstance(value, dict) else None

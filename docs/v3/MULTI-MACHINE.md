@@ -148,6 +148,9 @@ göre sıralar, en yenisini korur.
   döner; dosya çözülene kadar bağlamdan çıkar (upstream #205).
   Kod bloğundaki işaretler de sayılır: notta alıntılanmış bir çakışma örneği de uyarı verir. Önce çakışmayı çöz (`git status` temiz olmalı), sonra
   oturum aç.
+- **Yalnız büyük-küçük harfle ayrılan adlar:** `Rapor.md` ile `rapor.md` Windows ve macOS'ta tek
+  dosyadır. Böyle bir ad gelirse `esitle` hiçbir dosyaya dokunmadan durur ve adı söyler; gönderen
+  yerde birinin adını değiştir.
 - **Dosya senkron servisinin çakışma kopyaları:** iCloud, Dropbox, Syncthing, Google Drive gibi
   servisler çakışmada iki tarafı iki dosya olarak bırakır (upstream #205).
   `sync` hiçbir dosyayı taşımaz, silmez ya da yeniden adlandırmaz; hangi tarafın doğru olduğuna

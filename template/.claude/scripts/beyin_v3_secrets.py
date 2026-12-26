@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import re
 import sqlite3
+import unicodedata
 
 
 # A credential assignment name may carry an ASCII environment prefix (OPENAI_, DB_,
@@ -17,7 +18,8 @@ import sqlite3
 # the bare word, so those endings are listed too; the name must still end there (SECRET_KEY_ID stays).
 # From AvenoxBeyin 3.19.0 (#1019) and 3.20.0 (#1023, #1025), MIT License, Copyright (c) 2026 Avenox.
 # clientSecret, ENCRYPTION_KEY, SIGNING_KEY, masterKey and the Turkish parola, parolası, şifre and
-# şifrem follow the same value rules; a longer word (şifreniz, parolalar) is not the name. Azure
+# şifrem follow the same value rules; a longer word (şifreler, parolasız) is not the name, and the other
+# possessives (şifresi, şifreniz) have the rules of _OTHER_NAME below. Azure
 # connection strings hold AccountKey= and SharedAccessKey=; SharedAccessKeyName, which names the
 # policy, stays text. A camelCase prefix needs no underscore: an upper-case letter marks the seam
 # (authToken, dbPassword, stripeSecretKey). The seam is case-sensitive, so tokenizer, maxTokens and
@@ -149,8 +151,9 @@ _LITERAL_VALUE = (r'(?P<value>(?!\[REDACTED\])(?:'
 # when what follows is one word: in lower case and under 16 letters, or with a Turkish letter in it, as
 # no generated token has one. A digit, mixed case, a longer run, a quoted label or value ("token": "..."),
 # an assignment (token=), TOKEN: and every other name (access_token, GITHUB_TOKEN) mask as before.
+# A count grouped with dots as Turkish writes it ("Toplam token: 12.500.000") is no token either (3.37.0).
 _PROSE_TOKEN = (r"""(?!\\{0,8}["\']?(?-i:[Tt]oken)[ \t]*:(?:\s|\\{1,8}[nrt])*"""
-                r"""(?-i:[a-z]{1,15}|(?=[a-zA-Z]{0,60}[çğıöşüÇĞİÖŞÜ])[^\W\d_]{1,60}|\{[^\W\d][^{}\s\d]{0,60}\})"""
+                r"""(?-i:[0-9]{1,3}(?:\.[0-9]{3})+|[a-z]{1,15}|(?=[a-zA-Z]{0,60}[çğıöşüÇĞİÖŞÜ])[^\W\d_]{1,60}|\{[^\W\d][^{}\s\d]{0,60}\})"""
                 + _EMPTY_END + ")")
 
 # The left boundary is case-sensitive ASCII: under (?i) the class would also match İ, ı and the
@@ -161,6 +164,74 @@ _PROSE_TOKEN = (r"""(?!\\{0,8}["\']?(?-i:[Tt]oken)[ \t]*:(?:\s|\\{1,8}[nrt])*"""
 # possessively: a long run of backslashes is read once, not once per escape count at every position.
 _ASSIGNMENT = re.compile(r"""(?i)(?-i:(?<![a-zA-Z0-9_]))""" + _PROSE_TOKEN + r"""(?:\\{0,8}+["\']?""" + _SECRET_NAME +
                          r"""\\{0,8}["\']?)\s*(?::=|=>|[:=])\s*""" + _SECRET_VALUE)
+
+# From AvenoxBeyin 3.31.0 (#1753) and 3.33.0, MIT License, Copyright (c) 2026 Avenox.
+# A label written with Markdown markup: **şifre:** V, **şifre**: V, __password:__ V, `token`: `V`,
+# ***parola***: V, ==api_key:== V. The marks that close the label stand before or after the separator,
+# where the rule above reads no value. The names and the value rules are the ones above; only the value
+# is masked, so the opening marks keep their closing ones. Marks after the separator need a space or a
+# line break behind them: marks glued to the value belong to it (`şifre:**V**`), and that form is read
+# above. A mark run is capped, so a line of stars cannot make the scan quadratic. A single * or ~ before
+# = is an operator (token*=2), and == closes a highlight only when no third = stands beside it.
+_BLANK = r"[^\S\r\n]"
+_BREAK = r"(?:\r\n?|\n|(?-i:(?:\\{1,8}r)?\\{1,8}n))"
+_VALUE_WORD = r"(?:[^\s\\]|\\(?!(?-i:[nrt])))"
+# The value may stand on the next line when that holds a digit and is indented or the only word there; a
+# label that ends its line ("**Token:**") keeps a next line of prose. JSON writes the break as \n.
+_MARKED_GAP = (_BLANK + "*(?:" + _BREAK + "(?:" + _BLANK + "*" + _BREAK + ")*"
+               + r"(?=(?:" + _BLANK + r"|(?-i:\\{1,8}t))*" + _VALUE_WORD + r"*\d)"
+               + "(?:(?:" + _BLANK + r"|(?-i:\\{1,8}t))+|(?=" + _VALUE_WORD + "+" + _BLANK + "*(?:"
+               + _BREAK + r"|\Z))))?(?!(?-i:\\{1,8}n|\\{1,8}r\\{1,8}n))")
+_LABEL_MARKS = r"(?:[*_~\x60]{1,6}(?:==(?!=))?|==(?!=)[*_~\x60]{0,6})"
+# After = a backtick opens or closes code ("`API_KEY=` gerekli"), so only emphasis closes a label there;
+# after : it closes one that a backtick opened.
+_EMPHASIS_MARKS = r"(?:[*_~]{1,3}(?:==(?!=))?|==(?!=)[*_~]{0,3})"
+# The other labels people write in notes: a Turkish possessive (Wi-Fi şifresi, şifreniz, parolamız), API
+# anahtarı and its kin, token'ı, passphrase. They describe a field as often as they fill it, so their
+# value goes through the check of a marked label. A plural (şifreler) introduces a list and stays text.
+# From AvenoxBeyin 3.19.0, MIT License, Copyright (c) 2026 Avenox.
+_POSSESSIVE = r"(?:lar[ıi]|[ıi](?:m[ıi]z|n[ıi]z|m|n)?)"
+_OTHER_NAME = (r"(?:(?:parola|şifre|sifre)(?:s[ıi]|m[ıi]z|n[ıi]z|n)|(?:api|erişim|erisim|gizli|özel|ozel)[ _-]?anahtar(?:"
+               + _POSSESSIVE + r")?|token['\u2019]?" + _POSSESSIVE + r"|pass[_ -]?phrase)(?![^\W_])")
+_LABEL_NAME = "(?:" + _SECRET_NAME + "|" + _OTHER_NAME + ")"
+_SEPARATOR_MARKS = (r"(?:(?(tick):" + _LABEL_MARKS + "|:" + _EMPHASIS_MARKS + ")|=(?!=)" + _EMPHASIS_MARKS
+                    + r")(?=\s|(?-i:\\{1,8}[nrt]))")
+_MARKED_ASSIGNMENT = re.compile(
+    r"""(?i)(?-i:(?<![a-zA-Z0-9_]))(?P<tick>(?<=\x60))?(?=\w)""" + _LABEL_NAME
+    + r"""(?:(?![*~]=)""" + _LABEL_MARKS + _BLANK + r"""*(?:""" + _SEPARATOR_MARKS + r"""|:=|=>|[:=])|"""
+    + _BLANK + "*" + _SEPARATOR_MARKS + ")" + _MARKED_GAP + r"""(?P<value>""" + _SECRET_VALUE + r""")""")
+_OTHER_ASSIGNMENT = re.compile(
+    r"""(?i)(?-i:(?<![a-zA-Z0-9_]))(?=[aegöopsşt])""" + _OTHER_NAME + r"""(?:\\{0,8}["'])?""" + _BLANK + r"""*(?::=|=>|[:=])"""
+    + _MARKED_GAP + r"""(?P<value>""" + _SECRET_VALUE + r""")""")
+# A short qualifier may stand between the label and the separator ("Şifre (misafir): V", "Şifre 2: V"),
+# and an Obsidian Dataview field has two colons ("şifre:: V"). name(args): and Token::Name are code, so a
+# space stands before the qualifier and after the two colons. Such a label describes its field more often
+# (_qualified_value_is_not_secret).
+# From AvenoxBeyin 3.38.0, MIT License, Copyright (c) 2026 Avenox.
+_FIELD_COLONS = "::(?=" + _BLANK + ")"
+_QUALIFIER = _BLANK + r"+(?:\([^()\r\n]{1,40}\)|\[[^\[\]\r\n]{1,40}\]|#?[0-9]{1,2})"
+_QUALIFIED_ASSIGNMENT = re.compile(
+    r"""(?i)(?-i:(?<![a-zA-Z0-9_]))(?=\w)""" + _LABEL_NAME + "(?:" + _LABEL_MARKS + ")?(?:" + _FIELD_COLONS + "|" + _QUALIFIER
+    + r"[*_~\x60]{0,6}" + _BLANK + r"*(?::=|=>|" + _FIELD_COLONS + r"|[:=][*_~\x60]{0,6}(?=\s|(?-i:\\{1,8}[nrt]))|[:=]))" + _MARKED_GAP
+    + r"""(?P<value>""" + _SECRET_VALUE + r""")""")
+# One label for a user name and a password ("Kullanıcı adı / şifre: ahmet / V", "username and password:
+# ahmet V"): the rules above take the first word behind it. Only the password is masked here.
+_LOGIN_PAIR = re.compile(
+    r"""(?i)(?-i:(?<![a-zA-Z0-9_]))(?:kullan[ıi]c[ıi]|user[ _-]?name|user|login|e-?(?:posta|mail)|mail|hesap)"""
+    r"""(?:[ ]ad(?:[ıi]|res[ıi]))?(?:""" + _BLANK + "*[/&+,|\u2013-]" + _BLANK + "*|" + _BLANK + "+(?:ve|and|ile)" + _BLANK + "+)"
+    r"""(?:(?:şifre|sifre|parola)(?:s[ıi]|n[ıi]z|m|n)?|pass(?:word|wd)?|pwd)[*_~\x60"'\\]{0,6}(?:""" + _QUALIFIER + r""")?"""
+    r"""[*_~\x60"'\\]{0,6}""" + _BLANK + r"""*(?:::|:=|=>|:|=(?!=))[*_~]{0,3}""" + _BLANK + r"""*(?:(?:\r\n?|\n)""" + _BLANK
+    + r"""*)?["'\x60*]{0,4}[^\s"'\x60,;|]{1,80}["'\x60*]{0,4}(?:""" + _BLANK + "*[,;|]" + _BLANK + "*|" + _BLANK
+    + r"+(?:(?:[/&\u2013\u2014-]|ve|and|ile)" + _BLANK + "+|/)?|/" + _BLANK + "+)" + r"""(?P<value>""" + _SECRET_VALUE + r""")""")
+# A Markdown table row: a cell that ends in a label, then a cell that is only a value (| api_key | V |,
+# | **şifre** | `V` |, | Wi-Fi şifresi | V |). The label needs its leading pipe. A table often explains its fields instead of
+# filling them, so the value cell has to look like a credential (_table_value_is_not_secret). A pipe
+# inside the cell is escaped.
+_TABLE_ROW = re.compile(
+    r"""(?i)(?<!\\)\|""" + _BLANK + r"""*[*_~\x60]{0,6}(?:[^|\r\n\\]{1,40}[ ])?(?-i:(?<![a-zA-Z0-9_]))(?=\w)""" + _LABEL_NAME
+    + r"""[*_~\x60]{0,6}:?[*_~\x60]{0,6}""" + _BLANK + r"""*\|""" + _BLANK
+    + r"""*(?P<value>(?:\\{1,8}\||(?!\\{1,8}(?-i:[nrt]))[^|\s]){8,512})(?=""" + _BLANK
+    + r"""*(?:\||\r|\n|\Z|(?-i:\\{1,8}[nr])))""")
 
 # From AvenoxBeyin 3.21.0 (#1227), MIT License, Copyright (c) 2026 Avenox.
 # An XML secret element (<password>, <api_key>, <passphrase>, <sec:password>, with attributes) closed
@@ -251,6 +322,7 @@ BUILTIN_PATTERNS = (
     # An Azure SAS URL carries its HMAC as sig=; a signature is at least 16 characters, so sig=short
     # stays text. The mask stops at the end of the encoded signature, so a fragment or markup stays.
     re.compile(r"""(?i)(?<=[?&])sig=[^&\s#<>"'\x60)]{16,}"""),
+    _LOGIN_PAIR,  # before the next one, which would take the user name and break the pair
     _ASSIGNMENT,
     _XML_SECRET,
     _CURL_USER,
@@ -381,6 +453,11 @@ BUILTIN_PATTERNS = (
     _prefixed(r"GOCSPX-", r"[A-Za-z0-9_-]{28}(?![A-Za-z0-9_-])"),
     _prefixed(r"whsec_", r"[A-Za-z0-9+/]{24,100}={0,2}(?![A-Za-z0-9+/=])"),
     _prefixed(r"sb_secret_", r"[A-Za-z0-9_-]{20,100}(?![A-Za-z0-9_-])"),
+    # Last: a value taken here must not hide the first word of a form above ("**secret**: x/Bearer ...").
+    _MARKED_ASSIGNMENT,
+    _OTHER_ASSIGNMENT,
+    _QUALIFIED_ASSIGNMENT,
+    _TABLE_ROW,
 )
 
 # From AvenoxBeyin 3.22.0 (#1294), MIT License, Copyright (c) 2026 Avenox.
@@ -549,8 +626,91 @@ def _flag_value_is_not_secret(raw, attached):
     return len(word) < 4 or _CREDENTIAL_LOOK.search(word) is None
 
 
+# From AvenoxBeyin 3.31.0 (#1753), MIT License, Copyright (c) 2026 Avenox.
+_TURKISH_LETTER = re.compile("[çğıöşüÇĞİÖŞÜ]")
+# The shell expands $PASS and $pass, while $ecretVal9 is a password that starts with a dollar sign.
+_SHELL_VARIABLE = re.compile(r"\$(?:[A-Z_][A-Z0-9_]*|[a-z_]+)")
+_WEB_ADDRESS = re.compile(r"(?i)<?[a-z][a-z0-9+.-]{1,20}://")
+_ALGORITHM_NAME = r"(?i:argon2(?:id|i|d)|base(?:32|58|64)url|[a-z]{2,8}[0-9]{1,4}with[a-z]{2,8})"
+# One piece of a table cell that explains a field: a word, a number, a word with a short number
+# (SHA256) or a number with a unit (128k), and algorithm names of another shape.
+_TABLE_WORD = re.compile(r"[A-Za-z]*[0-9]{0,4}|[0-9]+[A-Za-z]{0,3}|[0-9]{2}T[0-9]{2}|" + _ALGORITHM_NAME)
+_WORD_LIMIT = 16  # a longer run of lower-case ASCII letters is generated, not a word
+
+
+def _is_word(text):
+    """True for one word of letters: in one case, with a capital first letter or with a Turkish letter in it."""
+    return text.isalpha() and (_TURKISH_LETTER.search(text) is not None
+                               or text[1:] == text[1:].lower() and len(text) < _WORD_LIMIT)
+
+
+def _is_template(text):
+    if text.startswith('$') and text[1:2] not in ('{', '('):
+        return _SHELL_VARIABLE.fullmatch(text) is not None
+    return _is_placeholder(text) or _FLAG_TEMPLATE.fullmatch(text) is not None
+
+
+def _marked_value_is_not_secret(value):
+    """True when what follows a label with Markdown marks is not a credential.
+
+    Notes describe a field in this form more often than they fill it ("**API key:** Settings
+    sayfasından", "- `password`: zorunlu alan"), so a word stays text for every label here, as do a
+    template and a web address. A mixed-case word, a long run of lower-case letters and any value
+    with a digit or a symbol are masked. A value that is already masked stays as it is, so a second
+    pass changes nothing.
+    """
+    if '[REDACTED]' in value:
+        return sum(map(str.isalnum, value.replace('[REDACTED]', ''))) < 8
+    # Jev scans the JSON form too: the next line follows a word behind an escaped line break, and the
+    # end of the string adds a quote and closing brackets.
+    line = re.split(r"\\{1,8}[nrt]", value, maxsplit=1)[0]
+    if len(line) < 8 and len(line) < len(value):
+        return True
+    text = line.strip(' .,;:!?()[]}*_~"\'\x60\\')
+    return (not text or _is_word(text) or re.fullmatch(r"\{[^{}]*", text) is not None
+            or _WEB_ADDRESS.match(text) is not None or _is_template(text) or _is_template(line.strip('*_~"\'\x60\\')))
+
+
+_COUNT_OR_DATE = re.compile(r"[0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{1,2}([./-])[0-9]{1,2}\1[0-9]{2,4}|[0-9]{4}-[0-9]{2}-[0-9]{2}(?:T[0-9:]+)?")
+
+
+def _qualified_value_is_not_secret(value):
+    """True when what follows a label with a qualifier, or a login label, is not a credential: beside the
+    check above it needs a digit, or is a run of 16 or more lower-case letters. "Şifre (en az 8 karakter):
+    kullanıcı/yönetici belirler", a date and a count stay text."""
+    text = re.split(r"\\{1,8}[nrt]", value, maxsplit=1)[0].strip(' .,;:!?()[]}*_~"\'\x60\\')
+    return (_marked_value_is_not_secret(value) or _COUNT_OR_DATE.fullmatch(text) is not None
+            or not any(map(str.isdigit, text)) and re.fullmatch("[a-z]{16,}", text) is None)
+
+
+def _table_value_is_not_secret(value):
+    """True when a table cell beside a label explains the field instead of holding its value.
+
+    A value mixes letters with digits, or is a long run of lower-case ASCII letters. Words and
+    numbers joined by separators name a type, a model, an algorithm or a date (varchar(255),
+    sha256-hmac, 2026-12-23T10:00), and a web address or a path points somewhere, so they stay text.
+    """
+    text = value.strip(' .,;:!?')
+    if len(text) < 8 or '[REDACTED]' in text or _is_template(text):
+        return True
+    if text.isalpha():
+        return _is_word(text) or text != text.lower()
+    if not (any(map(str.isdigit, text)) and any(map(str.isalpha, text))):
+        return True
+    if _WEB_ADDRESS.match(text) or text.startswith(('/', './', '../', '~/')):
+        return True
+    pieces = re.split(r"[-_./:+=()\[\],@]", text)
+    if len(pieces) == 1:
+        # Password2026 alone is a password: a word with a number explains only beside others.
+        return re.fullmatch(_ALGORITHM_NAME, text) is not None
+    return all(map(_TABLE_WORD.fullmatch, pieces))
+
+
 # Patterns that mask only their value group pass it through a check first.
-_VALUE_CHECKS = {_XML_SECRET: _xml_value_is_not_secret, _CURL_USER: _curl_value_is_not_secret}
+_VALUE_CHECKS = {_XML_SECRET: _xml_value_is_not_secret, _CURL_USER: _curl_value_is_not_secret,
+                 _MARKED_ASSIGNMENT: _marked_value_is_not_secret, _OTHER_ASSIGNMENT: _marked_value_is_not_secret,
+                 _QUALIFIED_ASSIGNMENT: _qualified_value_is_not_secret, _LOGIN_PAIR: _qualified_value_is_not_secret,
+                 _TABLE_ROW: _table_value_is_not_secret}
 
 # From AvenoxBeyin 3.19.0 (#1019, #1171), MIT License, Copyright (c) 2026 Avenox.
 # A note line such as "Şifre: değiştirilmedi." reports the state of a password; it holds none. A
@@ -584,7 +744,8 @@ def _custom_literals(state):
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 64 * 1024:
         raise ValueError('secret-patterns.txt must be a regular file no larger than 64 KiB')
     values = []
-    for number, raw in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+    # utf-8-sig: with Notepad's BOM the first line was another value and nothing matched it.
+    for number, raw in enumerate(path.read_text(encoding='utf-8-sig').splitlines(), 1):
         value = raw.strip()
         if not value or value.startswith('#'):
             continue
@@ -605,6 +766,8 @@ def _mask_span(pattern, text, match, status):
     check = _VALUE_CHECKS.get(pattern)
     if check is not None or 'value' in pattern.groupindex:
         start, stop = match.span('value')
+        while pattern is _TABLE_ROW and stop - start > 2 and text[start] == text[stop - 1] and text[start] in '*_~\x60"\'':
+            start, stop = start + 1, stop - 1  # the marks around a cell's value stay
         if check is not None and check(text[start:stop]):
             return None
         return start, stop
@@ -686,6 +849,62 @@ def _merge(spans):
     return merged
 
 
+# From AvenoxBeyin 3.33.0 (#1790), MIT License, Copyright (c) 2026 Avenox.
+# A Turkish letter in decomposed form (NFD: the letter, then its mark), as macOS file names and some
+# copied texts hold it. Each of these pairs composes to one letter; other marks stay as they are, so a
+# long run of marks costs nothing.
+_DECOMPOSED = re.compile('[cCsS]\u0327|[gG]\u0306|[oOuU]\u0308|[aAiIuU]\u0302|I\u0307')
+
+
+def _composed(text):
+    return _DECOMPOSED.sub(lambda match: unicodedata.normalize('NFC', match[0]), text)
+
+
+def _masks(text, literals, status):
+    """(masked text, its mask count, None) of a text as it is written, or (None, count, spans) where
+    masks found in the text before any other had to be joined with them."""
+    early = _early_spans(text)
+    if not early:
+        result, count, _ = _scan(text, literals, status)
+        return result, count, None
+    result, count, spans = _scan(text, literals, status, track=True)
+    sequential, merged = _merge(spans), _merge(spans + early)
+    if sum(b - a for a, b in merged) == sum(b - a for a, b in sequential):
+        return result, count, None
+    return None, len(merged), merged
+
+
+def _joined(text, spans):
+    parts, end = [], 0
+    for start, stop in spans:
+        parts += (text[end:start], '[REDACTED]')
+        end = stop
+    return ''.join(parts) + text[end:]
+
+
+def _decomposed_spans(text, literals, status):
+    """What to mask in a text that holds decomposed Turkish letters, in its own coordinates.
+
+    The label rules read the composed letters; the text as written is scanned too, so nothing that was
+    masked in it before is shown now. Only a word the composed reading left is let through: one that
+    reaches eight characters by its marks alone ("Parola: değişti"), or prose after a bare token."""
+    starts, at = [], 0  # the index in `text` of every character of the composed text
+    for match in _DECOMPOSED.finditer(text):
+        starts.extend(range(at, match.start() + 1))
+        at = match.end()
+    starts.extend(range(at, len(text) + 1))
+    composed = _composed(text)
+    read = _early_spans(composed) + _scan(composed, literals, status, track=True)[2]
+    spans = [(starts[start], starts[stop]) for start, stop in _merge(read)]
+    for start, stop in _merge(_early_spans(text) + _scan(text, literals, status, track=True)[2]):
+        value = re.search(r"[:=]\s*(\w+)\Z", _composed(text[start:stop]))
+        if value is None or not value[1].isalpha():
+            if _DECOMPOSED.match(text, stop - 1):
+                stop += 1  # the mark of a masked last letter goes with it
+            spans.append((start, stop))
+    return _merge(spans)
+
+
 def redact(text, state, *, preserve_status=False):
     """Mask secrets in text; returns the masked text and how many masks it holds.
 
@@ -695,20 +914,12 @@ def redact(text, state, *, preserve_status=False):
         raise ValueError('secret filter input must be text')
     status = preserve_status and ': ' in text and '.' in text
     literals = _custom_literals(state)
-    early = _early_spans(text)
-    if not early:
-        result, count, _ = _scan(text, literals, status)
-        return result, count
-    result, count, spans = _scan(text, literals, status, track=True)
-    sequential, merged = _merge(spans), _merge(spans + early)
-    if sum(b - a for a, b in merged) == sum(b - a for a, b in sequential):
-        return result, count
-    parts, end = [], 0
-    for start, stop in merged:
-        parts += (text[end:start], '[REDACTED]')
-        end = stop
-    parts.append(text[end:])
-    return ''.join(parts), len(merged)
+    literals += [one for one in map(_composed, literals) if one not in literals]
+    if not text.isascii() and _DECOMPOSED.search(text):
+        spans = _decomposed_spans(text, literals, status)
+        return _joined(text, spans), len(spans)
+    result, count, spans = _masks(text, literals, status)
+    return (result if spans is None else _joined(text, spans)), count
 
 
 def record(state, count):

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 import functools
 import hashlib
 import json
@@ -29,18 +29,58 @@ REJECTED_AT = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::
 # Frontmatter keys other tools write instead of updated_at, in precedence order.
 RECENCY_ALIASES = ("updated", "modified", "last_modified", "date_modified")
 
+
+
+def iso_date_text(value):
+    """A written date as text that starts YYYY-MM-DD, or None.
+
+    Also reads YYYY/MM/DD, YYYYMMDD and day-first DD.MM.YYYY / DD-MM-YYYY / DD/MM/YYYY as Turkish
+    templates write it. A converted value must be a real date: month-first text such as 12/31/2026
+    is None instead of becoming 2026-31-12.
+    """
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    match = re.match(r"^(\d{4})(/?)(\d{2})\2(\d{2})(?!\d)(.*)$", text)
+    parts = (match[1], match[3], match[4], match[5]) if match else None
+    if parts is None:
+        match = re.match(r"^(\d{2})([-/.])(\d{2})\2(\d{4})(?!\d)(.*)$", text)
+        parts = (match[4], match[3], match[1], match[5]) if match else None
+    if parts is not None:
+        try:
+            datetime(int(parts[0]), int(parts[1]), int(parts[2]))
+        except ValueError:
+            return None
+        text = f"{parts[0]}-{parts[1]}-{parts[2]}{parts[3]}"
+    return text if re.match(r"^\d{4}-\d{2}-\d{2}", text) else None
+
+
 # From AvenoxBeyin 3.19.0 (#963), MIT License, Copyright (c) 2026 Avenox.
 # Who may see a note, read the way the phone app reads it (mobile/src/lib/frontmatter.ts
 # isPrivate), and fail closed: Obsidian users write `Visibility: Private`, `private: true`,
 # `gizli: evet` or `tags: [gizli]` and expect the note to stay home. Only public and internal
 # open a note; any other visibility value, or two spellings that disagree, keep it private.
 VALID_VISIBILITIES = ("public", "internal", "private")
-PRIVACY_ALIAS_KEYS = ("private", "gizli")
-# A `private`/`gizli` flag counts unless its value is an explicit no, so `private: 1`, `on`, `y`
-# or `doğru` cannot leave a note open. An empty property says nothing. Folded spellings:
+# `özel` from AvenoxBeyin 3.37.0, MIT License, Copyright (c) 2026 Avenox. The same words are the
+# ones `visibility` takes for private in Turkish: `visibility: gizli` left its note out of the
+# index with an "invalid visibility" warning, so its owner could not find it either.
+PRIVACY_ALIAS_KEYS = ("private", "gizli", "özel", "ozel")
+# A `private`/`gizli`/`özel` flag counts unless its value is an explicit no, so `private: 1`, `on`,
+# `y` or `doğru` cannot leave a note open. An empty property says nothing. Folded spellings:
 # `hayır`/`HAYIR` fold to "hayir", `yanlış`/`YANLIŞ` to "yanliş".
 PRIVACY_FALSY_VALUES = ("", "false", "no", "n", "off", "0", "hayir", "yok", "yanlis", "yanliş")
 PRIVACY_TAG_KEYS = ("tags", "tag")
+# The Turkish name of `visibility` hides a note when it says private. It is not a second name of the
+# key: `görünürlük: herkes` is a sentence of the owner's, not one of the three words, and opens nothing.
+PRIVACY_TURKISH_VISIBILITY = ("görünürlük", "gorunurluk")
+# What people write for the same wish. These hide nothing, for `secret: true` or `isPrivate: true` of
+# an export may speak of something else; sync and doctor name the property (unread_privacy_wish).
+# From AvenoxBeyin 3.34.0 to 3.38.0, MIT License, Copyright (c) 2026 Avenox.
+_PRIVACY_WISH_FLAGS = frozenset(("isprivate", "gizlinot", "confidential", "secret", "sensitive", "hassas", "mahrem",
+                                 "kişisel", "kisisel"))
+_PRIVACY_WISH_TAG_KEYS = ("etiket", "etiketler")
+_PRIVACY_WISH_NAMES = frozenset(("gizlilik", "privacy", "erişim", "erisim", "access", *PRIVACY_TURKISH_VISIBILITY))
+_PRIVACY_WISH_VALUES = frozenset((*PRIVACY_ALIAS_KEYS, "secret", "confidential"))
 
 
 def _fold_privacy_token(value):
@@ -58,11 +98,98 @@ def _fold_privacy_token(value):
 def _privacy_key(key):
     """'visibility', an alias or a tag key as folded, else ''. Cached: every gate reads every key."""
     folded = _fold_privacy_token(key)
-    return folded if folded == "visibility" or folded in PRIVACY_ALIAS_KEYS or folded in PRIVACY_TAG_KEYS else ""
+    return folded if (folded == "visibility" or folded in PRIVACY_ALIAS_KEYS or folded in PRIVACY_TAG_KEYS
+                      or folded in PRIVACY_TURKISH_VISIBILITY) else ""
+
+
+def _privacy_name(key):
+    """A key without its letter case and word separators: `Is-Private`, `isPrivate` -> `isprivate`."""
+    return re.sub(r"[\s_-]+", "", _fold_privacy_token(key))
+
+
+# The values that leave a note open to the remote advisor; anything else under the key restricts.
+_REMOTE_OPEN = {"remote_allowed": (True,), "sensitivity": ("public", "internal", "normal")}
+
+
+@functools.lru_cache(maxsize=4096)
+def _remote_key(key):
+    """'remote_allowed' or 'sensitivity' as the key names it, else ''.
+
+    `remote_allowed` counts in any letter case with any word separator (`Remote-Allowed`,
+    `remoteAllowed`); `sensitivity` is one word, so `sensi-tivity` stays a property of its own.
+    """
+    return ("remote_allowed" if _privacy_name(key) == "remoteallowed" else
+            "sensitivity" if _fold_privacy_token(key) == "sensitivity" else "")
+
+
+def normalize_remote_flags(metadata, pairs=None):
+    """The metadata with one lowercase `remote_allowed` / `sensitivity`; a restricting value wins.
+
+    A header without another spelling of the two, or one written twice, comes back as the same
+    object. Only the key folds: a value means what it means under the lowercase key.
+    From AvenoxBeyin 3.33.0 and 3.34.0 (#1784), MIT License, Copyright (c) 2026 Avenox.
+    """
+    entries = list(metadata.items()) if pairs is None else pairs
+    for field, allowed in _REMOTE_OPEN.items():
+        found = [(key, value) for key, value in entries if _remote_key(key) == field]
+        if not found or (len(found) == 1 and found[0][0] == field):
+            continue
+        # The type too: 1 == True, but `remote_allowed: 1` does not open a note.
+        closed = [value for _, value in found if type(value) is not type(allowed[0]) or value not in allowed]
+        value = closed[0] if closed else found[0][1]
+        if closed and field == "remote_allowed" and (len(found) > 1 or value is None):
+            value = False  # two answers that differ, or none, are a plain no
+        result = {}
+        for key, old in metadata.items():
+            if _remote_key(key) != field:
+                result[key] = old
+            else:
+                result.setdefault(field, value)
+        metadata = result
+    return metadata
+
+
+def normalize_trust_metadata(metadata, pairs=None):
+    """The metadata with a lowercase `trust: untrusted` when a trust key says no in another spelling:
+    `Trust: Untrusted`, `trust: [untrusted]`, `trusted: no`, `Status: untrusted`.
+
+    A note the gates already read as untrusted, or one that says nothing, comes back as the same object.
+    `untrusted: true` is not a gate here: a capture with it is found, and shown as outside content.
+    From AvenoxBeyin 3.25.1, MIT License, Copyright (c) 2026 Avenox.
+    """
+    if (metadata.get("trust") == "untrusted" or metadata.get("trusted") is False
+            or metadata.get("status") == "untrusted" or metadata.get("kind") == "untrusted"):
+        return metadata
+
+    def denied(key, value):
+        name = _fold_privacy_token(key)
+        if name not in ("trust", "trusted", "status", "kind"):
+            return False
+        items = value if isinstance(value, list) else [value]
+        if name != "trusted" and any(_fold_privacy_token(item) == "untrusted" for item in items):
+            return True
+        return name in ("trust", "trusted") and any(
+            item is not None and item != "" and not _privacy_flag(item) for item in items)
+    if not any(denied(key, value) for key, value in (metadata.items() if pairs is None else pairs)):
+        return metadata
+    result = {}
+    for key, value in metadata.items():
+        if _fold_privacy_token(key) == "trust":
+            result.setdefault("trust", "untrusted")
+        else:
+            result[key] = value
+    result.setdefault("trust", "untrusted")
+    return result
+
+
+def _visibility_word(value):
+    """public, internal or private as `visibility` names it (`Private`, `gizli`, `özel`), else None."""
+    folded = _fold_privacy_token(value)
+    return folded if folded in VALID_VISIBILITIES else "private" if folded in PRIVACY_ALIAS_KEYS else None
 
 
 def _privacy_flag(value):
-    """A `private`/`gizli` value: on unless missing or an explicit no; anything unreadable is on."""
+    """A `private`/`gizli`/`özel` value: on unless missing or an explicit no; anything unreadable is on."""
     if value is None or value is False:
         return False
     if value is True:
@@ -75,7 +202,7 @@ def _privacy_flag(value):
 
 
 def _privacy_tag(value):
-    """A `tags` value naming private or gizli, with or without `#`, or a tag below them."""
+    """A `tags` value naming private, gizli or özel, with or without `#`, or a tag below them."""
     if isinstance(value, str):
         items = value.split(",")
     elif isinstance(value, list):
@@ -84,9 +211,43 @@ def _privacy_tag(value):
         return False
     for item in items:
         token = _fold_privacy_token(item.strip().lstrip("#"))
-        if token in PRIVACY_ALIAS_KEYS or token.startswith(("private/", "gizli/")):
+        if token.partition("/")[0] in PRIVACY_ALIAS_KEYS:
             return True
     return False
+
+
+def _near_visibility(name):
+    """`visibilty`, `visiblity`, `vizibility`: a typing mistake in the one name that hides a note."""
+    if name == "visibility" or not name.startswith("v") or not 7 <= len(name) <= 12:
+        return False
+    from difflib import SequenceMatcher  # sync and doctor only; no prompt pays for the import
+    return SequenceMatcher(None, name, "visibility", False).ratio() > 0.86  # `viability` is 0.84
+
+
+def unread_privacy_wish(metadata):
+    """The first property that reads like a wish to hide the note and hides nothing, or None.
+
+    `hassas: true`, `gizlilik: gizli`, `etiketler: [özel]` or a typing mistake (`visibilty: private`).
+    Only a hint for sync and doctor. A note that states its `visibility`, or is private by another
+    property, has decided.
+    """
+    if not isinstance(metadata, dict) or any(_privacy_key(key) == "visibility" for key in metadata):
+        return None
+    if effective_visibility(metadata) == "private":
+        return None
+    for key, value in metadata.items():
+        name = _privacy_name(key)
+        if (name in _PRIVACY_WISH_FLAGS and _privacy_flag(value)
+                # Also in a longer name: `Gizlilik düzeyi: gizli`.
+                or _fold_privacy_token(value) in _PRIVACY_WISH_VALUES and not _PRIVACY_WISH_NAMES.isdisjoint(
+                    (name, *re.split(r"[\s_-]+", _fold_privacy_token(key))))
+                or _near_visibility(name) and _fold_privacy_token(value) not in ("", "public", "internal")
+                or name in _PRIVACY_WISH_TAG_KEYS and _privacy_tag(value)
+                # `tags: "iş #gizli"` is one tag to YAML, two to the person who wrote it.
+                or name in PRIVACY_TAG_KEYS and isinstance(value, str) and _privacy_tag(
+                    [word for word in value.split() if word.startswith("#") or _fold_privacy_token(word) == "gizli"])):
+            return str(key)
+    return None
 
 
 def _privacy_scan(entries):
@@ -94,7 +255,8 @@ def _privacy_scan(entries):
 
     visibility is None when no key names one. A value that is not text naming public, internal
     or private is the problem 'unknown', and keys that name different ones are a 'conflict';
-    both read as private. marked is a `private`/`gizli` flag or a private tag.
+    both read as private. marked is a `private`/`gizli`/`özel` flag, a private tag or
+    `görünürlük: gizli`.
     """
     values, marked = [], False
     for key, value in entries:
@@ -102,10 +264,11 @@ def _privacy_scan(entries):
         if not kind:
             continue
         if kind == "visibility":
-            folded = _fold_privacy_token(value)
-            values.append(folded if isinstance(value, str) and folded in VALID_VISIBILITIES else None)
+            values.append(_visibility_word(value))
         elif kind in PRIVACY_ALIAS_KEYS:
             marked = marked or _privacy_flag(value)
+        elif kind in PRIVACY_TURKISH_VISIBILITY:
+            marked = marked or _visibility_word(value) == "private"
         else:
             marked = marked or _privacy_tag(value)
     if not values:
@@ -121,8 +284,9 @@ def normalize_privacy_metadata(metadata, pairs=None, keep_unknown=False):
     """(metadata, problem): frontmatter with one lowercase `visibility` the rule above decided.
 
     `pairs` are the header's own (key, value) pairs when it may repeat a key (JSON keeps the
-    last one), so `{"private": true, "private": false}` still counts. Metadata without a
-    visibility key in another spelling, a flag or a private tag comes back as the same object,
+    last one), so `{"private": true, "private": false}` still counts. The remote-sending keys
+    settle here too (normalize_remote_flags). Metadata without a visibility or remote key in
+    another spelling, a flag or a private tag comes back as the same object,
     so a note that never used them reads and renders exactly as before. Otherwise the first
     visibility key becomes the lowercase one in its place, or one is added at the end; every
     other key stays. The problem ('unknown' or 'conflict') is for writers that refuse it. With
@@ -132,12 +296,13 @@ def normalize_privacy_metadata(metadata, pairs=None, keep_unknown=False):
     if not isinstance(metadata, dict):
         return metadata, None
     entries = list(pairs) if pairs is not None else list(metadata.items())
+    metadata = normalize_remote_flags(metadata, entries)
     visibility, problem, marked = _privacy_scan(entries)
     if marked:
         visibility = "private"
     if problem == "unknown" and keep_unknown:
-        visibility = next(value for key, value in entries if _privacy_key(key) == "visibility" and not (
-            isinstance(value, str) and _fold_privacy_token(value) in VALID_VISIBILITIES))
+        visibility = next(value for key, value in entries if _privacy_key(key) == "visibility"
+                          and _visibility_word(value) is None)
     if visibility is None and problem is None:
         return metadata, None
     if problem is None and metadata.get("visibility") == visibility and not any(
@@ -178,8 +343,9 @@ def header_marks_private(lines):
     """Whether frontmatter lines the bounded parser cannot read still mark the note private.
 
     Read line by line and on the safe side: a top-level `visibility` other than public or
-    internal, a `private`/`gizli` key that is not an explicit no (a block value counts), or a
-    private tag in `tags`, `#gizli` included, which YAML itself would read as a comment.
+    internal, a `private`/`gizli`/`özel` key that is not an explicit no (a block value counts),
+    `görünürlük: gizli`, or a private tag in `tags`, `#gizli` included, which YAML itself would
+    read as a comment.
     """
     lines = [line.rstrip("\r\n") for line in lines]
     in_tags = False
@@ -202,17 +368,38 @@ def header_marks_private(lines):
             if _privacy_tag([part.strip().strip("\"'") for part in raw.strip("[]").split(",")]):
                 return True
             continue
-        if key != "visibility" and key not in PRIVACY_ALIAS_KEYS:
+        if not _privacy_key(key):
             continue
         value = re.sub(r"[ \t]+#.*$", "", raw).strip().strip("\"'")
         if key == "visibility":
             if _fold_privacy_token(value) not in ("public", "internal"):
+                return True
+        elif key in PRIVACY_TURKISH_VISIBILITY:
+            if _visibility_word(value) == "private":
                 return True
         elif value[:1] in ("|", ">", "[", "{") or _privacy_flag(value):
             return True
         elif not value and index + 1 < len(lines) and lines[index + 1][:1] in (" ", "\t", "-"):
             return True  # a block list or mapping under the flag is not an explicit no
     return False
+
+
+def header_lines_wish(lines):
+    """unread_privacy_wish for frontmatter lines the bounded parser cannot read: each top-level
+    `name: value` on its own, a list below a name with it."""
+    metadata, key = {}, None
+    for line in (line.rstrip() for line in lines):
+        item = re.fullmatch(r"[ \t]*-[ \t]+(.*)", line)
+        if item and key is not None and metadata[key] in ("", []) or item and isinstance(metadata.get(key), list):
+            metadata[key] = [*metadata[key], item[1].strip().strip("\"'")]
+            continue
+        match = None if line[:1] in ("", " ", "\t", "#", "-") else _PRIVACY_HEADER_KEY.fullmatch(line)
+        if match:
+            key = next(group for group in match.groups()[:3] if group is not None)
+            value = re.sub(r"[ \t]+#.*$", "", (match[4] or "").strip()).strip()
+            metadata[key] = ([part.strip().strip("\"'") for part in value[1:-1].split(",")]
+                             if value[:1] == "[" and value[-1:] == "]" else value.strip("\"'"))
+    return unread_privacy_wish(metadata)
 
 
 def _in_package_container(pinned: str) -> bool:
@@ -269,8 +456,11 @@ def sensitive_fold(name):
     return unicodedata.normalize('NFC', text.replace('̇', '')).translate(_SENSITIVE_FOLD)
 
 
+@functools.lru_cache(maxsize=4096)
 def sensitive_excluded(name):
-    """True when a directory name carries a kasa-class word (any position, any case/normal form)."""
+    """True when a directory name carries a kasa-class word (any position, any case/normal form).
+
+    Remembered: every note of a vault asks it for the same few folders."""
     return any(SENSITIVE_WORDS.fullmatch(word) for word in re.findall(r'[^\W\d_]+', sensitive_fold(name)))
 
 
@@ -354,6 +544,34 @@ TASK_SEARCH_FIELDS = ("next_action", "completion_criterion")
 
 def _is_task(record):
     return record.get("kind") == "task" or str(record.get("source", "")).startswith("tasks/")
+
+
+# The words an opening brings a due task up with, as _status_word folds them. blocked, an unknown word or
+# none stays out. From AvenoxBeyin 3.35.0 (#2050) and 3.37.0, MIT License, Copyright (c) 2026 Avenox.
+OPEN_TASK_STATUSES = frozenset(("active", "waiting", "inbox", "aktif", "acik", "bekliyor", "beklemede"))
+
+
+def is_due_task(record, today=None):
+    """An open task whose day has come (local time)."""
+    if not _is_task(record) or _status_word(record) not in OPEN_TASK_STATUSES:
+        return False
+    try:
+        return date.fromisoformat(str(record.get("due_at") or "")[:10]) <= (today or date.today())
+    except ValueError:
+        return False
+
+
+def due_first(records):
+    """The records with the due tasks in front: the longest overdue one, then today's and back in time.
+
+    An opening holds two or three. By date alone two forgotten tasks would fill every opening and
+    today's appointment would never show."""
+    due = sorted((record for record in records if is_due_task(record)), key=lambda one: (str(one["due_at"])[:10], one["id"]))
+    if not due:
+        return records
+    front = due[:1] + sorted(due[1:], key=lambda one: str(one["due_at"])[:10], reverse=True)
+    ids = {record["id"] for record in front}
+    return front + [record for record in records if record["id"] not in ids]
 
 
 def _status_allowed(record, allowed):
@@ -524,7 +742,7 @@ def supersedes_inputs(db):
 GENERATION_KEY = "records_generation"
 # The counter does not move when an update changes how the results are derived, so they are kept
 # with this number too. Raise it with the rules of resolve_supersedes or of what a sync derives.
-DERIVED_RULES = 2
+DERIVED_RULES = 3
 
 
 def derived_stamp(generation):
@@ -751,7 +969,13 @@ _VOICELESS = frozenset("cfhkpst")
 # "kutuphanesi" needs one more pass than "kutuphane" to reach the same stem.
 # The n-buffered forms carry a stem floor of 5 because their n only ever follows a
 # possessive vowel, so "cobanin" reads as coban+in while "arabanin" reads as araba+n+in.
+# After o the n is mostly the root's own: telefonda, telefonun and simulasyondan are telefon+da,
+# telefon+un and simulasyon+dan. The words that do end in o are listed in _O_ROOTS: radyonun, videonda.
 _SUFFIXES = (
+    # -ki follows a locative (telefondaki, klinikteki); the locative itself peels in the next pass. Its
+    # accusative and dative go in one step: çekmecedekini would stop at "cekmecedek".
+    # From AvenoxBeyin 3.35.0 (#2049), MIT License, Copyright (c) 2026 Avenox.
+    ("ki", 4, "locative"), ("kini", 4, "locative"), ("kine", 4, "locative"),
     # Verb endings (#430) peel only after l or n, which cover passive/reflexive forms:
     # kurulmali, kurulmasin, kurulur, kurulmus and kuruldu all reach "kurul". This is a
     # conservative spelling heuristic, not a voice classifier. Other stems stay alone:
@@ -760,9 +984,9 @@ _SUFFIXES = (
     ("iyor", 4, "ln"), ("uyor", 4, "ln"),
     ("acak", 4, "ln"), ("ecek", 4, "ln"), ("acag", 4, "ln"), ("eceg", 4, "ln"),
     ("imiz", 4, "consonant"), ("umuz", 4, "consonant"), ("iniz", 4, "consonant"), ("unuz", 4, "consonant"),
-    ("nden", 5, "vowel"), ("ndan", 5, "vowel"),
+    ("nden", 5, "vowel"), ("ndan", 5, "buffer"),
     ("ten", 4, "voiceless"), ("tan", 4, "voiceless"), ("den", 4, "voiced"), ("dan", 4, "voiced"),
-    ("nin", 5, "vowel"), ("nun", 5, "vowel"), ("nde", 5, "vowel"), ("nda", 5, "vowel"),
+    ("nin", 5, "vowel"), ("nun", 5, "buffer"), ("nde", 5, "vowel"), ("nda", 5, "buffer"),
     ("miz", 4, "vowel"), ("muz", 4, "vowel"), ("niz", 4, "vowel"), ("nuz", 4, "vowel"),
     ("yla", 4, "vowel"), ("yle", 4, "vowel"),
     ("ler", 3, "any"), ("lar", 3, "any"),
@@ -804,6 +1028,22 @@ _VOWEL_LOSS = {
 }
 
 
+_O_ROOTS = frozenset(("video radyo studyo tablo banyo metro kargo kadro bordro senaryo portfolyo piyano palto manto lavabo "
+                      "gazino disko bistro tempo dinamo avokado kakao stereo makro tiyatro kripto espresso trello intro ambargo "
+                      "plato mango turbo torpido casino promo nintendo arduino tokyo balo").split())
+# içindeki, üzerindeki, şu andaki only point at another word. Peeled, they would meet the "için",
+# "üzerinde" and "işte" of any note, so these keep their own stem. A month there says when, and nearly
+# every dated note names one: "ekimdeki tahlilde LDL kaçtı" is not about October.
+_POINTING_KI = frozenset(("icinde disinda ustunde uzerinde altinda arasinda yaninda onunde arkasinda ortasinda basinda "
+                          "sonunda sirasinda hakkinda konusunda yukarida asagida burada orada surada arada anda iste "
+                          "sirada basta sonda altta ustte onde arkada ortada yanda karsida karsisinda tarafta tarafinda "
+                          "oncesinde sonrasinda icerisinde iceride disarida ileride yakinda uzakta suanda "
+                          "icerde disarda ilerde yukarda aralarinda aramizda aranizda iclerinde "
+                          "sende bende bizde sizde onlarda bunda sunda solda sagda "
+                          "ocakta subatta martta nisanda mayista haziranda temmuzda agustosta eylulde ekimde kasimda "
+                          "aralikta").split())
+
+
 def _attaches(stem, gate):
     previous = stem[-1]
     if gate == "vowel":
@@ -816,6 +1056,10 @@ def _attaches(stem, gate):
         return previous not in _VOICELESS
     if gate == "ln":
         return previous in "ln"
+    if gate == "locative":
+        return stem[-2:] in ("da", "de", "ta", "te") and stem not in _POINTING_KI
+    if gate == "buffer":
+        return previous in _VOWELS and (previous != "o" or stem in _O_ROOTS)
     if gate == "passive":
         return previous in "ln" and stem[-2] in "iu"
     return True
@@ -861,8 +1105,9 @@ def _stem(word):
 
 
 # A suffix after an apostrophe belongs to the name before it: "Kaya'nın", "Kuzey Lojistik'in",
-# "Elif'e". Left in, it became a word of its own ("nin") that no note shares.
-_APOSTROPHE_SUFFIX = re.compile(r"(?<=\w)['’]\w+")
+# "Elif'e". Left in, it became a word of its own ("nin") that no note shares. After a single letter
+# only a short ending or a locative is one ("X'in", "C'deki"): O'Reilly and L'Oréal keep their name.
+_APOSTROPHE_SUFFIX = re.compile(r"(?<=\w)['’](?:(?<=\w\w['’])\w+|(?i:[dt][ae])\w*|\w{1,3}\b)")
 
 
 def _token_counts(text):
@@ -969,6 +1214,144 @@ def query_words(text):
     return {_stem(word) for word in words} - STOPWORDS
 
 
+# From AvenoxBeyin 3.33.0 to 3.38.0 (#2056, #2057, #2099), MIT License, Copyright (c) 2026 Avenox.
+# Some words of a question stem away from the word the note writes, and no stem rule can join them
+# without cutting another root: sitesini stops at "sites" beside sitesi -> "site" (a rule for it would cut
+# siparişini to "sipari"), kiranın at "kiran" beside kira, adresi at "adre" beside adres. Only the
+# question tries a second stem, only in a note that writes the root as the question spells it, and it
+# stands for the same word: notes and their index stay as they are and no question gains a word.
+_CASE_AFTER_POSSESSIVE = re.compile(r"(?<!\w)([^\W\d_]{2,60}[aeıioöuü])(s[ıiuü])n[ıiuüae](?!\w)")
+# The genitive of a four-letter root that ends in a vowel is one letter short of the "nin" floor.
+_GENITIVE_ON_FOUR = re.compile(r"(?<!\w)([^\W\d_]{3}[aeıioöuü])n[ıiuü]n(?!\w)")
+# Here the root itself ends in n (gold, not six; novel, not Rome).
+_ROOTS_IN_N = frozenset(("altın altin kadın kadin yarın yarin yakın yakin insan zaman roman koyun neden düzen "
+                         "duzen kalan gelen bayan aslan yılan yilan yasin selin baran turan").split())
+# A root that ends in a vowel and s or ş meets its own possessive on another stem (adresi: adre+si).
+_ROOT_IN_S = re.compile(r"(?<!\w)([^\W\d_]{2,60}[aeıioöuü][sş])([^\W\d_]{0,12})(?!\w)")
+# Spelled with a plain s, these are other words with -su/-si (kurusu, yarısı, kendisi), as is every
+# -ması/-mesi (olması): their "root" would find kuruş, yarış and elmas.
+_NOT_ROOTS_IN_S = frozenset(("kurus", "yaris", "karis", "kendis", "biris", "baskas"))
+# konusunu, kendisini, burasını: the plain root is a word any note writes, not the topic asked about.
+_EVERYDAY_ROOTS = frozenset(("konu", "kendi", "ayni", "geri", "biri", "baska", "bura", "sura", "ora", "hepsi"))
+# A note writes 18.500 and is read as 18 and 500; the question says 18500, or the other way round. A year is
+# not grouped; 2000 may also be a price, but not in "2000 yılı" or "2000 model".
+_PLAIN_NUMBER = re.compile(r"(?<![\w.,/:-])(?!(?:19[0-9]{2}|20(?:0[1-9]|[1-9][0-9]))(?![0-9]))"
+                           r"(?!2000[ \t]+(?:[yY][ıiIİ]l|[mM]odel))[1-9][0-9]{3,8}(?![\w/:-]|[.,][0-9])")
+_GROUPED_NUMBER = re.compile(r"(?<![\w.,/:-])[1-9][0-9]{0,2}(?:\.[0-9]{3}){1,2}(?![\w/:-]|\.[0-9])")
+_TURKISH_MARKS = re.compile("[çğıöşüÇĞÖŞÜ]")
+# How a letter of a root may stand in a note: as itself in either case, or, where one side was typed
+# without marks, as any letter that folds to it.
+_SAME_LETTER = {"a": "aAâÂ", "i": "iIıİîÎ", "u": "uUûÛ", **{letter: letter + letter.upper() for letter in "çğöşü"}}
+_FOLDED_LETTER = {**_SAME_LETTER, "u": "uUûÛüÜ", "o": "oOöÖ", "s": "sSşŞ", "c": "cCçÇ", "g": "gGğĞ"}
+
+
+def _grouped_numbers(query):
+    """{number: (last group, grouped spelling)}: 18500 -> {"18500": ("500", "18.500")}."""
+    return {number: (number[-3:], f"{int(number):,}".replace(",", ".")) for number in _PLAIN_NUMBER.findall(str(query))}
+
+
+def _lower(text):
+    return unicodedata.normalize("NFC", str(text)).casefold().replace("i\u0307", "i")
+
+
+def _question_roots(query):
+    """{stem: (second stem, the root as the question spells it)}."""
+    text, found = _lower(query), _grouped_numbers(query)
+    for number in _GROUPED_NUMBER.findall(text):
+        found[number[-3:]] = number.replace(".", ""), number.replace(".", "")
+    for match in _ROOT_IN_S.finditer(text):
+        root = _fold(match[1])
+        if match[1][-1] == "s" and (root in _NOT_ROOTS_IN_S or root.endswith(("mas", "mes"))):
+            continue
+        stem, possessive = _stem(root + _fold(match[2])), _stem(root + "i")
+        if possessive != root and stem in (root, possessive) and root != "konus":  # konu+su, not konuş+u
+            found[stem] = (possessive if stem == root else root), match[1]
+    for match in _GENITIVE_ON_FOUR.finditer(text):
+        stem, second = _stem(_fold(match.group())), _stem(_fold(match[1]))
+        if stem == second + "n" and match[1] + "n" not in _ROOTS_IN_N:
+            found[stem] = second, match[1]
+    for match in _CASE_AFTER_POSSESSIVE.finditer(text):
+        stem, second = _stem(_fold(match.group())), _stem(_fold(match[1] + match[2]))
+        if stem != second:
+            found[stem] = second, match[1]
+    return found
+
+
+def second_stems(query, terms):
+    """{term: (second stem, test)} for the terms of a question that have one.
+
+    test(text): does the text write the root as the question does? A stem alone also holds other words:
+    kulüp beside kulübe, yaşa beside yasa. A suffix may follow the root. The marks of ç, ğ, ı, ö, ş and
+    ü count where both the question and the text use such letters.
+    """
+    marked = _TURKISH_MARKS.search(unicodedata.normalize("NFC", query))
+
+    def spelled(root):
+        def pattern(text, letters):
+            if text[-1].isdigit():  # 18.500 and 18.500,00, not 118.500 or 18.500.000
+                return re.compile(r"(?<![\w.,])" + re.escape(text) + r"(?!\d|\.\d|,\d{3})")
+            # Read on the text as it is, for every note that may hold the word: folding each of them first
+            # took longer than the whole search. The word boundary stands behind the first letter, so the
+            # scan goes from one such letter to the next.
+            forms = ["[" + letters.get(letter, letter + letter.upper()) + "]" for letter in text]
+            return re.compile(forms[0] + r"(?<!\w" + forms[0] + ")" + "".join(forms[1:]))
+        exact, folded = pattern(root.translate(str.maketrans("ıâîû", "iaiu")), _SAME_LETTER), pattern(_fold(root), _FOLDED_LETTER)
+
+        def test(text):
+            if not text.isascii() and not unicodedata.is_normalized("NFC", text):
+                text = unicodedata.normalize("NFC", text)
+            return (exact if marked and _TURKISH_MARKS.search(text) else folded).search(text) is not None
+        return test
+
+    return {stem: (second, spelled(root)) for stem, (second, root) in _question_roots(query).items()
+            if stem in terms and second not in terms and second not in STOPWORDS and _fold(root) not in _EVERYDAY_ROOTS}
+
+
+# A code names one thing: ÇÖZÜM-10, GÖREV-42, ADR-0007, CVE-2026-109619. Read as words, ÇÖZÜM-10 shared its 10
+# with SÜRÜM-10 and its first half with every "çözüm". A one-digit number (utf-8, tls-1) is a version, not
+# a code. It counts as one where the question or the note writes it in capitals: "mart-2026" is a month.
+# From AvenoxBeyin 3.34.0 (#1834), MIT License, Copyright (c) 2026 Avenox.
+_CODE = re.compile("(?<![^\\W_])([^\\W\\d_]{1,10})[-\u2010\u2011]([0-9]{2,10}(?:-[0-9]{1,10})*)(?![^\\W_])")
+
+
+def _codes_in(text):
+    """{folded code: written in capitals} of a text."""
+    found = {}
+    for match in _CODE.finditer(unicodedata.normalize("NFC", str(text))):
+        code = _fold(match[1]) + "-" + match[2]
+        found[code] = found.get(code, False) or match[1].isupper()
+    return found
+
+
+class QuestionCodes:
+    """The codes a question names; false when it names none."""
+
+    def __init__(self, query):
+        self.codes = _codes_in(query)
+        self.capital = any(self.codes.values())
+        self.stems = [frozenset(map(_stem, code.split("-"))) for code in self.codes]
+        # What the codes leave behind as words, without the ones the question also holds outside them.
+        self.parts = {stem for stems in self.stems for stem in stems}
+        if self.codes:
+            self.parts -= _tokens(_CODE.sub(" ", unicodedata.normalize("NFC", str(query))))
+
+    def __bool__(self):
+        return bool(self.codes)
+
+    def held_by(self, text):
+        """The stems of every code of the question that the text writes; empty when it writes none."""
+        written = _codes_in(text)
+        return {stem for code, capital in self.codes.items() if code in written and (capital or written[code])
+                for stem in map(_stem, code.split("-"))}
+
+
+def record_surface(record, text=None):
+    """What a note's words come from, as written: its path, names, facts and text (or this part of it)."""
+    facts = record.get("facts")
+    return "\n".join((str(record.get("source", "")), str(record.get("title", ""))[:400], *record_aliases(record),
+                      _json(facts) if facts else "", record.get("text", "") if text is None else text))
+
+
 # How a Turkish question about the notes is worded, not what it is about: "Quartz hakkında
 # notlarda neler biliyoruz". Left in, they stemmed to "hakk", "not", "neler", "biliyoruz" and a
 # note that merely contained those words won over the note about Quartz. Removed as whole words
@@ -976,6 +1359,7 @@ def query_words(text):
 # "konu konusunda") stays, and they are not global stopwords.
 STRICT_WRAPPERS = frozenset((
     "hakkinda", "ilgili", "konusunda", "notlarda", "notlarimizda", "neler", "biliyoruz", "okumaliyim",
+    "hakkindaki", "konusundaki", "notlarimda", "notlarimdaki", "notlarimizdaki", "notlardaki", "kayitlarda", "kayitlarimda",
 ))
 
 
@@ -997,6 +1381,13 @@ def _strict_terms(terms):
     return {t for t in terms if len(t) >= 2 and not (t.isdigit() and len(t) < 3)}
 
 
+def record_aliases(record):
+    """A note's other names, bounded. `aliases: Ali` is one name written without a list."""
+    aliases = record.get("aliases")
+    aliases = [aliases] if isinstance(aliases, str) else aliases if isinstance(aliases, list) else []
+    return [alias.strip()[:160] for alias in aliases[:32] if isinstance(alias, str) and alias.strip()]
+
+
 def _name_candidates(record):
     """Candidate names for title-salience matching (#354): title, stem, stripped stem, aliases."""
     candidates = []
@@ -1011,12 +1402,7 @@ def _name_candidates(record):
             stripped = re.sub(r"^[0-9]+[ \t\-_]+", "", stem).strip()
             if stripped and stripped != stem:
                 candidates.append(stripped[:160])
-    aliases = record.get("aliases", [])
-    if isinstance(aliases, list):
-        for a in aliases[:32]:
-            if isinstance(a, str) and a.strip():
-                candidates.append(a.strip()[:160])
-    return candidates
+    return candidates + record_aliases(record)
 
 
 NAME_GENERIC_TERMS = _tokens("durum proje projeler not notlar karar kararlar arsiv sablon genel ozet guncel")
@@ -1106,14 +1492,25 @@ def _named_day_hits(topic, ranked):
                      or mentions(str(r.get("text", "")), 2048))
 
 
+def is_link(info):
+    """Whether an lstat result is a symlink, a junction or another name for a different place.
+
+    OneDrive, Dropbox and Google Drive also mark the files they manage with a reparse point on Windows,
+    and those lead nowhere: only a tag with Windows' name-surrogate bit does. os.lstat drops the other
+    tags itself while the service runs, but an os.scandir entry never does.
+    After AvenoxBeyin 3.37.0, MIT License, Copyright (c) 2026 Avenox.
+    """
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_reparse_tag", 0) & 0x20000000)
+
+
 def _path_redirected(path):
-    """Symlinks and Windows reparse points require a fresh realpath check."""
+    """Symlinks and junctions require a fresh realpath check."""
     try:
         info = os.lstat(path)
     except OSError:
         # Let the original resolver/type check decide missing or inaccessible paths.
         return True
-    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_reparse_tag", 0))
+    return is_link(info)
 
 
 def bound_elsewhere(bound):
@@ -1127,6 +1524,27 @@ def bound_elsewhere(bound):
                        'bunu kendisi yapar).')
     error.code = 'vault_moved'
     return error
+
+
+SIGNATURE_SCHEMA = 'source-signatures/2'
+
+
+def _stat_signature(st):
+    # File ids can exceed SQLite's 64-bit INTEGER (ReFS); they are stored as text.
+    return (st.st_size, st.st_mtime_ns, st.st_ctime_ns, str(st.st_ino))
+
+
+def signature_epoch(*modules):
+    """Identify the code that wrote source_signatures (beyin_v3_sync._SignatureCache)."""
+    parts = [SIGNATURE_SCHEMA]
+    for module in modules:
+        st = os.stat(module)
+        parts.append(f'{st.st_size}:{st.st_mtime_ns}:{st.st_ino}')
+    return '|'.join(parts)
+
+
+def _read_source(path):
+    return Path(path).read_bytes()
 
 
 class MemoryStore:
@@ -1147,6 +1565,8 @@ class MemoryStore:
         if self.read_only:
             if not self.state_dir.is_dir() or not self.database.is_file():
                 raise ValueError("read-only runtime is not initialized")
+            if os.path.exists(str(self.database) + "-journal"):
+                self._finish_cut_write()
             try:
                 with self._connect() as db:
                     binding = db.execute("SELECT value FROM metadata WHERE key='vault_root'").fetchone()
@@ -1211,6 +1631,19 @@ class MemoryStore:
         if binding and binding[0] != root:
             raise bound_elsewhere(binding[0])
         return bool(binding)
+
+    def _finish_cut_write(self):
+        """Let SQLite undo an index write that a power cut or a kill stopped halfway. A read-only connection
+        cannot roll the journal back; one read on a writable one does. A live writer's is not touched.
+        From AvenoxBeyin 3.34.0, MIT License, Copyright (c) 2026 Avenox."""
+        try:
+            db = sqlite3.connect(self.database.resolve().as_uri() + "?mode=rw", uri=True, timeout=min(0.5, self.busy_timeout))
+            try:
+                db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+            finally:
+                db.close()
+        except sqlite3.Error:
+            pass  # the read that follows says what is wrong
 
     @contextmanager
     def _connect(self):
@@ -1282,7 +1715,38 @@ class MemoryStore:
             target = path.resolve()
         if not target.is_relative_to(self.vault_root) or not target.is_file():
             raise ValueError("source missing or outside vault")
+        # A note moved into a sensitive folder that left a link behind is where the link leads.
+        # From AvenoxBeyin 3.31.0 and 3.37.0 (#2575), MIT License, Copyright (c) 2026 Avenox.
+        if target != path and sensitive_source(target.relative_to(self.vault_root).as_posix()):
+            raise ValueError("source is under a sensitive directory excluded from the memory index")
         return Path(value).as_posix()
+
+    def _plain_source(self, value, folders):
+        """(path, lstat) of a vault file no link stands before, or None: then _source decides.
+
+        `folders` remembers for one search which folders are real ones, so each is looked at once and
+        not once for every note in it; the note itself is always looked at. This is _source's own
+        answer for such a file, without resolving a path that has nothing to resolve.
+        From AvenoxBeyin 3.32.0 (#1782), MIT License, Copyright (c) 2026 Avenox.
+        """
+        if not isinstance(value, str) or not value or "\\" in value or ":" in value:
+            return None
+        parts = value.split("/")
+        if any(part in ("", ".", "..") for part in parts):
+            return None
+        at = str(self.vault_root)
+        for part in ["", *parts[:-1]]:
+            at = os.path.join(at, part) if part else at
+            if at not in folders:
+                folders[at] = not _path_redirected(at)
+            if not folders[at]:
+                return None
+        at = os.path.join(at, parts[-1])
+        try:
+            info = os.lstat(at)
+        except OSError:
+            return None
+        return (at, info) if stat.S_ISREG(info.st_mode) and not is_link(info) else None
 
     def _validate(self, record, *, _resolved_source=None):
         if not isinstance(record, dict):
@@ -1302,26 +1766,18 @@ class MemoryStore:
             # recency tie-break is empty for every note. Non-ISO text would sort as ancient,
             # and file mtime is not a date: synced vaults rewrite it.
             for alias in RECENCY_ALIASES:
-                value = record.get(alias)
-                if isinstance(value, str):
-                    v = value.strip()
-                    # YYYY/MM/DD, or day-first DD.MM.YYYY / DD-MM-YYYY / DD/MM/YYYY as Turkish
-                    # templates write it. A converted value must be a real date: month-first text such
-                    # as 12/31/2026 stays unset instead of becoming 2026-31-12.
-                    m = re.match(r"^(\d{4})/(\d{2})/(\d{2})(.*)$", v)
-                    parts = (m[1], m[2], m[3], m[4]) if m else None
-                    if parts is None:
-                        m = re.match(r"^(\d{2})([-/.])(\d{2})\2(\d{4})(.*)$", v)
-                        parts = (m[4], m[3], m[1], m[5]) if m else None
-                    if parts is not None:
-                        try:
-                            datetime(int(parts[0]), int(parts[1]), int(parts[2]))
-                        except ValueError:
-                            continue
-                        v = f"{parts[0]}-{parts[1]}-{parts[2]}{parts[3]}"
-                    if re.match(r"^\d{4}-\d{2}-\d{2}", v):
-                        record["updated_at"] = v
-                        break
+                if (written := iso_date_text(record.get(alias))) is not None:
+                    record["updated_at"] = written
+                    break
+        elif (written := iso_date_text(current)) is not None:
+            record["updated_at"] = written  # `20.12.2026` as text sorts before every ISO date
+        if (due := iso_date_text(record.get("due_at"))) is not None:
+            record["due_at"] = due  # every reader of the index compares ISO text; the note keeps its own
+        # Obsidian writes a property nobody filled in as "project:": unset, not a wrong type.
+        # From AvenoxBeyin 3.33.0 (#1799), MIT License, Copyright (c) 2026 Avenox.
+        for field in ("project", "kind", "status", "updated_at", "facts", "revision", "supersedes"):
+            if field in record and record[field] is None:
+                del record[field]
         for field in ("project", "kind", "status", "updated_at"):
             if field in record and not isinstance(record[field], str):
                 raise ValueError(field + " must be a string")
@@ -1716,8 +2172,9 @@ class MemoryStore:
     def _name_match_score(record, terms):
         return _name_match_score(record, terms)
 
-    def _strict_rank(self, ranked, terms, vocabularies, name_scores=None):
-        """Keep meaningful matches without making one-word queries impossible."""
+    def _strict_rank(self, ranked, terms, vocabularies, name_scores=None, sure=frozenset()):
+        """Keep meaningful matches without making one-word queries impossible. `sure` are the ids of
+        the notes that hold a code the question names."""
         min_shared = min(self.STRICT_MIN_SHARED, len(terms))
         min_weight = self.STRICT_SINGLE_TERM_MIN_WEIGHT if len(terms) == 1 else self.STRICT_MIN_WEIGHT
         weighted = []
@@ -1727,8 +2184,8 @@ class MemoryStore:
         details = _detail_terms(terms) if name_scores else set()
         matches = {}
         for weight, shared_count, record in self._lexical_weights(ranked, terms, vocabularies):
-            if shared_count >= min_shared and weight >= min_weight:
-                weighted.append((weight, record))
+            if (shared_count >= min_shared and weight >= min_weight) or record["id"] in sure:
+                weighted.append((weight + (record["id"] in sure), record))
                 if len(details) >= 3:
                     matches[record["id"]] = len(details & vocabularies[record["id"]])
         if name_scores:
@@ -1792,12 +2249,15 @@ class MemoryStore:
         with self._connect() as db:
             return [json.loads(row[0]) for row in db.execute("SELECT payload FROM records ORDER BY id")]
 
-    def _eligible(self, audience="internal", project=None, rejected_only=False, records=None):
+    def _eligible(self, audience="internal", project=None, rejected_only=False, records=None, signatures=None):
         """Visibility, trust, project and source-freshness gates shared by every retrieval path.
 
         rejected_only inverts the rejection gate alone, for rejected_matches: the same
         scope applies to history that is looked up but never delivered. records lets a
         caller that also needs the supersession set read the table once.
+        signatures ({id: (source, stat signature)}, beyin_v3_passage.signatures) vouches for a file
+        that still has the one sync settled for exactly this record, without reading it. A caller
+        that passes it must check what it delivers again without it.
         """
         if audience not in ("public", "internal", "private"):
             raise ValueError("invalid audience")
@@ -1808,6 +2268,7 @@ class MemoryStore:
         scopes = read_project_scopes(self.vault_root) if project is not None else None
         eligible = []
         stale_count = 0
+        folders, signatures = {}, signatures or {}
         for record in records:
             # Old indexes can still hold these notes until the next sync. Never deliver them.
             if sensitive_source(record.get("source")):
@@ -1825,8 +2286,15 @@ class MemoryStore:
                     if scope != project and not (scope is None and scopes["shared_unscoped"]):
                         continue
             try:
-                self._source(record["source"])
-                actual = hashlib.sha256((self.vault_root / record["source"]).read_bytes()).hexdigest()
+                plain = self._plain_source(record["source"], folders)
+                if plain is not None and record["id"] in signatures and (
+                        signatures[record["id"]] == (record["source"], _stat_signature(plain[1]))):
+                    eligible.append(record)
+                    continue
+                if plain is None:
+                    self._source(record["source"])
+                    plain = (self.vault_root / record["source"],)
+                actual = hashlib.sha256(_read_source(plain[0])).hexdigest()
                 if actual != record.get("source_sha256"):
                     stale_count += 1
                     continue
@@ -1843,7 +2311,8 @@ class MemoryStore:
     DERIVED_KEYS = ("derived_generation", "derived")
 
     def derived(self):
-        """What the last sync derived from the whole index ({"retired", "dead", "metadata_ignored"}),
+        """What the last sync derived from the whole index ({"retired", "dead", "metadata_ignored",
+        "privacy_hints"}),
         or None when no sync stored it or the index has changed since."""
         with self._connect() as db:
             rows = dict(db.execute("SELECT key, value FROM metadata WHERE key IN (?,?,?)",
@@ -1899,16 +2368,20 @@ class MemoryStore:
             # order the scoring path gives. Counting every note's words for it took most of a
             # large vault's SessionStart (seconds at a few thousand notes).
             ranked = self._by_weight([(0, record) for record in eligible if record["id"] not in superseded
-                                      and _status_allowed(record, allowed_statuses)
+                                      and (_status_allowed(record, allowed_statuses) or is_due_task(record))
                                       and not (strict and str(record.get("source", "")).startswith(self.STRICT_EXCLUDE))])
+            ranked = due_first([record for _, record in ranked])
             if candidate_only:
-                return [record for _, record in ranked[:limit]]
-            return pack_context([record for _, record in ranked], limit, budget_chars, stale_count)
+                return ranked[:limit]
+            return pack_context(ranked, limit, budget_chars, stale_count)
         ranked = []
         passed = {}
         vocabularies = {}
         term_counts = {}
         name_scores = {}
+        seconds = second_stems(query, terms) if terms and not snapshot else {}
+        codes = QuestionCodes(query) if terms and not snapshot else ()
+        stand_ins, held = {}, {}  # term -> notes with its second stem alone; id -> stems of the codes it holds
         task_fields = explicit and not strict and not snapshot
         redact_task_fields = screen_task_fields = None
         if task_fields:
@@ -1939,10 +2412,12 @@ class MemoryStore:
                         record[key] = redact_task_fields(record[key], self.state_dir)[0]
             passed[record["id"]] = record
             # Aliases are source metadata, never a shortcut around eligibility gates.
-            aliases = record.get("aliases", [])
-            aliases = aliases if isinstance(aliases, list) else []
-            alias_text = " ".join(a[:160] for a in aliases[:32] if isinstance(a, str))
+            alias_text = " ".join(record_aliases(record))
             name_score = self._name_match_score(record, terms)
+            if seconds and not name_score:
+                names = " ".join(_name_candidates(record))
+                also = {second for second, test in seconds.values() if test(names)}
+                name_score = self._name_match_score(record, terms | also) if also else 0
             # A filename is a salience signal only for an actual topical name match.
             # Unrelated/generic stems must not widen candidates or dilute BM25 lengths.
             source_stem = (Path(record.get("source", "")).stem.replace("-", " ").replace("_", " ")
@@ -1952,16 +2427,43 @@ class MemoryStore:
             counts = _token_counts(record["text"] + " " + _json(record["facts"]) + " " + str(record.get("title", "")) + " " + alias_text + " " + source_stem + " " + fields)
             for stopword in STOPWORDS & counts.keys():
                 del counts[stopword]
-            vocabulary = set(counts)
-            vocabularies[record["id"]] = vocabulary
             term_counts[record["id"]] = counts
             if name_score:
                 name_scores[record["id"]] = name_score
-            score = len(terms & vocabulary)
-            if score or name_score or scoped_listing or snapshot:
+            for term, (second, test) in seconds.items():
+                if term not in counts and second in counts and test(record_surface(record)):
+                    stand_ins.setdefault(term, []).append(record["id"])
+            if codes:
+                words = counts.keys() | _tokens(record.get("source", ""))  # a code may stand in the file name
+                if any(stems <= words for stems in codes.stems) and (stems := codes.held_by(record_surface(record))):
+                    held[record["id"]] = stems
+        for term, ids in stand_ins.items():
+            second = seconds[term][0]
+            # A genitive ("balonun" is balon+un or balo+nun) reads as the root the notes use more.
+            if term == second + "n" and len(ids) <= sum(1 for counts in term_counts.values() if term in counts):
+                continue
+            for ident in ids:
+                term_counts[ident][term] = term_counts[ident][second]
+        if held or (strict and codes and codes.capital):
+            # A note that does not hold the code shares no word with it: SÜRÜM-10 is not ÇÖZÜM-10.
+            for ident, counts in term_counts.items():
+                for stem in held.get(ident, ()):
+                    counts[stem] = max(1, counts.get(stem, 0))
+                if ident not in held:
+                    for stem in codes.parts:
+                        counts.pop(stem, None)
+                    if ident in name_scores:
+                        name_scores[ident] = self._name_match_score(passed[ident], terms - codes.parts)
+            # The note that holds the code is what the question names, before any note named after its words.
+            name_scores = {ident: score for ident, score in name_scores.items() if score}
+            name_scores.update(dict.fromkeys(held, max(name_scores.values(), default=0) + 1))
+        for ident, record in passed.items():
+            vocabularies[ident] = set(term_counts[ident])
+            score = len(terms & vocabularies[ident])
+            if score or ident in name_scores or scoped_listing or snapshot:
                 ranked.append((score, record))
         if strict and not snapshot:
-            ranked = self._strict_rank(ranked, terms, vocabularies, name_scores=name_scores)
+            ranked = self._strict_rank(ranked, terms, vocabularies, name_scores=name_scores, sure=held.keys())
         else:
             # Explicit topic searches (the context command) only: a detailed question keeps a
             # general title from winning, and a named day ("14 Mart") tells dated entries apart.

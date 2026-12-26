@@ -152,6 +152,45 @@ class EsitleTest(unittest.TestCase):
         self.assertFalse((b / '.git' / 'rebase-merge').exists(), 'the rebase was backed out of')
         self.assertIn('A tarafı', git(self.remote, 'show', 'main:ilk.md'), 'the remote untouched')
 
+    # After AvenoxBeyin 3.36.0 (#2095), MIT License, Copyright (c) 2026 Avenox.
+    def commit_elsewhere(self, add=None, remove=()):
+        """A commit straight into the remote, as a phone or a computer that tells the two names apart makes it:
+        no working copy here could hold both on Windows or macOS, where they are one file."""
+        def run(*args, text=None):
+            done = subprocess.run([GIT, '-C', str(self.remote), '-c', 'core.ignorecase=false', *args], capture_output=True, check=True,
+                                  env={**ENV, 'GIT_INDEX_FILE': str(self.tmp / 'telefon.index')}, input=text.encode('utf-8') if text is not None else None)
+            return done.stdout.decode('utf-8').strip()
+        run('read-tree', 'refs/heads/main')
+        for name in remove:
+            run('rm', '-q', '--cached', '--', name)
+        for name, text in (add or {}).items():
+            run('update-index', '--add', '--cacheinfo', '100644,' + run('hash-object', '-w', '--stdin', text=text) + ',' + name)
+        run('update-ref', 'refs/heads/main', run('commit-tree', run('write-tree'), '-p', 'refs/heads/main', '-m', 'telefon'))
+
+    def test_a_name_that_differs_only_in_letter_case_is_not_written_over_the_other(self):
+        # core.ignorecase is what git sets on Windows and macOS, where the two names are one file.
+        b = self.clone('b')
+        git(b, 'config', 'core.ignorecase', 'true')
+        (b / 'Işık raporu.md').write_text('bu bilgisayar\n', encoding='utf-8')
+        self.assertEqual(self.sync(b)['state'], 'synced')
+        self.commit_elsewhere({'Işık Raporu.md': 'telefon\n', 'başka.md': 'başka\n'})
+        head = git(b, 'rev-parse', 'HEAD')
+        for _ in range(2):
+            result = self.sync(b)
+            self.assertEqual((result['state'], result['detail']), ('conflict', ['Işık Raporu.md']))
+            self.assertIn('büyük', esitle.sentence(result))
+            self.assertEqual(git(b, 'rev-parse', 'HEAD'), head)
+            self.assertEqual((b / 'Işık raporu.md').read_text(encoding='utf-8'), 'bu bilgisayar\n')
+        self.commit_elsewhere({'Işık raporu (telefon).md': 'telefon\n'}, remove=['Işık Raporu.md'])  # one of the two gets another name
+        self.assertEqual(self.sync(b)['state'], 'synced')
+        self.assertEqual({path.name: path.read_text(encoding='utf-8') for path in b.glob('*.md')},
+                         {'ilk.md': '# İlk\n', 'başka.md': 'başka\n', 'Işık raporu.md': 'bu bilgisayar\n', 'Işık raporu (telefon).md': 'telefon\n'})
+        # A rename that changes the letter case alone comes through: the old name goes with it, and what it says stays.
+        self.commit_elsewhere({'Başka.md': 'başka\n'}, remove=['başka.md'])
+        self.assertEqual(self.sync(b)['state'], 'synced')
+        self.assertEqual({path.name: path.read_text(encoding='utf-8') for path in b.glob('[Bb]a*.md')}, {'Başka.md': 'başka\n'})
+        self.assertEqual(git(b, 'status', '--porcelain'), '')
+
     def test_a_rebase_left_standing_is_the_persons(self):
         (self.a / '.git' / 'rebase-merge').mkdir()
         self.assertEqual(self.sync(self.a)['detail'], ['git: rebase'])

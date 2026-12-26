@@ -55,6 +55,7 @@ test('a note is kept private as the engine reads it: any case, a private or gizl
     'visibility: internal\nVisibility: private', 'visibility: public\nVISIBILITY: internal',
     // A flag on unless it is an explicit no.
     'private: true', 'Private: yes', 'private: 1', 'private: on', 'private: "true"', 'private: []', 'gizli: evet', 'GİZLİ: EVET',
+    'özel: true', 'Özel: evet', 'ozel: 1', 'tags: [özel]', 'tags: "#özel"', 'tags: özel/aile', 'görünürlük: gizli', 'Görünürlük: Özel', 'trusted: no', 'Trust: Untrusted',
     'gızlı: doğru', 'gizli: x', 'visibility: internal\nprivate: true', 'visibility: public\ngizli: evet',
     // Tags, with or without #, and below private/ or gizli/.
     'tags: [private]', 'tags: [work, Private]', 'tags: ["#gizli"]', 'tags: [private/banka]', 'tag: "#gizli/finans"',
@@ -67,6 +68,7 @@ test('a note is kept private as the engine reads it: any case, a private or gizl
   const open = [
     '', 'title: Plan', 'visibility: internal', 'Visibility: Internal', 'visibility: public', 'VISIBILITY: PUBLIC',
     'private: false', 'private: no', 'Private: off', 'private: 0', 'private:', 'gizli: hayır', 'gizli: HAYIR', 'Gizli: yok',
+    'özel: hayır', 'özel:', 'görünürlük: herkes', 'tags: [özellik]', 'trusted: true',
     'gizli: yanlış', 'GİZLİ: YANLIŞ', 'gizli: "no"', 'private: n',
     'tags: [private-equity, privacy, notes/private]', 'tags: [gizlilik, gizli-degil-ama]', 'tags: work',
     // Nested under another key, `private: true` is about a repository, not the note.

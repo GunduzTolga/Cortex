@@ -133,9 +133,12 @@ export function foldToken(value: unknown): string {
   return value.trim().normalize('NFC').replace(/İ/g, 'i').replace(/ı/g, 'i').toLowerCase().replace(/i̇/g, 'i');
 }
 
-const PRIVACY_ALIAS_KEYS = ['private', 'gizli'];
+// The engine's words for private (beyin_v3 PRIVACY_ALIAS_KEYS): as a flag, a tag or the value of `visibility`.
+const PRIVACY_ALIAS_KEYS = ['private', 'gizli', 'özel', 'ozel'];
+// The Turkish name of `visibility` hides a note when it says private; any other word there says nothing.
+const TURKISH_VISIBILITY = ['görünürlük', 'gorunurluk'];
 const VISIBILITIES = ['public', 'internal', 'private'];
-// An explicit no; anything else on a private/gizli flag keeps the note private (fail closed). As folded: `hayır` is
+// An explicit no; anything else on a private/gizli/özel flag keeps the note private (fail closed). As folded: `hayır` is
 // "hayir", `yanlış` is "yanliş" (the engine's PRIVACY_FALSY_VALUES).
 const PRIVACY_FALSY = ['', 'false', 'no', 'n', 'off', '0', 'hayir', 'yok', 'yanlis', 'yanliş'];
 const TAG_KEYS = ['tags', 'tag'];
@@ -152,15 +155,16 @@ const tagMarks = (value: FrontValue): boolean => {
   const items = typeof value === 'string' ? value.split(',') : Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
   return items.some((item) => {
     const token = foldToken(item.trim().replace(/^#+/, ''));
-    return PRIVACY_ALIAS_KEYS.includes(token) || token.startsWith('private/') || token.startsWith('gizli/');
+    return PRIVACY_ALIAS_KEYS.includes(token.split('/', 1)[0]);
   });
 };
 
 /**
  * Whether a note is private, by the engine's fail-closed rule (beyin_v3 effective_visibility, from AvenoxBeyin 3.19,
- * #963), key for key: a `visibility` (in any case) that is not the text public or internal, two visibility keys that
- * disagree, a `private`/`gizli` flag that is not an explicit no, or a private/gizli tag (`private`, `#gizli`,
- * `private/finans`). A private note never reaches the phone: not its text, not its title.
+ * #963, and 3.37), key for key: a `visibility` (in any case) that is not the text public or internal, two visibility
+ * keys that disagree, a `private`/`gizli`/`özel` flag that is not an explicit no, `görünürlük: gizli`, or a
+ * private/gizli/özel tag (`private`, `#gizli`, `private/finans`). A private note never reaches the phone: not its text,
+ * not its title.
  */
 export function isPrivate(front: Front): boolean {
   const visibilities: Array<string | null> = [];
@@ -168,9 +172,11 @@ export function isPrivate(front: Front): boolean {
     const name = foldToken(key);
     if (name === 'visibility') {
       const folded = foldToken(value);
-      visibilities.push(typeof value === 'string' && VISIBILITIES.includes(folded) ? folded : null);
+      visibilities.push(VISIBILITIES.includes(folded) ? folded : PRIVACY_ALIAS_KEYS.includes(folded) ? 'private' : null);
     } else if (PRIVACY_ALIAS_KEYS.includes(name)) {
       if (flagOn(value)) return true;
+    } else if (TURKISH_VISIBILITY.includes(name)) {
+      if (PRIVACY_ALIAS_KEYS.includes(foldToken(value))) return true;
     } else if (TAG_KEYS.includes(name) && tagMarks(value)) {
       return true;
     }

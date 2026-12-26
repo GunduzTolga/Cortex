@@ -69,3 +69,14 @@ test('a link in the question does not bring every note with a link', () => {
   ];
   assert.deepEqual(search(linked, 'https://api.fxtwitter.com/user/status/1').map((hit) => hit.path), ['b.md']);
 });
+
+test("an ending after an apostrophe belongs to the name: Mustafa'nın does not find Ayşe'nin (engine _APOSTROPHE_SUFFIX)", () => {
+  const people = [
+    note('kisiler/Mustafa.md', 'Mustafa', 'Mustafa salı günü gelecek.'),
+    note('kisiler/Ayşe.md', 'Ayşe', "Ayşe'nin listesi hazır."),
+    note('kitap.md', 'Kitap', "O'Reilly kitabı masada."),
+  ];
+  for (const query of ["Mustafa'nın", 'Mustafa’nın', "MUSTAFA'NIN"]) assert.deepEqual(search(people, query).map((hit) => hit.path), ['kisiler/Mustafa.md'], query);
+  assert.deepEqual(search(people, 'reilly').map((hit) => hit.path), ['kitap.md']);
+  assert.deepEqual(queryWords("Kaya'dakiler X'in O'Reilly"), ['kaya', 'reilly']);
+});

@@ -8,8 +8,8 @@ of every container (the handoff, each thread) always stays. Every line either st
 moves; nothing is rewritten, summarized or dropped, except that a plain relative `../` link in
 moved text gets one more `../` so it still reaches the same file from Arşiv/.
 
-Decision lines (`**Karar:**`, `**Karar (Ad):**`, `**Decision:**`) in the moved text are also
-copied, verbatim and once each, to Kararlar.md beside the companion files with the heading of
+Decisions (`**Karar:**`, `**Karar (Ad):**`, `**Decision:**`) in the moved text are also copied,
+whole and once each, to Kararlar.md beside the companion files with the heading of
 the card they came from, so a decision stays in plain sight after its card is archived.
 """
 import bisect
@@ -61,7 +61,13 @@ BACKUP = '{} karakter tam metin yedeği (needs_rewrite)'
 POINTER_LINE = re.compile(r'Arşivlenen metin: `[^`\n]+`[ \t]*\r?\n?$')
 LOCK_NAME = '.beyin-compact.lock'
 DECISIONS = 'Kararlar.md'
-DECISION = re.compile(r'[ \t]*(?:[-*+][ \t]+)?\*\*(?:Karar(?:[ \t]+\d+)?(?:[ \t]+\([^*\n)]{1,40}\))?|Decision):[ \t]*\*\*', re.I)
+DECISION = re.compile(r'[ \t]*(?:[-*+][ \t]+(?:\[[ xX]\][ \t]+)?)?\*\*(?:Karar(?:[ \t]+\d+)?(?:[ \t]+\([^*\n)]{1,40}\))?|Decision):[ \t]*\*\*', re.I)
+# A bold label that opens a line (`**Dosyalar:** ...`) or a rule: a decision never runs on into one.
+CARD_FIELD = re.compile(r'\*\*[^*\n]{1,48}(?::\*\*|\*\*:)')
+RULE = re.compile(r'[ \t]{0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$')
+# The field of a topic that says where it stands now, bold or plain.
+THREAD_FIELD = re.compile(
+    r'(?i)(?:\*\*)?(status|durum|next(?: step)?|sonraki ad[ıi]m|s[ıi]radaki ad[ıi]m)(?:[ \t]*\([^\n]*?\))?[ \t]*:(?:\*\*)?(?:[ \t]|$)')
 DECISION_KEY = re.compile(r'<!-- beyin-decision: ([0-9a-f]{64}) -->')
 
 
@@ -211,6 +217,35 @@ def relink_for_archive(text, source, folder):
                    for line in LINE.findall(text))
 
 
+# From AvenoxBeyin 3.34.0 (#1875, #1890), MIT License, Copyright (c) 2026 Avenox.
+def _topic_fields(lines, start):
+    """Lines of a topic's only `**Sonraki adım:**` or `**Durum:**`, written as a paragraph of its own.
+
+    That field says where the topic stands now, so it is not part of the dated update above it: with
+    the newest update on top, it stood below the oldest one and went into the archive with it. Several
+    fields of one kind belong to their updates; then none is singled out.
+    """
+    found, topic, fence, boundary = {}, None, None, True
+    for index in range(start, len(lines)):
+        bare = lines[index].rstrip('\r\n')
+        if fence:
+            fence = None if _close_fence(bare, fence) else fence
+            continue
+        fence = _open_fence(bare)
+        if fence:
+            boundary = False
+            continue
+        heading = HEADING.match(bare)
+        if heading and len(heading[1]) <= CONTAINER['Threads.md']:
+            topic = index
+        elif field := THREAD_FIELD.match(re.sub(r'^[ \t]*(?:[-*+][ \t]+)?', '', bare)):
+            kind = 'status' if field[1].lower() in ('status', 'durum') else 'next'
+            own = boundary and THREAD_FIELD.match(bare) is not None
+            found.setdefault((topic, kind), []).append(index if own else None)
+        boundary = not bare.strip() or bool(heading)
+    return {rows[0] for rows in found.values() if len(rows) == 1 and rows[0] is not None}
+
+
 def blocks(lines, name):
     """Split lines into contiguous static, entry and history blocks; together they cover every line."""
     top, history = CONTAINER[name], HISTORY[name]
@@ -226,6 +261,7 @@ def blocks(lines, name):
         found.append({'kind': kind, 'start': index, 'end': None, 'container': container, 'key': key, 'level': level})
 
     start = _frontmatter_end(lines)
+    fields = _topic_fields(lines, start) if name == 'Threads.md' else ()
     if start:
         begin('static', 0)
     begin('static', start)
@@ -271,6 +307,12 @@ def blocks(lines, name):
             boundary = True
             continue
         if in_history:
+            continue
+        if index in fields and not card and found[-1]['kind'] == 'entry':
+            # The blank line above it stays too, or the next run would read the field as part of the
+            # update left above.
+            begin('static', index - 1 if index > found[-1]['start'] + 1 else index)
+            boundary = False
             continue
         key = stamp(bare) if bare.strip() and not card else None
         if key and (boundary or ITEM.match(bare) or LEADING.match(unicodedata.normalize('NFC', bare))):
@@ -368,16 +410,68 @@ def plan(text, name, limit, pointer):
             'moved_entries': len(moved_blocks), 'moved_history': bool(history_moved)}
 
 
+def _wraps(above, line):
+    """Whether `line` continues the decision or list item that the line `above` it holds.
+
+    An indented line does. A line at the margin does only after a comma: otherwise it may be the
+    card's next sentence, which is no part of the decision."""
+    body = line.strip()
+    return bool(above.strip() and body and not (
+        HEADING.match(body) or ITEM.match(body) or CARD_FIELD.match(body) or RULE.match(line) or _open_fence(body)
+        or body.startswith(('|', '>', '<!--'))) and (line[0] in ' \t' or above.rstrip().endswith(',')))
+
+
+# From AvenoxBeyin 3.34.0 and 3.35.0 (#1890, #1975), MIT License, Copyright (c) 2026 Avenox.
+def _decision_block(lines, index, moved):
+    """A decision with the moved lines that belong to it: one cut at its first line says less than the
+    person decided ("Teklifi gönder," without "ama onay gelmeden gönderme").
+
+    Text on the label's own line is joined with the lines it wraps onto. Under a bare `**Karar:**`
+    the list below, or indented lines, are the decision and are kept verbatim."""
+    first = lines[index].rstrip('\r\n')
+    following = range(index + 1, len(lines))
+    if first[DECISION.match(first).end():].strip():
+        for at in following:
+            line = lines[at].rstrip('\r\n')
+            if at not in moved or not _wraps(first, line):
+                break
+            first = first.rstrip() + ' ' + line.strip()
+        return first
+    column = len(first) - len(first.lstrip(' \t'))
+    listed = ITEM.match(first.lstrip(' \t'))
+    block, blank = [first], []
+    for at in following:
+        line = lines[at].rstrip('\r\n')
+        body = line.strip()
+        if at not in moved:
+            break
+        if not body:
+            blank.append(line)
+            continue
+        if HEADING.match(body) or RULE.match(line) or _open_fence(body) or body.startswith('<!--') or DECISION.match(line):
+            break
+        bullet = ITEM.match(body)
+        # In a thread an item that opens with a date is its next update.
+        update = LEADING.match(unicodedata.normalize('NFC', body))
+        wrapped = not update and not blank and block[-1].rstrip().endswith(',') and _wraps(block[-1], line)
+        if not wrapped and len(line) - len(line.lstrip(' \t')) <= column and (
+                listed or not bullet or CARD_FIELD.match(body[bullet.end():].lstrip()) or update):
+            break
+        block += blank + [line]
+        blank = []
+    return '\n'.join(block)
+
+
 def decisions(text, moved_lines):
-    """(card heading, decision line) pairs among the moved lines, in file order.
+    """(card heading, decision) pairs among the moved lines, in file order, each decision whole.
 
     A dated card keeps its heading through deeper subsections; otherwise use the nearest
     level-2+ heading. Fenced code is skipped like
     everywhere else in the companion files.
     """
     found, heading, fence, card_level = [], None, None, None
-    moved = set(moved_lines)
-    for index, line in enumerate(LINE.findall(text)):
+    moved, lines = set(moved_lines), LINE.findall(text)
+    for index, line in enumerate(lines):
         bare = line.rstrip('\r\n')
         if fence:  # same fence rule as blocks()
             if re.match(r' {0,3}' + re.escape(fence[0]) + '{' + str(len(fence)) + r',}[ \t]*$', bare):
@@ -394,7 +488,7 @@ def decisions(text, moved_lines):
                 heading = line.strip()
                 card_level = depth if stamp(heading, heading=True) else None
         elif index in moved and DECISION.match(line):
-            found.append((heading, bare))
+            found.append((heading, _decision_block(lines, index, moved)))
     return found
 
 
@@ -456,7 +550,7 @@ def _record_decisions(target, vault, found, archive_relative, newline, source_re
     for heading, group in groups:
         added.append(newline + ''.join('<!-- beyin-decision: ' + key + ' -->' + newline for _, key in group))
         added.append((heading if heading else '## (başlıksız)') + newline + 'Arşiv: `' + archive_relative + '`' + newline)
-        added.extend(line + newline for line, _ in group)
+        added.extend(line.replace('\n', newline) + newline for line, _ in group)
     _write(path, existing + ''.join(added))
     return len(fresh)
 
@@ -561,9 +655,31 @@ def compact(vault, state, dry_run=False, now=None):
         return {'status': 'needs_attention', 'reason': str(exc), 'files': {}}
 
 
+_ARCHIVE_RECORD = re.compile(r'## [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} UTC, ')
+
+
+def _open_merge(text, archive=False):
+    """Whether an unresolved git merge stands in the text. In an archive it holds a moved record; a merge
+    example quoted in moved text does not count.
+    From AvenoxBeyin 3.36.0 (#2137), MIT License, Copyright (c) 2026 Avenox."""
+    inside, middle, record = False, False, not archive
+    for line in text.splitlines():
+        if line.startswith('<<<<<<<'):
+            inside, middle, record = True, False, not archive
+        elif inside and line.rstrip() == '=======':
+            middle = True
+        elif inside and _ARCHIVE_RECORD.match(line):
+            record = True
+        elif inside and line.startswith('>>>>>>>'):
+            if middle and record:
+                return True
+            inside = False
+    return False
+
+
 def _compact_files(vault, target, configured, dry_run=False, now=None):
     now = now or datetime.now(timezone.utc)
-    month = now.strftime('%Y-%m')
+    month = now.astimezone().strftime('%Y-%m')  # the person's month, as the cards are dated
     relative = target.relative_to(vault).as_posix()
     files = {}
     for name in LIMITS:
@@ -581,6 +697,10 @@ def _compact_files(vault, target, configured, dry_run=False, now=None):
         report = {'chars': len(text), 'limit': limit}
         if not limit or len(text) <= limit:
             files[name] = dict(report, status='within_limit' if limit else 'limit_off')
+            continue
+        if _open_merge(text):
+            files[name] = dict(report, status='needs_attention',
+                               reason='unresolved git conflict markers; nothing moved, resolve the merge first')
             continue
         archive_name = f'{Path(name).stem}-{month}.md'
         archive_relative = f'{relative}/{ARCHIVE_DIRECTORY}/{archive_name}'
@@ -626,6 +746,10 @@ def _compact_files(vault, target, configured, dry_run=False, now=None):
             existing = previous.decode('utf-8') if previous is not None else None
         except UnicodeDecodeError:
             files[name] = dict(report, status='needs_attention', reason='existing archive is not UTF-8; nothing moved')
+            continue
+        if existing and _open_merge(existing, archive=True):
+            files[name] = dict(report, status='needs_attention',
+                               reason='unresolved git conflict markers in the archive; nothing moved, resolve the merge first')
             continue
         newline = result['newline'] if result else '\r\n' if '\r\n' in text else '\n'
         heading = '## ' + now.strftime('%Y-%m-%d %H:%M UTC') + ', ' + name + ', '
