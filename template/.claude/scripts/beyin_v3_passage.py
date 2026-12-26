@@ -312,8 +312,9 @@ class Index:
         self.saved = saved
 
 
-def build(state_dir, pool, write=True, deadline=None):
-    """Index for `pool`; raises IndexPending when `deadline` stops a cold build midway."""
+def build(state_dir, pool, write=True, deadline=None, only=False):
+    """Index for `pool`; raises IndexPending when `deadline` stops a cold build midway. With `only`
+    the cache keeps nothing else: the words of a deleted or hidden note go with it."""
     path = Path(state_dir) / CACHE_NAME
     blob = _read_cache(path) or {"records": {}}
     cached = blob["records"]
@@ -347,7 +348,7 @@ def build(state_dir, pool, write=True, deadline=None):
     saved = None
     if write and changed:
         # Keep other pools' entries (another audience or project) within a bound.
-        records = dict(cached) if len(cached) <= 2 * len(fresh) + 256 else {}
+        records = dict(cached) if not only and len(cached) <= 2 * len(fresh) + 256 else {}
         records.update(fresh)
         state = {"version": CACHE_VERSION, "params": _PARAMS, "records": records}
         if complete:
@@ -580,7 +581,7 @@ def warm(store):
     records = strict_records(store, config["exclude"])
     eligible, _stale = store._eligible("internal", None, records=records)
     candidates = pool(store, eligible, None, config["exclude"], superseded=store.superseded_ids())
-    index = build(store.state_dir, candidates, write=True)
+    index = build(store.state_dir, candidates, write=True, only=True)
     if stamp["generation"] is not None:
         _write_cache(Path(store.state_dir) / WARM_NAME, dict(stamp, saved=index.saved, at=time.time()))
     return True
