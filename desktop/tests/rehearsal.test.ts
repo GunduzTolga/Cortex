@@ -94,7 +94,8 @@ test('the microphone is held as soon as the helper runs, its sound given, what i
     while (!events.some((one) => one.type === type)) await new Promise<void>((done) => (told = done));
   };
   try {
-    const one = new Rehearsal({ command: process.execPath, args: [HELPER], cwd: dir, env: { ...process.env, REHEARSAL_LOG: log } }, mic.microphone, (event) => {
+    // Not started in the folder: Windows keeps a running program's folder, and rmSync does not wait for one in use.
+    const one = new Rehearsal({ command: process.execPath, args: [HELPER], cwd: process.cwd(), env: { ...process.env, REHEARSAL_LOG: log } }, mic.microphone, (event) => {
       events.push(event);
       told();
     });
@@ -113,8 +114,7 @@ test('the microphone is held as soon as the helper runs, its sound given, what i
     for (let wait = 0; wait < 200 && !fs.readFileSync(log, 'utf8').includes('kapat'); wait++) await new Promise((done) => setTimeout(done, 10));
     assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['ses 480', 'soz', 'yaz', 'kapat']);
   } finally {
-    // The helper's own folder: Windows keeps it until the helper, told to close, is gone.
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
