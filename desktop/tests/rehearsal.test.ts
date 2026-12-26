@@ -113,7 +113,8 @@ test('the microphone is held as soon as the helper runs, its sound given, what i
     for (let wait = 0; wait < 200 && !fs.readFileSync(log, 'utf8').includes('kapat'); wait++) await new Promise((done) => setTimeout(done, 10));
     assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['ses 480', 'soz', 'yaz', 'kapat']);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    // The helper's own folder: Windows keeps it until the helper, told to close, is gone.
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
 });
 
