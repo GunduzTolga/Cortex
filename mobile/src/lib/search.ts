@@ -40,8 +40,13 @@ const STOP = new Set(
   ),
 );
 
+// An ending after an apostrophe belongs to the name before it: left in, "nın" of "Mustafa'nın" found every other
+// name's ending. After a single letter only a short ending or a locative is one, so O'Reilly keeps its name. The
+// engine's _APOSTROPHE_SUFFIX (beyin_v3.py).
+const APOSTROPHE_SUFFIX = /(?<=[\p{L}\p{N}])['’](?:(?<=[\p{L}\p{N}]{2}['’])[\p{L}\p{N}]+|[dt][ae][\p{L}\p{N}]*|[\p{L}\p{N}]{1,3}(?![\p{L}\p{N}]))/giu;
+
 export function words(text: string): string[] {
-  return fold(text)
+  return fold(text.normalize('NFC').replace(APOSTROPHE_SUFFIX, ''))
     .split(/[^a-z0-9]+/)
     .filter((word) => word.length > 1);
 }

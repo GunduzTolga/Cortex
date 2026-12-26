@@ -903,7 +903,13 @@ _VOICELESS = frozenset("cfhkpst")
 # "kutuphanesi" needs one more pass than "kutuphane" to reach the same stem.
 # The n-buffered forms carry a stem floor of 5 because their n only ever follows a
 # possessive vowel, so "cobanin" reads as coban+in while "arabanin" reads as araba+n+in.
+# After o the n is mostly the root's own: telefonda, telefonun and simulasyondan are telefon+da,
+# telefon+un and simulasyon+dan. The words that do end in o are listed in _O_ROOTS: radyonun, videonda.
 _SUFFIXES = (
+    # -ki follows a locative (telefondaki, klinikteki); the locative itself peels in the next pass. Its
+    # accusative and dative go in one step: çekmecedekini would stop at "cekmecedek".
+    # From AvenoxBeyin 3.35.0 (#2049), MIT License, Copyright (c) 2026 Avenox.
+    ("ki", 4, "locative"), ("kini", 4, "locative"), ("kine", 4, "locative"),
     # Verb endings (#430) peel only after l or n, which cover passive/reflexive forms:
     # kurulmali, kurulmasin, kurulur, kurulmus and kuruldu all reach "kurul". This is a
     # conservative spelling heuristic, not a voice classifier. Other stems stay alone:
@@ -912,9 +918,9 @@ _SUFFIXES = (
     ("iyor", 4, "ln"), ("uyor", 4, "ln"),
     ("acak", 4, "ln"), ("ecek", 4, "ln"), ("acag", 4, "ln"), ("eceg", 4, "ln"),
     ("imiz", 4, "consonant"), ("umuz", 4, "consonant"), ("iniz", 4, "consonant"), ("unuz", 4, "consonant"),
-    ("nden", 5, "vowel"), ("ndan", 5, "vowel"),
+    ("nden", 5, "vowel"), ("ndan", 5, "buffer"),
     ("ten", 4, "voiceless"), ("tan", 4, "voiceless"), ("den", 4, "voiced"), ("dan", 4, "voiced"),
-    ("nin", 5, "vowel"), ("nun", 5, "vowel"), ("nde", 5, "vowel"), ("nda", 5, "vowel"),
+    ("nin", 5, "vowel"), ("nun", 5, "buffer"), ("nde", 5, "vowel"), ("nda", 5, "buffer"),
     ("miz", 4, "vowel"), ("muz", 4, "vowel"), ("niz", 4, "vowel"), ("nuz", 4, "vowel"),
     ("yla", 4, "vowel"), ("yle", 4, "vowel"),
     ("ler", 3, "any"), ("lar", 3, "any"),
@@ -956,6 +962,22 @@ _VOWEL_LOSS = {
 }
 
 
+_O_ROOTS = frozenset(("video radyo studyo tablo banyo metro kargo kadro bordro senaryo portfolyo piyano palto manto lavabo "
+                      "gazino disko bistro tempo dinamo avokado kakao stereo makro tiyatro kripto espresso trello intro ambargo "
+                      "plato mango turbo torpido casino promo nintendo arduino tokyo balo").split())
+# içindeki, üzerindeki, şu andaki only point at another word. Peeled, they would meet the "için",
+# "üzerinde" and "işte" of any note, so these keep their own stem. A month there says when, and nearly
+# every dated note names one: "ekimdeki tahlilde LDL kaçtı" is not about October.
+_POINTING_KI = frozenset(("icinde disinda ustunde uzerinde altinda arasinda yaninda onunde arkasinda ortasinda basinda "
+                          "sonunda sirasinda hakkinda konusunda yukarida asagida burada orada surada arada anda iste "
+                          "sirada basta sonda altta ustte onde arkada ortada yanda karsida karsisinda tarafta tarafinda "
+                          "oncesinde sonrasinda icerisinde iceride disarida ileride yakinda uzakta suanda "
+                          "icerde disarda ilerde yukarda aralarinda aramizda aranizda iclerinde "
+                          "sende bende bizde sizde onlarda bunda sunda solda sagda "
+                          "ocakta subatta martta nisanda mayista haziranda temmuzda agustosta eylulde ekimde kasimda "
+                          "aralikta").split())
+
+
 def _attaches(stem, gate):
     previous = stem[-1]
     if gate == "vowel":
@@ -968,6 +990,10 @@ def _attaches(stem, gate):
         return previous not in _VOICELESS
     if gate == "ln":
         return previous in "ln"
+    if gate == "locative":
+        return stem[-2:] in ("da", "de", "ta", "te") and stem not in _POINTING_KI
+    if gate == "buffer":
+        return previous in _VOWELS and (previous != "o" or stem in _O_ROOTS)
     if gate == "passive":
         return previous in "ln" and stem[-2] in "iu"
     return True
@@ -1013,8 +1039,9 @@ def _stem(word):
 
 
 # A suffix after an apostrophe belongs to the name before it: "Kaya'nın", "Kuzey Lojistik'in",
-# "Elif'e". Left in, it became a word of its own ("nin") that no note shares.
-_APOSTROPHE_SUFFIX = re.compile(r"(?<=\w)['’]\w+")
+# "Elif'e". Left in, it became a word of its own ("nin") that no note shares. After a single letter
+# only a short ending or a locative is one ("X'in", "C'deki"): O'Reilly and L'Oréal keep their name.
+_APOSTROPHE_SUFFIX = re.compile(r"(?<=\w)['’](?:(?<=\w\w['’])\w+|(?i:[dt][ae])\w*|\w{1,3}\b)")
 
 
 def _token_counts(text):
@@ -1121,6 +1148,138 @@ def query_words(text):
     return {_stem(word) for word in words} - STOPWORDS
 
 
+# From AvenoxBeyin 3.33.0 to 3.38.0 (#2056, #2057, #2099), MIT License, Copyright (c) 2026 Avenox.
+# Some words of a question stem away from the word the note writes, and no stem rule can join them
+# without cutting another root: sitesini stops at "sites" beside sitesi -> "site" (a rule for it would cut
+# siparişini to "sipari"), kiranın at "kiran" beside kira, adresi at "adre" beside adres. Only the
+# question tries a second stem, only in a note that writes the root as the question spells it, and it
+# stands for the same word: notes and their index stay as they are and no question gains a word.
+_CASE_AFTER_POSSESSIVE = re.compile(r"(?<!\w)([^\W\d_]{2,60}[aeıioöuü])(s[ıiuü])n[ıiuüae](?!\w)")
+# The genitive of a four-letter root that ends in a vowel is one letter short of the "nin" floor.
+_GENITIVE_ON_FOUR = re.compile(r"(?<!\w)([^\W\d_]{3}[aeıioöuü])n[ıiuü]n(?!\w)")
+# Here the root itself ends in n (gold, not six; novel, not Rome).
+_ROOTS_IN_N = frozenset(("altın altin kadın kadin yarın yarin yakın yakin insan zaman roman koyun neden düzen "
+                         "duzen kalan gelen bayan aslan yılan yilan yasin selin baran turan").split())
+# A root that ends in a vowel and s or ş meets its own possessive on another stem (adresi: adre+si).
+_ROOT_IN_S = re.compile(r"(?<!\w)([^\W\d_]{2,60}[aeıioöuü][sş])([^\W\d_]{0,12})(?!\w)")
+# Spelled with a plain s, these are other words with -su/-si (kurusu, yarısı, kendisi), as is every
+# -ması/-mesi (olması): their "root" would find kuruş, yarış and elmas.
+_NOT_ROOTS_IN_S = frozenset(("kurus", "yaris", "karis", "kendis", "biris", "baskas"))
+# konusunu, kendisini, burasını: the plain root is a word any note writes, not the topic asked about.
+_EVERYDAY_ROOTS = frozenset(("konu", "kendi", "ayni", "geri", "biri", "baska", "bura", "sura", "ora", "hepsi"))
+# A note writes 18.500 and is read as 18 and 500; the question says 18500, or the other way round. A year is
+# not grouped; 2000 may also be a price, but not in "2000 yılı" or "2000 model".
+_PLAIN_NUMBER = re.compile(r"(?<![\w.,/:-])(?!(?:19[0-9]{2}|20(?:0[1-9]|[1-9][0-9]))(?![0-9]))"
+                           r"(?!2000[ \t]+(?:[yY][ıiIİ]l|[mM]odel))[1-9][0-9]{3,8}(?![\w/:-]|[.,][0-9])")
+_GROUPED_NUMBER = re.compile(r"(?<![\w.,/:-])[1-9][0-9]{0,2}(?:\.[0-9]{3}){1,2}(?![\w/:-]|\.[0-9])")
+_TURKISH_MARKS = re.compile("[çğıöşü]")
+_UNMARKED = str.maketrans("ıâîû", "iaiu")
+
+
+def _grouped_numbers(query):
+    """{number: (last group, grouped spelling)}: 18500 -> {"18500": ("500", "18.500")}."""
+    return {number: (number[-3:], f"{int(number):,}".replace(",", ".")) for number in _PLAIN_NUMBER.findall(str(query))}
+
+
+def _lower(text):
+    return unicodedata.normalize("NFC", str(text)).casefold().replace("i\u0307", "i")
+
+
+def _question_roots(query):
+    """{stem: (second stem, the root as the question spells it)}."""
+    text, found = _lower(query), _grouped_numbers(query)
+    for number in _GROUPED_NUMBER.findall(text):
+        found[number[-3:]] = number.replace(".", ""), number.replace(".", "")
+    for match in _ROOT_IN_S.finditer(text):
+        root = _fold(match[1])
+        if match[1][-1] == "s" and (root in _NOT_ROOTS_IN_S or root.endswith(("mas", "mes"))):
+            continue
+        stem, possessive = _stem(root + _fold(match[2])), _stem(root + "i")
+        if possessive != root and stem in (root, possessive) and root != "konus":  # konu+su, not konuş+u
+            found[stem] = (possessive if stem == root else root), match[1]
+    for match in _GENITIVE_ON_FOUR.finditer(text):
+        stem, second = _stem(_fold(match.group())), _stem(_fold(match[1]))
+        if stem == second + "n" and match[1] + "n" not in _ROOTS_IN_N:
+            found[stem] = second, match[1]
+    for match in _CASE_AFTER_POSSESSIVE.finditer(text):
+        stem, second = _stem(_fold(match.group())), _stem(_fold(match[1] + match[2]))
+        if stem != second:
+            found[stem] = second, match[1]
+    return found
+
+
+def second_stems(query, terms):
+    """{term: (second stem, test)} for the terms of a question that have one.
+
+    test(text): does the text write the root as the question does? A stem alone also holds other words:
+    kulüp beside kulübe, yaşa beside yasa. A suffix may follow the root. The marks of ç, ğ, ı, ö, ş and
+    ü count where both the question and the text use such letters.
+    """
+    marked = _TURKISH_MARKS.search(_lower(query))
+
+    def spelled(root):
+        def pattern(text):
+            if text[-1].isdigit():  # 18.500 and 18.500,00, not 118.500 or 18.500.000
+                return re.compile(r"(?<![\w.,])" + re.escape(text) + r"(?!\d|\.\d|,\d{3})")
+            return re.compile(r"(?<!\w)" + re.escape(text))
+        exact, folded = pattern(root.translate(_UNMARKED)), pattern(_fold(root))
+
+        def test(text):
+            text = _lower(text)
+            if marked and _TURKISH_MARKS.search(text):
+                return exact.search(text.translate(_UNMARKED)) is not None
+            return folded.search(_fold(text)) is not None
+        return test
+
+    return {stem: (second, spelled(root)) for stem, (second, root) in _question_roots(query).items()
+            if stem in terms and second not in terms and second not in STOPWORDS and _fold(root) not in _EVERYDAY_ROOTS}
+
+
+# A code names one thing: ÇÖZÜM-10, GÖREV-42, ADR-0007, CVE-2026-109619. Read as words, ÇÖZÜM-10 shared its 10
+# with SÜRÜM-10 and its first half with every "çözüm". A one-digit number (utf-8, tls-1) is a version, not
+# a code. It counts as one where the question or the note writes it in capitals: "mart-2026" is a month.
+# From AvenoxBeyin 3.34.0 (#1834), MIT License, Copyright (c) 2026 Avenox.
+_CODE = re.compile("(?<![^\\W_])([^\\W\\d_]{1,10})[-\u2010\u2011]([0-9]{2,10}(?:-[0-9]{1,10})*)(?![^\\W_])")
+
+
+def _codes_in(text):
+    """{folded code: written in capitals} of a text."""
+    found = {}
+    for match in _CODE.finditer(unicodedata.normalize("NFC", str(text))):
+        code = _fold(match[1]) + "-" + match[2]
+        found[code] = found.get(code, False) or match[1].isupper()
+    return found
+
+
+class QuestionCodes:
+    """The codes a question names; false when it names none."""
+
+    def __init__(self, query):
+        self.codes = _codes_in(query)
+        self.capital = any(self.codes.values())
+        self.stems = [frozenset(map(_stem, code.split("-"))) for code in self.codes]
+        # What the codes leave behind as words, without the ones the question also holds outside them.
+        self.parts = {stem for stems in self.stems for stem in stems}
+        if self.codes:
+            self.parts -= _tokens(_CODE.sub(" ", unicodedata.normalize("NFC", str(query))))
+
+    def __bool__(self):
+        return bool(self.codes)
+
+    def held_by(self, text):
+        """The stems of every code of the question that the text writes; empty when it writes none."""
+        written = _codes_in(text)
+        return {stem for code, capital in self.codes.items() if code in written and (capital or written[code])
+                for stem in map(_stem, code.split("-"))}
+
+
+def record_surface(record, text=None):
+    """What a note's words come from, as written: its path, names, facts and text (or this part of it)."""
+    facts = record.get("facts")
+    return "\n".join((str(record.get("source", "")), str(record.get("title", ""))[:400], *record_aliases(record),
+                      _json(facts) if facts else "", record.get("text", "") if text is None else text))
+
+
 # How a Turkish question about the notes is worded, not what it is about: "Quartz hakkında
 # notlarda neler biliyoruz". Left in, they stemmed to "hakk", "not", "neler", "biliyoruz" and a
 # note that merely contained those words won over the note about Quartz. Removed as whole words
@@ -1128,6 +1287,7 @@ def query_words(text):
 # "konu konusunda") stays, and they are not global stopwords.
 STRICT_WRAPPERS = frozenset((
     "hakkinda", "ilgili", "konusunda", "notlarda", "notlarimizda", "neler", "biliyoruz", "okumaliyim",
+    "hakkindaki", "konusundaki", "notlarimda", "notlarimdaki", "notlarimizdaki", "notlardaki", "kayitlarda", "kayitlarimda",
 ))
 
 
@@ -1149,6 +1309,13 @@ def _strict_terms(terms):
     return {t for t in terms if len(t) >= 2 and not (t.isdigit() and len(t) < 3)}
 
 
+def record_aliases(record):
+    """A note's other names, bounded. `aliases: Ali` is one name written without a list."""
+    aliases = record.get("aliases")
+    aliases = [aliases] if isinstance(aliases, str) else aliases if isinstance(aliases, list) else []
+    return [alias.strip()[:160] for alias in aliases[:32] if isinstance(alias, str) and alias.strip()]
+
+
 def _name_candidates(record):
     """Candidate names for title-salience matching (#354): title, stem, stripped stem, aliases."""
     candidates = []
@@ -1163,12 +1330,7 @@ def _name_candidates(record):
             stripped = re.sub(r"^[0-9]+[ \t\-_]+", "", stem).strip()
             if stripped and stripped != stem:
                 candidates.append(stripped[:160])
-    aliases = record.get("aliases", [])
-    if isinstance(aliases, list):
-        for a in aliases[:32]:
-            if isinstance(a, str) and a.strip():
-                candidates.append(a.strip()[:160])
-    return candidates
+    return candidates + record_aliases(record)
 
 
 NAME_GENERIC_TERMS = _tokens("durum proje projeler not notlar karar kararlar arsiv sablon genel ozet guncel")
@@ -1860,8 +2022,9 @@ class MemoryStore:
     def _name_match_score(record, terms):
         return _name_match_score(record, terms)
 
-    def _strict_rank(self, ranked, terms, vocabularies, name_scores=None):
-        """Keep meaningful matches without making one-word queries impossible."""
+    def _strict_rank(self, ranked, terms, vocabularies, name_scores=None, sure=frozenset()):
+        """Keep meaningful matches without making one-word queries impossible. `sure` are the ids of
+        the notes that hold a code the question names."""
         min_shared = min(self.STRICT_MIN_SHARED, len(terms))
         min_weight = self.STRICT_SINGLE_TERM_MIN_WEIGHT if len(terms) == 1 else self.STRICT_MIN_WEIGHT
         weighted = []
@@ -1871,8 +2034,8 @@ class MemoryStore:
         details = _detail_terms(terms) if name_scores else set()
         matches = {}
         for weight, shared_count, record in self._lexical_weights(ranked, terms, vocabularies):
-            if shared_count >= min_shared and weight >= min_weight:
-                weighted.append((weight, record))
+            if (shared_count >= min_shared and weight >= min_weight) or record["id"] in sure:
+                weighted.append((weight + (record["id"] in sure), record))
                 if len(details) >= 3:
                     matches[record["id"]] = len(details & vocabularies[record["id"]])
         if name_scores:
@@ -2054,6 +2217,9 @@ class MemoryStore:
         vocabularies = {}
         term_counts = {}
         name_scores = {}
+        seconds = second_stems(query, terms) if terms and not snapshot else {}
+        codes = QuestionCodes(query) if terms and not snapshot else ()
+        stand_ins, held = {}, {}  # term -> notes with its second stem alone; id -> stems of the codes it holds
         task_fields = explicit and not strict and not snapshot
         redact_task_fields = screen_task_fields = None
         if task_fields:
@@ -2084,10 +2250,12 @@ class MemoryStore:
                         record[key] = redact_task_fields(record[key], self.state_dir)[0]
             passed[record["id"]] = record
             # Aliases are source metadata, never a shortcut around eligibility gates.
-            aliases = record.get("aliases", [])
-            aliases = aliases if isinstance(aliases, list) else []
-            alias_text = " ".join(a[:160] for a in aliases[:32] if isinstance(a, str))
+            alias_text = " ".join(record_aliases(record))
             name_score = self._name_match_score(record, terms)
+            if seconds and not name_score:
+                names = " ".join(_name_candidates(record))
+                also = {second for second, test in seconds.values() if test(names)}
+                name_score = self._name_match_score(record, terms | also) if also else 0
             # A filename is a salience signal only for an actual topical name match.
             # Unrelated/generic stems must not widen candidates or dilute BM25 lengths.
             source_stem = (Path(record.get("source", "")).stem.replace("-", " ").replace("_", " ")
@@ -2097,16 +2265,43 @@ class MemoryStore:
             counts = _token_counts(record["text"] + " " + _json(record["facts"]) + " " + str(record.get("title", "")) + " " + alias_text + " " + source_stem + " " + fields)
             for stopword in STOPWORDS & counts.keys():
                 del counts[stopword]
-            vocabulary = set(counts)
-            vocabularies[record["id"]] = vocabulary
             term_counts[record["id"]] = counts
             if name_score:
                 name_scores[record["id"]] = name_score
-            score = len(terms & vocabulary)
-            if score or name_score or scoped_listing or snapshot:
+            for term, (second, test) in seconds.items():
+                if term not in counts and second in counts and test(record_surface(record)):
+                    stand_ins.setdefault(term, []).append(record["id"])
+            if codes:
+                words = counts.keys() | _tokens(record.get("source", ""))  # a code may stand in the file name
+                if any(stems <= words for stems in codes.stems) and (stems := codes.held_by(record_surface(record))):
+                    held[record["id"]] = stems
+        for term, ids in stand_ins.items():
+            second = seconds[term][0]
+            # A genitive ("balonun" is balon+un or balo+nun) reads as the root the notes use more.
+            if term == second + "n" and len(ids) <= sum(1 for counts in term_counts.values() if term in counts):
+                continue
+            for ident in ids:
+                term_counts[ident][term] = term_counts[ident][second]
+        if held or (strict and codes and codes.capital):
+            # A note that does not hold the code shares no word with it: SÜRÜM-10 is not ÇÖZÜM-10.
+            for ident, counts in term_counts.items():
+                for stem in held.get(ident, ()):
+                    counts[stem] = max(1, counts.get(stem, 0))
+                if ident not in held:
+                    for stem in codes.parts:
+                        counts.pop(stem, None)
+                    if ident in name_scores:
+                        name_scores[ident] = self._name_match_score(passed[ident], terms - codes.parts)
+            # The note that holds the code is what the question names, before any note named after its words.
+            name_scores = {ident: score for ident, score in name_scores.items() if score}
+            name_scores.update(dict.fromkeys(held, max(name_scores.values(), default=0) + 1))
+        for ident, record in passed.items():
+            vocabularies[ident] = set(term_counts[ident])
+            score = len(terms & vocabularies[ident])
+            if score or ident in name_scores or scoped_listing or snapshot:
                 ranked.append((score, record))
         if strict and not snapshot:
-            ranked = self._strict_rank(ranked, terms, vocabularies, name_scores=name_scores)
+            ranked = self._strict_rank(ranked, terms, vocabularies, name_scores=name_scores, sure=held.keys())
         else:
             # Explicit topic searches (the context command) only: a detailed question keeps a
             # general title from winning, and a named day ("14 Mart") tells dated entries apart.

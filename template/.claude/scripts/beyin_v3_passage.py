@@ -31,8 +31,9 @@ import tempfile
 import time
 import unicodedata
 
-from beyin_v3 import (HARNESSES, STOPWORDS, _allowed_statuses, _json, _name_match_score, _status_allowed, _strict_terms,
-                      _tokens, pack_context, query_words, records_generation)
+from beyin_v3 import (HARNESSES, STOPWORDS, QuestionCodes, _allowed_statuses, _json, _name_candidates, _name_match_score,
+                      _status_allowed, _strict_terms, _tokens, pack_context, query_words, record_aliases, record_surface,
+                      records_generation, second_stems)
 
 # #83 chose 0.15 on one 263-note Turkish vault without a coverage cap. With the cap, on a
 # second 1,285-note vault 0.20 is the lowest floor that keeps everyday and agent-command
@@ -218,9 +219,7 @@ def split_blocks(text, target=BLOCK_TARGET, overlap=BLOCK_OVERLAP):
 
 
 def _meta(record):
-    aliases = record.get("aliases", [])
-    aliases = aliases if isinstance(aliases, list) else []
-    alias_text = " ".join(a[:160] for a in aliases[:32] if isinstance(a, str))
+    alias_text = " ".join(record_aliases(record))
     facts = record.get("facts") or {}
     return _tokens(record["source"] + " " + str(record.get("title", "")) + " " + alias_text +
                    (" " + _json(facts) if facts else ""))
@@ -251,8 +250,10 @@ def _valid(entry, text):
 
 # Derived tokens depend on the stemmer, not only on the record: a release that changes
 # _tokens must rebuild the cache instead of mixing old and new stems. The probe needs a
-# word every new rule changes: the #430 verb and vowel-loss rules, the apostrophe (#hafiza).
-_PROBE = "Kütüphanesindeki notlarımızı güncellediler; running tests quickly İstanbul ŞEHİR 2026 kurulmalı metni claude Kaya'nın"
+# word every new rule changes: the #430 verb and vowel-loss rules, the apostrophe (#hafiza), the -ki
+# and the o of telefonda (1.0.78).
+_PROBE = ("Kütüphanesindeki notlarımızı güncellediler; running tests quickly İstanbul ŞEHİR 2026 kurulmalı metni claude Kaya'nın"
+          " telefonda O'Reilly")
 _PARAMS = [BLOCK_TARGET, BLOCK_OVERLAP, hashlib.sha256(" ".join(sorted(_tokens(_PROBE))).encode()).hexdigest()[:16]]
 
 
@@ -365,11 +366,17 @@ def _weight(shared, frequency, total, size):
     return weight / idf_max / math.log(10 + size)
 
 
-def search(index, terms, limit=5, floor=FLOOR, min_shared=MIN_SHARED, variants=None):
+def _surface(passage):
+    record, head, start, end = passage[:4]
+    return record_surface(record, head + "\n" + record["text"][start:end])
+
+
+def search(index, terms, limit=5, floor=FLOOR, min_shared=MIN_SHARED, variants=None, seconds=None, codes=()):
     """Best admitted passage per source, ranked. Returns [(rank weight, passage), ...].
 
     `variants` maps a term to the vault's words that stand for it; a term without an entry
-    is matched as it is."""
+    is matched as it is. `seconds` is second_stems of the question, for a passage that holds none
+    of a term's own words; `codes` its QuestionCodes: a passage that holds one answers it."""
     terms = _strict_terms(terms)
     if not terms:
         return []
@@ -380,23 +387,48 @@ def search(index, terms, limit=5, floor=FLOOR, min_shared=MIN_SHARED, variants=N
     sources_total = max(1, index.sources)
     wanted = min(len(terms), COVERAGE_CAP)
     probes = [(term, [" " + form + " " for form in (variants.get(term) or (term,))]) for term in sorted(terms)]
+    # A genitive ("balonun" is balon+un or balo+nun) reads as the root the notes use more.
+    seconds = {term: (second, " " + second + " ", test) for term, (second, test) in (seconds or {}).items()
+               if term != second + "n" or index.source_df.get(second, 0) > index.source_df.get(term, 0)}
+    held, others = {}, terms  # `others`: what a passage without the code is asked for
+    if codes:
+        every = [[" " + stem + " " for stem in stems] for stems in codes.stems]
+        for at, passage in enumerate(index.passages):
+            if any(all(probe in passage[4] for probe in stems) for stems in every):
+                held[at] = codes.held_by(_surface(passage))
+        held = {at: stems for at, stems in held.items() if stems}
+        if held or codes.capital:
+            # A passage that does not hold the code shares no word with it: SÜRÜM-10 is not ÇÖZÜM-10.
+            others = terms - codes.parts
+            probes = [(term, alternatives) for term, alternatives in probes if term in others]
     best = {}
-    for passage in index.passages:
+    for at, passage in enumerate(index.passages):
         tokens = passage[4]
-        shared = []
-        for _term, alternatives in probes:
+        shared, missed = sorted(held.get(at, ())), []
+        for term, alternatives in probes:
             hit = next((probe for probe in alternatives if probe in tokens), None)
             if hit is not None:
                 shared.append(hit[1:-1])
-        if len(shared) < min_shared:
+            elif term in seconds and seconds[term][1] in tokens:
+                missed.append(seconds[term])
+        if missed and len(shared) + len(missed) >= min_shared:
+            surface = _surface(passage)
+            shared += [second for second, _probe, test in missed if test(surface)]
+        sure = at in held
+        if len(shared) < min_shared and not sure:
             continue
         size = tokens.count(" ") - 1
-        coverage = min(1.0, len(shared) / wanted)
-        if _weight(shared, index.block_df, passages_total, size) * coverage < floor:
+        coverage = 1.0 if sure else min(1.0, len(shared) / wanted)
+        if _weight(shared, index.block_df, passages_total, size) * coverage < floor and not sure:
             continue
-        rank = _weight(shared, index.source_df, sources_total, size) * coverage
+        rank = _weight(shared, index.source_df, sources_total, size) * coverage + sure
         record = passage[0]
-        name_score = _name_match_score(record, terms)
+        wanted_names = terms if sure else others
+        name_score = _name_match_score(record, wanted_names)
+        if seconds and not name_score:
+            names = " ".join(_name_candidates(record))
+            also = {second for second, _probe, test in seconds.values() if test(names)}
+            name_score = _name_match_score(record, wanted_names | also) if also else 0
         if name_score > 0:
             rank += 10.0 * name_score
         current = best.get(record["id"])
@@ -587,7 +619,8 @@ def context_for(store, harness, query, project=None, audience="internal", status
         return pack_context(records, limit, budget_chars, stale_count)
     from beyin_v3_esanlam import variants as synonyms
     variants = synonyms(terms, index.block_df)
-    found = search(index, terms, limit + DAY_LOGS, config["floor"], variants=variants)
+    found = search(index, terms, limit + DAY_LOGS, config["floor"], variants=variants,
+                   seconds=second_stems(query, terms), codes=QuestionCodes(query))
     notes = [item for item in found if not _DAY_LOG.match(str(item[1][0].get("source", "")))][:limit]
     logs = [] if notes else [item for item in found if _DAY_LOG.match(str(item[1][0].get("source", "")))
                              and _covers(item[1][4], terms, variants) >= LOG_COVERAGE][:DAY_LOGS]
