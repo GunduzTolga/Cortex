@@ -257,6 +257,8 @@ def _parse_yaml_value(value):
 # stays excluded with a warning, as before nested mappings were read (#179).
 GATE_KEYS = ('visibility', 'trust', 'trusted', 'remote_allowed')
 COMMA_LIST_KEYS = ('tags', 'aliases')
+# Where a record keeps the name of a property that looks like a wish to hide the note and hides nothing.
+PRIVACY_HINT_KEY = 'privacy_hint'
 
 
 def _mapping_value(sub_key, value):
@@ -287,16 +289,16 @@ def _frontmatter(text):
 
 
 # From AvenoxBeyin 3.19.0 (#963), MIT License, Copyright (c) 2026 Avenox.
-from beyin_v3 import header_marks_private, normalize_privacy_metadata  # noqa: E402
+from beyin_v3 import header_lines_wish, header_marks_private, normalize_privacy_metadata, unread_privacy_wish  # noqa: E402
 
 
 def parse(text):
     """JSON frontmatter or deliberately bounded flat scalar/list YAML with single-level mapping.
 
-    Who may see the note is settled here for every reader: `Visibility: Private`, a
-    `private`/`gizli` flag or a private tag becomes one lowercase `visibility`, and keys that
-    name different visibilities read as private. Sync stays silent about it: its warnings reach
-    the agent's opening and would name the private note. A visibility value outside
+    Who may see the note is settled here for every reader: `Visibility: Private`, `visibility:
+    gizli`, a `private`/`gizli`/`özel` flag or a private tag becomes one lowercase `visibility`,
+    and keys that name different visibilities read as private. Sync stays silent about it: its
+    warnings reach the agent's opening and would name the private note. A visibility value outside
     public/internal/private stays the value, so record validation leaves the note out of the
     index with the "invalid visibility" warning, as before.
     """
@@ -1097,6 +1099,9 @@ class SyncEngine:
                         if body is None:
                             raise
                         metadata, ignored = {}, True
+                        wish = header_lines_wish(_frontmatter(text)[0])
+                    else:
+                        wish = unread_privacy_wish(metadata)
                     if metadata.get('kind') == 'task' and body.lstrip().startswith('---'):
                         raise ValueError('task has embedded frontmatter; reconcile metadata and body explicitly')
                     if metadata.get('kind') == 'receipt' or metadata.get('generated') is True:
@@ -1107,6 +1112,9 @@ class SyncEngine:
                     if ignored:
                         # Kept in the record, so a warm sync that does not reread the source still lists it.
                         record['metadata_ignored'] = True
+                    record.pop(PRIVACY_HINT_KEY, None)  # the mark is ours, never a property of the note
+                    if wish is not None:
+                        record[PRIVACY_HINT_KEY] = wish  # kept for the same reason
                     record = self.store._validate(record, _resolved_source=resolved)
                     if record['source_sha256'] != _hash(raw):
                         raise ValueError('source changed while scanning')
@@ -1501,6 +1509,11 @@ class SyncEngine:
             # Reported, not a degraded scan: each note is indexed by its text, without its properties.
             result['metadata_ignored'] = derived['metadata_ignored'][:20]
             result['metadata_ignored_count'] = len(derived['metadata_ignored'])
+        if derived['privacy_hints']:
+            # Beside the warnings, not among them: those reach the agent's opening, and this names a
+            # note its owner may have meant to hide. `sync` and `doctor` say it.
+            result['privacy_hints'] = derived['privacy_hints'][:20]
+            result['privacy_hint_count'] = len(derived['privacy_hints'])
         if self.copy_candidates:
             # Reported, not a degraded scan: both files are notes in the index until the user says otherwise.
             result['sync_copy_candidates'] = self.copy_candidates[:20]
@@ -1525,7 +1538,8 @@ class SyncEngine:
     @staticmethod
     def _derived(db, generation):
         """What the whole index says beyond its records: the ids other notes retire, the supersedes
-        values that retire nothing, and the notes indexed without their properties.
+        values that retire nothing, the notes indexed without their properties, and the notes with a
+        property that reads like a wish to hide them and hides nothing.
 
         Kept with the records counter it was computed at (MemoryStore.derived), so a warm sync
         that changed nothing decodes nothing for it and a prompt reads the retired ids from here.
@@ -1535,7 +1549,7 @@ class SyncEngine:
             try:
                 derived = json.loads(stored['derived'])
                 if isinstance(derived, dict) and all(isinstance(derived.get(key), list)
-                                                     for key in ('retired', 'dead', 'metadata_ignored')):
+                                                     for key in ('retired', 'dead', 'metadata_ignored', 'privacy_hints')):
                     return derived
             except (KeyError, ValueError):
                 pass
@@ -1544,11 +1558,27 @@ class SyncEngine:
         marked = (json.loads(row[0]) for row in db.execute(
             'SELECT payload FROM records WHERE instr(payload, ?) > 0', ('"metadata_ignored":true',)))
         ignored = sorted(str(record.get('source', '')) for record in marked if record.get('metadata_ignored') is True)
-        derived = {'retired': sorted(retired), 'dead': dead, 'metadata_ignored': ignored}
+        derived = {'retired': sorted(retired), 'dead': dead, 'metadata_ignored': ignored,
+                   'privacy_hints': SyncEngine._privacy_hints(db)}
         if generation is not None:
             db.execute("INSERT OR REPLACE INTO metadata VALUES ('derived',?)", (_json(derived),))
             db.execute("INSERT OR REPLACE INTO metadata VALUES ('derived_generation',?)", (derived_stamp(generation),))
         return derived
+
+    @staticmethod
+    def _privacy_hints(db):
+        """[{source, field}] of the notes with a property that reads like a wish to hide them (unread_privacy_wish)."""
+        hinted = (json.loads(row[0]) for row in db.execute(
+            'SELECT payload FROM records WHERE instr(payload, ?) > 0', (f'"{PRIVACY_HINT_KEY}":',)))
+        found = [{'source': str(record.get('source', '')), 'field': record[PRIVACY_HINT_KEY]}
+                 for record in hinted if isinstance(record.get(PRIVACY_HINT_KEY), str)]
+        return sorted(found, key=lambda one: one['source'])
+
+    def privacy_hint_health(self):
+        """The same list for doctor, read from the index without a scan."""
+        with self.store._connect() as db:
+            found = self._privacy_hints(db)
+        return {'count': len(found), 'notes': found[:20], 'truncated': len(found) > 20}
 
     def _refuse_excluded(self, source):
         """A new source under a directory the user keeps out of the index would be written and

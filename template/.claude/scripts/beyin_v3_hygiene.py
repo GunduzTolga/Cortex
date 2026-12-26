@@ -295,6 +295,31 @@ def _front_header(text):
     return '\n'.join(lines[1:end]).strip(), lines[1:end]
 
 
+HEAD_CHARS = 4096
+# A header past this is no header a person wrote; the note is left out rather than read on.
+HEADER_MOST = 256 * 1024
+
+
+def read_head(handle):
+    """A note's first HEAD_CHARS characters, and on to the end of its frontmatter where that is longer.
+
+    A long header (a list of links, a pasted summary) hid `visibility: private` and the note's own
+    status and date from triage. None for a header that does not end within HEADER_MOST.
+    From AvenoxBeyin 3.31.0 (#1737, #1742), MIT License, Copyright (c) 2026 Avenox.
+    """
+    head = handle.read(HEAD_CHARS)
+    if not head.lstrip('\ufeff').startswith('---') or len(head) < HEAD_CHARS:
+        return head
+    while not re.search(r'\n[ \t]*---[ \t]*\r?\n', head):
+        more = handle.read(HEAD_CHARS)
+        if not more:
+            return head  # no closing line at all: such a note has no frontmatter
+        head += more
+        if len(head) > HEADER_MOST:
+            return None
+    return head
+
+
 def _front_values(text, keys):
     """Folded frontmatter string values for keys, from JSON (what V3 writes) or flat YAML."""
     header, lines = _front_header(text)
@@ -762,7 +787,7 @@ def _capture_time(path):
     """
     modified = path.stat().st_mtime
     with path.open(encoding='utf-8-sig', errors='replace') as handle:
-        head = handle.read(4096)
+        head = read_head(handle) or ''
     values = _front_values(head, ('created', 'tur', 'durum', 'yakalandi'))
     if values.get('tur') == 'yakala' and values.get('durum') == 'islendi':
         return None  # a capture card the agent already processed is no longer waiting

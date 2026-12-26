@@ -1707,6 +1707,11 @@ def main(argv=None, return_result=False):
                 result['supersedes'] = load_sync().reader(store).supersedes_health()
             except Exception as exc:
                 result['supersedes'] = {'status': 'unavailable', 'error': type(exc).__name__}
+            # Information only: `visibilty: private` or `hassas: true` hides nothing (beyin_v3.unread_privacy_wish).
+            try:
+                result['privacy_hints'] = load_sync().reader(store).privacy_hint_health()
+            except Exception as exc:
+                result['privacy_hints'] = {'status': 'unavailable', 'error': type(exc).__name__}
             # Information only: a note's own review_at date has come; never raises the doctor status.
             try:
                 result['review'] = load_sync().reader(store).review_health()

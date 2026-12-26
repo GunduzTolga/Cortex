@@ -35,12 +35,26 @@ RECENCY_ALIASES = ("updated", "modified", "last_modified", "date_modified")
 # `gizli: evet` or `tags: [gizli]` and expect the note to stay home. Only public and internal
 # open a note; any other visibility value, or two spellings that disagree, keep it private.
 VALID_VISIBILITIES = ("public", "internal", "private")
-PRIVACY_ALIAS_KEYS = ("private", "gizli")
-# A `private`/`gizli` flag counts unless its value is an explicit no, so `private: 1`, `on`, `y`
-# or `doğru` cannot leave a note open. An empty property says nothing. Folded spellings:
+# `özel` from AvenoxBeyin 3.37.0, MIT License, Copyright (c) 2026 Avenox. The same words are the
+# ones `visibility` takes for private in Turkish: `visibility: gizli` left its note out of the
+# index with an "invalid visibility" warning, so its owner could not find it either.
+PRIVACY_ALIAS_KEYS = ("private", "gizli", "özel", "ozel")
+# A `private`/`gizli`/`özel` flag counts unless its value is an explicit no, so `private: 1`, `on`,
+# `y` or `doğru` cannot leave a note open. An empty property says nothing. Folded spellings:
 # `hayır`/`HAYIR` fold to "hayir", `yanlış`/`YANLIŞ` to "yanliş".
 PRIVACY_FALSY_VALUES = ("", "false", "no", "n", "off", "0", "hayir", "yok", "yanlis", "yanliş")
 PRIVACY_TAG_KEYS = ("tags", "tag")
+# The Turkish name of `visibility` hides a note when it says private. It is not a second name of the
+# key: `görünürlük: herkes` is a sentence of the owner's, not one of the three words, and opens nothing.
+PRIVACY_TURKISH_VISIBILITY = ("görünürlük", "gorunurluk")
+# What people write for the same wish. These hide nothing, for `secret: true` or `isPrivate: true` of
+# an export may speak of something else; sync and doctor name the property (unread_privacy_wish).
+# From AvenoxBeyin 3.34.0 to 3.38.0, MIT License, Copyright (c) 2026 Avenox.
+_PRIVACY_WISH_FLAGS = frozenset(("isprivate", "gizlinot", "confidential", "secret", "sensitive", "hassas", "mahrem",
+                                 "kişisel", "kisisel"))
+_PRIVACY_WISH_TAG_KEYS = ("etiket", "etiketler")
+_PRIVACY_WISH_NAMES = frozenset(("gizlilik", "privacy", "erişim", "erisim", "access", *PRIVACY_TURKISH_VISIBILITY))
+_PRIVACY_WISH_VALUES = frozenset((*PRIVACY_ALIAS_KEYS, "secret", "confidential"))
 
 
 def _fold_privacy_token(value):
@@ -58,11 +72,23 @@ def _fold_privacy_token(value):
 def _privacy_key(key):
     """'visibility', an alias or a tag key as folded, else ''. Cached: every gate reads every key."""
     folded = _fold_privacy_token(key)
-    return folded if folded == "visibility" or folded in PRIVACY_ALIAS_KEYS or folded in PRIVACY_TAG_KEYS else ""
+    return folded if (folded == "visibility" or folded in PRIVACY_ALIAS_KEYS or folded in PRIVACY_TAG_KEYS
+                      or folded in PRIVACY_TURKISH_VISIBILITY) else ""
+
+
+def _privacy_name(key):
+    """A key without its letter case and word separators: `Is-Private`, `isPrivate` -> `isprivate`."""
+    return re.sub(r"[\s_-]+", "", _fold_privacy_token(key))
+
+
+def _visibility_word(value):
+    """public, internal or private as `visibility` names it (`Private`, `gizli`, `özel`), else None."""
+    folded = _fold_privacy_token(value)
+    return folded if folded in VALID_VISIBILITIES else "private" if folded in PRIVACY_ALIAS_KEYS else None
 
 
 def _privacy_flag(value):
-    """A `private`/`gizli` value: on unless missing or an explicit no; anything unreadable is on."""
+    """A `private`/`gizli`/`özel` value: on unless missing or an explicit no; anything unreadable is on."""
     if value is None or value is False:
         return False
     if value is True:
@@ -75,7 +101,7 @@ def _privacy_flag(value):
 
 
 def _privacy_tag(value):
-    """A `tags` value naming private or gizli, with or without `#`, or a tag below them."""
+    """A `tags` value naming private, gizli or özel, with or without `#`, or a tag below them."""
     if isinstance(value, str):
         items = value.split(",")
     elif isinstance(value, list):
@@ -84,9 +110,41 @@ def _privacy_tag(value):
         return False
     for item in items:
         token = _fold_privacy_token(item.strip().lstrip("#"))
-        if token in PRIVACY_ALIAS_KEYS or token.startswith(("private/", "gizli/")):
+        if token.partition("/")[0] in PRIVACY_ALIAS_KEYS:
             return True
     return False
+
+
+def _near_visibility(name):
+    """`visibilty`, `visiblity`, `vizibility`: a typing mistake in the one name that hides a note."""
+    if name == "visibility" or not name.startswith("v") or not 7 <= len(name) <= 12:
+        return False
+    from difflib import SequenceMatcher  # sync and doctor only; no prompt pays for the import
+    return SequenceMatcher(None, name, "visibility", False).ratio() > 0.86  # `viability` is 0.84
+
+
+def unread_privacy_wish(metadata):
+    """The first property that reads like a wish to hide the note and hides nothing, or None.
+
+    `hassas: true`, `gizlilik: gizli`, `etiketler: [özel]` or a typing mistake (`visibilty: private`).
+    Only a hint for sync and doctor. A note that states its `visibility`, or is private by another
+    property, has decided.
+    """
+    if not isinstance(metadata, dict) or any(_privacy_key(key) == "visibility" for key in metadata):
+        return None
+    if effective_visibility(metadata) == "private":
+        return None
+    for key, value in metadata.items():
+        name = _privacy_name(key)
+        if (name in _PRIVACY_WISH_FLAGS and _privacy_flag(value)
+                or name in _PRIVACY_WISH_NAMES and _fold_privacy_token(value) in _PRIVACY_WISH_VALUES
+                or _near_visibility(name) and _fold_privacy_token(value) not in ("", "public", "internal")
+                or name in _PRIVACY_WISH_TAG_KEYS and _privacy_tag(value)
+                # `tags: "iş #gizli"` is one tag to YAML, two to the person who wrote it.
+                or name in PRIVACY_TAG_KEYS and isinstance(value, str) and _privacy_tag(
+                    [word for word in value.split() if word.startswith("#") or _fold_privacy_token(word) == "gizli"])):
+            return str(key)
+    return None
 
 
 def _privacy_scan(entries):
@@ -94,7 +152,8 @@ def _privacy_scan(entries):
 
     visibility is None when no key names one. A value that is not text naming public, internal
     or private is the problem 'unknown', and keys that name different ones are a 'conflict';
-    both read as private. marked is a `private`/`gizli` flag or a private tag.
+    both read as private. marked is a `private`/`gizli`/`özel` flag, a private tag or
+    `görünürlük: gizli`.
     """
     values, marked = [], False
     for key, value in entries:
@@ -102,10 +161,11 @@ def _privacy_scan(entries):
         if not kind:
             continue
         if kind == "visibility":
-            folded = _fold_privacy_token(value)
-            values.append(folded if isinstance(value, str) and folded in VALID_VISIBILITIES else None)
+            values.append(_visibility_word(value))
         elif kind in PRIVACY_ALIAS_KEYS:
             marked = marked or _privacy_flag(value)
+        elif kind in PRIVACY_TURKISH_VISIBILITY:
+            marked = marked or _visibility_word(value) == "private"
         else:
             marked = marked or _privacy_tag(value)
     if not values:
@@ -136,8 +196,8 @@ def normalize_privacy_metadata(metadata, pairs=None, keep_unknown=False):
     if marked:
         visibility = "private"
     if problem == "unknown" and keep_unknown:
-        visibility = next(value for key, value in entries if _privacy_key(key) == "visibility" and not (
-            isinstance(value, str) and _fold_privacy_token(value) in VALID_VISIBILITIES))
+        visibility = next(value for key, value in entries if _privacy_key(key) == "visibility"
+                          and _visibility_word(value) is None)
     if visibility is None and problem is None:
         return metadata, None
     if problem is None and metadata.get("visibility") == visibility and not any(
@@ -178,8 +238,9 @@ def header_marks_private(lines):
     """Whether frontmatter lines the bounded parser cannot read still mark the note private.
 
     Read line by line and on the safe side: a top-level `visibility` other than public or
-    internal, a `private`/`gizli` key that is not an explicit no (a block value counts), or a
-    private tag in `tags`, `#gizli` included, which YAML itself would read as a comment.
+    internal, a `private`/`gizli`/`özel` key that is not an explicit no (a block value counts),
+    `görünürlük: gizli`, or a private tag in `tags`, `#gizli` included, which YAML itself would
+    read as a comment.
     """
     lines = [line.rstrip("\r\n") for line in lines]
     in_tags = False
@@ -202,17 +263,38 @@ def header_marks_private(lines):
             if _privacy_tag([part.strip().strip("\"'") for part in raw.strip("[]").split(",")]):
                 return True
             continue
-        if key != "visibility" and key not in PRIVACY_ALIAS_KEYS:
+        if not _privacy_key(key):
             continue
         value = re.sub(r"[ \t]+#.*$", "", raw).strip().strip("\"'")
         if key == "visibility":
             if _fold_privacy_token(value) not in ("public", "internal"):
+                return True
+        elif key in PRIVACY_TURKISH_VISIBILITY:
+            if _visibility_word(value) == "private":
                 return True
         elif value[:1] in ("|", ">", "[", "{") or _privacy_flag(value):
             return True
         elif not value and index + 1 < len(lines) and lines[index + 1][:1] in (" ", "\t", "-"):
             return True  # a block list or mapping under the flag is not an explicit no
     return False
+
+
+def header_lines_wish(lines):
+    """unread_privacy_wish for frontmatter lines the bounded parser cannot read: each top-level
+    `name: value` on its own, a list below a name with it."""
+    metadata, key = {}, None
+    for line in (line.rstrip() for line in lines):
+        item = re.fullmatch(r"[ \t]*-[ \t]+(.*)", line)
+        if item and key is not None and metadata[key] in ("", []) or item and isinstance(metadata.get(key), list):
+            metadata[key] = [*metadata[key], item[1].strip().strip("\"'")]
+            continue
+        match = None if line[:1] in ("", " ", "\t", "#", "-") else _PRIVACY_HEADER_KEY.fullmatch(line)
+        if match:
+            key = next(group for group in match.groups()[:3] if group is not None)
+            value = re.sub(r"[ \t]+#.*$", "", (match[4] or "").strip()).strip()
+            metadata[key] = ([part.strip().strip("\"'") for part in value[1:-1].split(",")]
+                             if value[:1] == "[" and value[-1:] == "]" else value.strip("\"'"))
+    return unread_privacy_wish(metadata)
 
 
 def _in_package_container(pinned: str) -> bool:
@@ -524,7 +606,7 @@ def supersedes_inputs(db):
 GENERATION_KEY = "records_generation"
 # The counter does not move when an update changes how the results are derived, so they are kept
 # with this number too. Raise it with the rules of resolve_supersedes or of what a sync derives.
-DERIVED_RULES = 2
+DERIVED_RULES = 3
 
 
 def derived_stamp(generation):
@@ -1843,7 +1925,8 @@ class MemoryStore:
     DERIVED_KEYS = ("derived_generation", "derived")
 
     def derived(self):
-        """What the last sync derived from the whole index ({"retired", "dead", "metadata_ignored"}),
+        """What the last sync derived from the whole index ({"retired", "dead", "metadata_ignored",
+        "privacy_hints"}),
         or None when no sync stored it or the index has changed since."""
         with self._connect() as db:
             rows = dict(db.execute("SELECT key, value FROM metadata WHERE key IN (?,?,?)",

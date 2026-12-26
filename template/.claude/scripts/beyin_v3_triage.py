@@ -21,6 +21,7 @@ from beyin_v3_hygiene import (
     _inbox_folder,
     CODE_DIRS,
     inbox_report,
+    read_head,
     read_inbox_settings,
 )
 
@@ -203,7 +204,7 @@ def _note_frontmatter_timestamp(path: Path, front_keys: tuple[str, ...], onerror
     """Timestamp from frontmatter keys, prioritizing explicit metadata for sync immunity."""
     try:
         with path.open(encoding='utf-8', errors='replace') as handle:
-            head = handle.read(4096)
+            head = read_head(handle) or ''
         values = _front_values(head, front_keys, fold_values=False)
         for k in front_keys:
             raw = values.get(k)
@@ -345,11 +346,11 @@ def _scan_keys(vault, state):
 def _head_private(head):
     """Whether a note's opening frontmatter keeps it private, by the rule sync applies (#963).
 
-    `Visibility: Private`, `private: true`, `gizli: evet` and `tags: [gizli]` count, and a
-    visibility other than public or internal does too. Read without the sync engine.
+    `Visibility: Private`, `private: true`, `gizli: evet`, `özel: true` and `tags: [gizli]` count,
+    and a visibility other than public or internal does too. Read without the sync engine.
     """
     try:
-        from beyin_v3 import effective_visibility, header_marks_private
+        from beyin_v3 import header_marks_private, normalize_privacy_metadata
     except ImportError:
         return True  # without the rule nothing is shown
     if not head.startswith('---'):
@@ -357,14 +358,20 @@ def _head_private(head):
     lines = head.splitlines()
     end = next((i for i in range(1, len(lines)) if lines[i].strip() == '---'), None)
     if end is None:
-        return False  # as _front_values: a header longer than the head is not read here
+        return False  # no frontmatter: read_head reads on to its end where there is one
     header = '\n'.join(lines[1:end]).strip()
     if header.startswith('{'):
+        pairs = []  # the outermost object closes last: its keys as written, one written twice kept twice
+
+        def keep(found):
+            pairs[:] = found
+            return dict(found)
         try:
-            data = json.loads(header)
+            data = json.loads(header, object_pairs_hook=keep)
         except ValueError:
-            return False
-        return not isinstance(data, dict) or effective_visibility(data) not in ('public', 'internal')
+            return True  # who may see it is not known, as on the phone
+        return (not isinstance(data, dict) or
+                normalize_privacy_metadata(data, pairs)[0].get('visibility', 'internal') not in ('public', 'internal'))
     return header_marks_private(lines[1:end])
 
 
@@ -378,7 +385,9 @@ def _scan_allowed(path, vault, excluded, onerror=None):
             return False
         # utf-8-sig: a BOM (Notepad) before `---` hid `visibility: private`, and the note was listed.
         with path.open(encoding='utf-8-sig', errors='replace') as handle:
-            head = handle.read(4096)
+            head = read_head(handle)
+        if head is None:
+            return False
         values = _front_values(head, ('trust', 'trusted'))
         return (not _head_private(head) and values.get('trust') != 'untrusted' and values.get('trusted') != 'false')
     except OSError as exc:
@@ -467,7 +476,7 @@ def scan_stale_tasks(vault: Path, now: float, stale_days: int = 14, state: Path 
                 live_lines = [line.strip() for line in _live_lines(lines)
                               if not re.match(r'^(?: {4}| {0,3}\t)', line)]
 
-                status_val = _front_values(text[:4096], ('status', 'durum'), fold_values=True)
+                status_val = _front_values(text, ('status', 'durum'), fold_values=True)
                 status = status_val.get('status') or status_val.get('durum') or 'open'
                 if not status:
                     status = 'open'
@@ -486,7 +495,7 @@ def scan_stale_tasks(vault: Path, now: float, stale_days: int = 14, state: Path 
                     continue
 
                 # Title
-                raw_title_val = _front_values(text[:4096], ('title', 'baslik'), fold_values=False)
+                raw_title_val = _front_values(text, ('title', 'baslik'), fold_values=False)
                 title = raw_title_val.get('title') or raw_title_val.get('baslik') or ''
                 if not title:
                     title = _heading_title(lines)
@@ -608,7 +617,7 @@ def scan_knowledge_digest(vault: Path, now: float, digest_days: int = 7, state: 
                     title = ''
                     try:
                         with file_path.open(encoding='utf-8-sig', errors='replace') as handle:
-                            head = handle.read(2048)
+                            head = read_head(handle) or ''
                         val = _front_values(head, ('title', 'baslik'), fold_values=False)
                         title = val.get('title') or val.get('baslik') or ''
                         if not title:

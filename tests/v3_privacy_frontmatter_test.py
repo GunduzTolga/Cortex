@@ -71,6 +71,8 @@ class PrivacyFrontmatterTest(unittest.TestCase):
             ('notes/trimmed-val.md', '---\nvisibility: "  Private  "\n---\nZirkon TRIMMED_CANARY.\n', 'private'),
             ('notes/turkish-case.md', '---\nVİSİBİLİTY: PRİVATE\n---\nZirkon TURKISH_CANARY.\n', 'private'),
             ('notes/json-case.md', '---\n{"Visibility": "Private"}\n---\nZirkon JSON_CASE_CANARY.\n', 'private'),
+            # The Turkish words for private are the word itself (it stayed out of the index until 1.0.78).
+            ('notes/gizli-val.md', '---\nvisibility: gizli\n---\nZirkon GIZLI_VAL_CANARY.\n', 'private'),
             ('notes/internal-case.md', '---\nVisibility: Internal\n---\nZirkon INTERNAL_CASE_CONTROL.\n', 'internal'),
             ('notes/public-case.md', '---\nvisibility: PUBLIC\n---\nZirkon PUBLIC_CASE_CONTROL.\n', 'public'),
         ]
@@ -198,7 +200,6 @@ class PrivacyFrontmatterTest(unittest.TestCase):
         cases = [
             ('notes/secret.md', '---\nvisibility: secret\n---\nZirkon SECRET_VAL_CANARY.\n'),
             ('notes/cap-secret.md', '---\nVisibility: secret\n---\nZirkon CAP_SECRET_CANARY.\n'),
-            ('notes/gizli-val.md', '---\nvisibility: gizli\n---\nZirkon GIZLI_VAL_CANARY.\n'),
             ('notes/empty.md', '---\nvisibility:\n---\nZirkon EMPTY_VAL_CANARY.\n'),
             ('notes/number.md', '---\nvisibility: 5\n---\nZirkon NUMBER_VAL_CANARY.\n'),
             ('notes/list.md', '---\nvisibility: [internal]\n---\nZirkon LIST_VAL_CANARY.\n'),
