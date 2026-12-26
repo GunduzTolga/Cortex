@@ -16,14 +16,14 @@ Durum: sürüyor
 
 ## 2. Ses güvenilir olsun
 - [x] "Hey Pyn" sesinden tanınıyor, dinleme açılışta kendiliğinden çalışıyor, 1.0.76
-- [ ] Sesi dene ve kendi sesinle öğret, 1.0.77
+- [x] Sesi dene ve kendi sesinle öğret, 1.0.77 (2026-12-26)
 - [ ] Gerçek mikrofonla deneme: 10 kez "Hey Pyn", 3 uzun cümle (bekliyor: Windows'ta deneme)
 
 ## 3. Projeler
-- [ ] AvenoxBeyin 3.31–3.38 düzeltmeleri, 1.0.78
+- [x] AvenoxBeyin 3.31–3.38 düzeltmeleri, 1.0.78 (2026-12-26)
 - [x] Yol haritası dosyası: biçimi, okuyucusu, ajanlara kuralı (2026-12-26)
-- [ ] Projeler ekranı: ilerleme, son exe ve APK, bekleyenler, 1.0.79
-- [ ] "Son exe nerede?" sorusuna Pyn'in cevabı, 1.0.79
+- [x] Projeler ekranı: ilerleme, son exe ve APK, bekleyenler, 1.0.79 (2026-12-26)
+- [ ] "Son exe nerede?" sorusunu gerçek bir modelle Pyn'e sorma (bekliyor: Windows'ta deneme)
 - [ ] Özel repolar için yalnız okuyan GitHub izni
 
 ## 4. Yayın
@@ -40,8 +40,10 @@ Durum: sürüyor
 ## Bulunan sorunlar
 - [x] Dinleme, uygulama açılınca çalışmıyor; Windows mikrofonu "Python" gösteriyor (hata, 2026-12-23) → önlem: açılış yarışını kuran test
 - [x] "Hey Pyn" ölçümünde aynı sesler iki kez sayıldı, oran yüksek çıktı (mantık, 2026-12-23) → önlem: daha geniş bir sınavla yeniden ölçüldü, sayılar belgede
-- [x] Sesi dene testi Windows'ta kapanmakta olan yardımcının klasörünü siliyor (hata, 2026-12-26) → önlem: silme, yardımcı kapanana kadar yeniden deniyor
-- [ ] `özel: true` gibi yazımlar notu gizlemiyor (hata, 2026-12-26)
+- [x] Sesi dene testi Windows'ta kapanmakta olan yardımcının klasörünü siliyor (hata, 2026-12-26) → önlem: testler yardımcıyı silinecek klasörün içinde başlatmıyor
+- [x] Not bulucuda Enter, yazılan not yerine duran farenin altındakini açıyor (hata, 2026-12-26) → önlem: ekran testinde duran ve oynatılan fare denetimi
+- [x] Mac işi durdurulunca GitHub bütün testleri kırık gösteriyor (mantık, 2026-12-26) → önlem: Projeler işlerin kendi sonucuna bakıyor, testi var
+- [x] `özel: true` gibi yazımlar notu gizlemiyor (hata, 2026-12-26) → önlem: her okuyucuyu aynı yazımlarla sınayan testler
 
 ## Yapmayacaklarımız
 - Jira gibi pano, sprint ve Gantt: tek kişi için doldurması yük olur.

@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="Sürüm 1.0.78" src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-1.0.78-FEC104">
+  <img alt="Sürüm 1.0.79" src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-1.0.79-FEC104">
   <img alt="Windows uygulaması" src="https://img.shields.io/badge/uygulama-Windows-1B1712">
   <img alt="Motor: Windows, macOS, Linux" src="https://img.shields.io/badge/motor-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-1B1712">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-1B1712">
@@ -200,6 +200,7 @@ Tam açıklama: [Gizlilik ve güvenlik](docs/KULLANIM.md#gizlilik-ve-güvenlik).
 
 | Sürüm | Öne çıkan |
 | --- | --- |
+| [1.0.79](docs/v3/releases/1.0.79.md) | Projeler sekmesi: ne kadarı bitti, son exe ve APK nerede, seni ne bekliyor. Her projede aynı biçimde yol haritası; Claude onu işin içinde güncel tutuyor. |
 | [1.0.78](docs/v3/releases/1.0.78.md) | Hafıza motorunda düzeltmeler: `özel: true` yazılan not da gizli, kalın ya da tabloda yazılan şifre de maskeleniyor, "kiranın", "18500" gibi sorular notunu buluyor, büyük kasada cevap daha çabuk başlıyor. |
 | [1.0.77](docs/v3/releases/1.0.77.md) | Ayarlar'da "Sesi dene": mikrofonun duyuluyor mu, "Hey Pyn" tutuyor mu, söylediğin nasıl yazılıyor, hepsi görünüyor; "Hey Pyn"i kendi sesinle öğretebiliyorsun. |
 | [1.0.76](docs/v3/releases/1.0.76.md) | "Hey Pyn" artık yazılışından değil sesinden tanınıyor ve pencere hemen açılıyor; sesle yazmada fan açıkken ya da mikrofon uzaktayken cümlenin sonu kesilmiyor. |
