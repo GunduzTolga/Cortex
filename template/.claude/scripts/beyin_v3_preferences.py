@@ -65,7 +65,8 @@ def save(vault, changes, profile=None):
         with os.fdopen(fd, 'w', encoding='utf-8') as out:
             json.dump(result, out, ensure_ascii=False, indent=2)
             out.write('\n'); out.flush(); os.fsync(out.fileno())
-        os.replace(temporary, path)
+        from beyin_v3_sync import _safe_replace  # waits for a file OneDrive or a scanner holds
+        _safe_replace(temporary, path)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)

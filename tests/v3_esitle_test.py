@@ -152,6 +152,33 @@ class EsitleTest(unittest.TestCase):
         self.assertFalse((b / '.git' / 'rebase-merge').exists(), 'the rebase was backed out of')
         self.assertIn('A tarafı', git(self.remote, 'show', 'main:ilk.md'), 'the remote untouched')
 
+    # After AvenoxBeyin 3.36.0 (#2095), MIT License, Copyright (c) 2026 Avenox.
+    def test_a_name_that_differs_only_in_letter_case_is_not_written_over_the_other(self):
+        # core.ignorecase is what git sets on Windows and macOS, where the two names are one file.
+        b = self.clone('b')
+        git(b, 'config', 'core.ignorecase', 'true')
+        (b / 'Işık raporu.md').write_text('bu bilgisayar\n', encoding='utf-8')
+        self.assertEqual(self.sync(b)['state'], 'synced')
+        for name, text in (('Işık Raporu.md', 'telefon\n'), ('başka.md', 'başka\n')):
+            (self.a / name).write_text(text, encoding='utf-8')
+        git(self.a, 'pull', '-q', '--rebase')
+        self.assertEqual(self.sync(self.a)['state'], 'synced')
+        head = git(b, 'rev-parse', 'HEAD')
+        for _ in range(2):
+            result = self.sync(b)
+            self.assertEqual((result['state'], result['detail']), ('conflict', ['Işık Raporu.md']))
+            self.assertIn('büyük', esitle.sentence(result))
+            self.assertEqual(git(b, 'rev-parse', 'HEAD'), head)
+            self.assertEqual((b / 'Işık raporu.md').read_text(encoding='utf-8'), 'bu bilgisayar\n')
+        git(self.a, 'mv', 'Işık Raporu.md', 'Işık raporu (telefon).md')  # one of the two gets another name
+        self.assertEqual(self.sync(self.a)['state'], 'synced')
+        self.assertEqual(self.sync(b)['state'], 'synced')
+        self.assertEqual({path.name for path in b.glob('*.md')}, {'ilk.md', 'başka.md', 'Işık raporu.md', 'Işık raporu (telefon).md'})
+        # A rename that changes the letter case alone comes through: the old name goes with it.
+        git(self.a, 'mv', 'ilk.md', 'İLK2.md'); git(self.a, 'mv', 'başka.md', 'Başka.md')
+        self.assertEqual(self.sync(self.a)['state'], 'synced')
+        self.assertEqual(self.sync(b)['state'], 'synced')
+
     def test_a_rebase_left_standing_is_the_persons(self):
         (self.a / '.git' / 'rebase-merge').mkdir()
         self.assertEqual(self.sync(self.a)['detail'], ['git: rebase'])

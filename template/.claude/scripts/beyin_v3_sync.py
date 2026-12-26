@@ -22,7 +22,8 @@ if _MODULE_DIR not in sys.path:
     sys.path.insert(0, _MODULE_DIR)
 
 from beyin_v3 import (GENERATION_KEY, HARNESSES, MAX_RECEIPT_LINKS, REJECTED_AT, RETIRED_STATUSES, MemoryStore, ReceiptConflict, _receipt_lf,
-                      RevisionConflict, _json, _path_redirected, _plain_link, _rejected_inference, _status_word, derived_stamp, records_generation,
+                      RevisionConflict, _json, _path_redirected, _plain_link, _rejected_inference, _stat_signature, _status_word, derived_stamp, records_generation,
+                      signature_epoch,
                       rejected_dependents, resolve_supersedes, supersedes_inputs)
 from beyin_v3_index import applied_keys, dir_key, exclusions as index_exclusions, prune as prune_excluded
 from beyin_v3_hygiene import sensitive_excluded, sensitive_source
@@ -54,29 +55,39 @@ def _read_only(path):
         return False
 
 
-def _safe_replace(source, destination):
+# Seconds between the attempts at a file another program holds; under one second in all.
+WAITS = (0.015, 0.03, 0.06, 0.12, 0.24, 0.48)
+
+
+def _can_be_held():
+    return os.name == 'nt'
+
+
+def _safe_replace(source, destination, recheck=None):
     """os.replace with the retries of _retry_sharing."""
-    _retry_sharing(os.replace, source, destination)
+    _retry_sharing(os.replace, source, destination, recheck)
 
 
-def _retry_sharing(operation, source, destination):
-    """A rename, retried briefly only for a Windows sharing violation.
+def _retry_sharing(operation, source, destination, recheck=None):
+    """A rename, retried for up to a second only for a Windows sharing violation.
 
-    An antivirus scan, the search indexer or an editor can hold the target open for a few
-    milliseconds there (WinError 5/32/33): four retries, 225 ms in all. A POSIX
-    PermissionError is a real EACCES/EPERM and is raised at once, as is any other error and
-    WinError 5 for a read-only target, which no wait will lift (#230).
+    An antivirus scan, OneDrive, the search indexer or an editor can hold the target open for a
+    moment there (WinError 5/32/33). A POSIX PermissionError is a real EACCES/EPERM and is raised at
+    once, as is any other error and WinError 5 for a read-only target, which no wait will lift (#230).
+    A caller that looked at the file before it asked passes `recheck`, which looks again after each
+    wait and raises when somebody saved meanwhile.
+    The longer wait and recheck after AvenoxBeyin 3.37.0, MIT License, Copyright (c) 2026 Avenox.
     """
-    attempts = 5 if os.name == 'nt' else 1
-    for attempt in range(attempts):
+    for wait in (*WAITS, None) if _can_be_held() else (None,):
         try:
             operation(source, destination)
             return
         except PermissionError as exc:
-            if (attempt == attempts - 1 or getattr(exc, 'winerror', None) not in (5, 32, 33)
-                    or _read_only(destination)):
+            if wait is None or getattr(exc, 'winerror', None) not in (5, 32, 33) or _read_only(destination):
                 raise
-            time.sleep(0.015 * (2 ** attempt))
+        time.sleep(wait)
+        if recheck is not None:
+            recheck()
 
 
 def as_on_disk(root, source, names=os.listdir, same=os.path.samefile):
@@ -132,9 +143,9 @@ def publish_new(staged, path):
             pass  # published; the caller's cleanup tries this name again
 
 
-def atomic(path, text, *, new=False):
+def atomic(path, text, *, new=False, recheck=None):
     """Write text through a temporary file. With new, a file that appeared under the name since the
-    caller's check is kept and the write raises FileExistsError."""
+    caller's check is kept and the write raises FileExistsError. recheck: see _retry_sharing."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(prefix='.beyin-', dir=path.parent)
@@ -143,7 +154,7 @@ def atomic(path, text, *, new=False):
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        (publish_new if new else _safe_replace)(name, path)
+        publish_new(name, path) if new else _safe_replace(name, path, recheck)
         try:
             directory = os.open(path.parent, os.O_RDONLY)
             try:
@@ -209,16 +220,19 @@ def _plain_scalar(value):
     return scalar
 
 
-def _yaml_sequence(value):
+def _yaml_sequence(value, bare=False):
+    """An inline `[a, "b", 'c']` list; with `bare` also `[[[Not]], #ev]`, which YAML itself refuses."""
     if not value.endswith(']'):
         raise ValueError('unsupported YAML metadata; use JSON frontmatter')
     remaining, items = value[1:-1].strip(), []
     while remaining:
-        match = re.match(r'''"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^,]+''', remaining)
+        match = re.match(r'''"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|\[\[[^\[\]]+\]\]|[^,]+''', remaining)
         if not match:
             raise ValueError('unsupported YAML metadata; use JSON frontmatter')
         item = match[0].strip()
-        if item[0] not in '"\'' and any(char in item for char in '[]{}'):
+        if bare and re.fullmatch(_LINK + r'|#[^\s#,\[\]{}"\']+', item):
+            item = json.dumps(item)
+        elif item[0] not in '"\'' and any(char in item for char in '[]{}'):
             raise ValueError('unsupported YAML metadata; use JSON frontmatter')
         items.append(_yaml_scalar(item))
         remaining = remaining[match.end():].strip()
@@ -237,8 +251,9 @@ def _parse_yaml_value(value):
     try:
         return _JSON_VALUE.decode(value)
     except json.JSONDecodeError:
-        if value.startswith("'") and value.endswith("'"):
-            return value[1:-1].replace("''", "'")
+        # A comment may end in a quote too: `trust: 'untrusted' # sahibin 'x'`.
+        if re.fullmatch(r"'(?:.*')?\s*", value) and not re.match(r"'(?:[^']|'')*'\s", value.rstrip()):
+            return value.rstrip()[1:-1].replace("''", "'")
         elif value.startswith('['):
             return _yaml_sequence(value.rstrip())
         elif re.fullmatch(r'\{\{[^{}\n]*\}\}', value.rstrip()):
@@ -257,6 +272,8 @@ def _parse_yaml_value(value):
 # stays excluded with a warning, as before nested mappings were read (#179).
 GATE_KEYS = ('visibility', 'trust', 'trusted', 'remote_allowed')
 COMMA_LIST_KEYS = ('tags', 'aliases')
+# Where a record keeps the name of a property that looks like a wish to hide the note and hides nothing.
+PRIVACY_HINT_KEY = 'privacy_hint'
 
 
 def _mapping_value(sub_key, value):
@@ -267,6 +284,25 @@ def _mapping_value(sub_key, value):
     if sub_key in GATE_KEYS or (sub_key in ('status', 'kind') and parsed == 'untrusted'):
         raise ValueError(f'nested {sub_key} is not applied; move it to top-level frontmatter')
     return parsed
+
+
+def _nested_remote_no(metadata):
+    """Whether a key below another one keeps the note here: `meta:` then `Remote-Allowed: false`.
+
+    Unlike a repository's `private: true`, that name can only speak of this note. The exact
+    lowercase key is refused above in YAML (#179); any other spelling was ignored without a word.
+    From AvenoxBeyin 3.34.0, MIT License, Copyright (c) 2026 Avenox.
+    """
+    waiting = [value for value in metadata.values() if isinstance(value, (dict, list))]
+    while waiting:
+        item = waiting.pop()
+        if isinstance(item, dict):
+            if any(_remote_key(key) == 'remote_allowed' and value is not None and value is not True
+                   for key, value in item.items()):
+                return True
+            item = item.values()
+        waiting.extend(value for value in item if isinstance(value, (dict, list)))
+    return False
 
 
 # A top-level property name. Python's Unicode-aware word class lets localized Obsidian property
@@ -287,22 +323,51 @@ def _frontmatter(text):
 
 
 # From AvenoxBeyin 3.19.0 (#963), MIT License, Copyright (c) 2026 Avenox.
-from beyin_v3 import header_marks_private, normalize_privacy_metadata  # noqa: E402
+from beyin_v3 import _fold, _remote_key, effective_visibility, header_lines_wish, header_marks_private, normalize_privacy_metadata, normalize_trust_metadata, unread_privacy_wish  # noqa: E402
 
 
 def parse(text):
     """JSON frontmatter or deliberately bounded flat scalar/list YAML with single-level mapping.
 
-    Who may see the note is settled here for every reader: `Visibility: Private`, a
-    `private`/`gizli` flag or a private tag becomes one lowercase `visibility`, and keys that
-    name different visibilities read as private. Sync stays silent about it: its warnings reach
-    the agent's opening and would name the private note. A visibility value outside
+    Who may see the note is settled here for every reader: `Visibility: Private`, `visibility:
+    gizli`, a `private`/`gizli`/`özel` flag or a private tag becomes one lowercase `visibility`,
+    and keys that name different visibilities read as private. Sync stays silent about it: its
+    warnings reach the agent's opening and would name the private note. A visibility value outside
     public/internal/private stays the value, so record validation leaves the note out of the
     index with the "invalid visibility" warning, as before.
     """
     pairs = []
     metadata, body = _parse_frontmatter(text, pairs)
+    metadata = _typed_fields(metadata)
+    if _nested_remote_no(metadata):
+        metadata['remote_allowed'] = False
+        pairs = [*pairs, ('remote_allowed', False)] if pairs else pairs
+    metadata = normalize_trust_metadata(metadata, pairs or None)
     return normalize_privacy_metadata(metadata, pairs or None, keep_unknown=True)[0], body
+
+
+# Text fields Obsidian may hold as a list property: `status: [aktif]` says `aktif`, `project: []` nothing.
+_ONE_VALUE_FIELDS = ('project', 'kind', 'status', 'updated_at')
+
+
+def _typed_fields(metadata):
+    """The metadata with ids and plain fields as text, or the same object when they already are.
+
+    `id: 202300005` is a number to YAML and JSON and a name to the person who numbers notes, and so is
+    `project: 2026`. They are read as their digits, in `supersedes` too, so the number and its quoted
+    form name one note. A one-item list in a text field is its item.
+    From AvenoxBeyin 3.37.0, MIT License, Copyright (c) 2026 Avenox.
+    """
+    changes = {}
+    for field in ('id', 'supersedes', *_ONE_VALUE_FIELDS):
+        value = metadata.get(field)
+        if field in _ONE_VALUE_FIELDS and isinstance(value, list) and len(value) < 2:
+            value = changes[field] = value[0] if value else None
+        if type(value) is int:
+            changes[field] = str(value)
+        elif field == 'supersedes' and isinstance(value, list) and any(type(item) is int for item in value):
+            changes[field] = [str(item) if type(item) is int else item for item in value]
+    return dict(metadata, **changes) if changes else metadata
 
 
 def _top_level_pairs(found):
@@ -323,80 +388,259 @@ def _parse_frontmatter(text, pairs):
         if not isinstance(metadata, dict):
             raise ValueError('frontmatter must be an object')
         return metadata, body
-    metadata = {}
-    header_lines = header.splitlines()
-    index = 0
+    return _yaml_header(''.join(split[0]).splitlines()), body
+
+
+UNSUPPORTED = 'unsupported YAML metadata; use JSON frontmatter'
+_LINK = r'\[\[[^\[\]\n]+\]\]'
+_LINKS = re.compile(rf'{_LINK}(?:[ \t]*,[ \t]*{_LINK})*')
+_COMMENT = re.compile(r'(?:^|[ \t])#(?:[ \t]|$).*')
+_BLOCK_START = re.compile(r'([|>])[-+]?(?:[ \t]+#.*)?')
+# A property name with an emoji, brackets or a slash in it (`📅 tarih`, `Fiyat (TL)`, `km/saat`); also a
+# decomposed `özet`, as text pasted from a macOS file name holds it.
+_ODD_KEY = re.compile(r'()()([^\s:](?:[^:\t]*[^\s:])?):(?=[ \t]|$)[ \t]*(.*)')
+# Words that speak of who may see or trust a note, folded; the loose ones count in a value only alone.
+_SPEAKS_OF_PRIVACY = re.compile(r'priva|gizl|visib|gorun(?:ur|me)|mahrem|hassas|confid|secret|sensit|hidden|trust|guveni|guvensi'
+                                r'|restrict|ifsa|\b(?:sir|sakli|dahili|(?:yalniz|sadece) (?:ben|bana)|kimseyle)\b|[\U0001F512\U0001F510\U0001F50F\U0001F648\U0001F92B\U0001F910]')
+_MAY_SPEAK_OF_PRIVACY = re.compile(r'\b(?:ozel|kisisel|personal|erisim|izin|izni|paylas|access|shar(?:e|ing)|permission|remote)')
+
+
+def _odd_key(line):
+    match = _ODD_KEY.fullmatch(line)
+    if match:
+        name, kinds = match[3], [unicodedata.category(char) for char in match[3]]
+        if ((name[0].isalpha() or kinds[0] == 'So') and any(map(str.isalpha, name))
+                and all(char.isalnum() or char in ' _-()[]/\u200d' or kind in ('So', 'Sk', 'Mn', 'Me')
+                        for char, kind in zip(name, kinds))):
+            return match
+    return None
+
+
+def _bare_tags(value):
+    """The tags of an unquoted `tags: #ev #iş` line, without their #, or None when it holds none.
+    `# yorum`, a # with a space behind it, is a comment."""
+    text = _COMMENT.sub('', value).strip()
+    if text[:1] in tuple('"\'[') or not re.search(r'(?:^|[\s,])#[^\s#,]', text):
+        return None
+    return [word.lstrip('#') for word in re.split(r'[\s,]+', text) if word.strip('#')]
+
+
+def _block_text(header_lines, index, folded):
+    """(text, next index) of a `name: |` or `name: >-` block. A line break at its end says nothing in a
+    property, so it goes whatever the sign says."""
+    lines, indent = [], 0
     while index < len(header_lines):
         line = header_lines[index]
+        own = len(line) - len(line.lstrip(' '))
+        if line.strip() and (not own or own < indent):
+            break
+        indent = indent or (own if line.strip() else 0)
+        lines.append(line[indent:].rstrip() if line.strip() else '')
         index += 1
-        if not line.strip() or line.lstrip().startswith('#'):
-            continue
-        match = _TOP_KEY.fullmatch(line)
-        key = match and next(group for group in match.groups()[:3] if group is not None)
-        if not match or key in metadata:
-            raise ValueError('unsupported YAML metadata; use JSON frontmatter')
-        value = match[4]
-        if not value.strip():
-            # Obsidian writes empty properties as `key:` and lists as indented `- item` blocks;
-            # PyYAML and other tools write the `- item` lines at the key's own column.
-            # Single-level nested mapping (e.g. Claude Code auto-memory `metadata:`) writes indented `key: val` lines.
-            items, mapping = [], {}
-            indent, mode = None, None
-            while index < len(header_lines):
-                cur = header_lines[index]
-                if not cur.startswith((' ', '\t')) and not (
-                        mode in (None, 'list') and indent in (None, '') and re.fullmatch(r'-[ ]+(.+)', cur)):
-                    break
-                if cur.startswith('\t'):
-                    raise ValueError('unsupported YAML metadata; use JSON frontmatter')
-                if mode is None:
-                    list_match = re.fullmatch(r'( *)-[ ]+(.+)', cur)
-                    map_match = re.fullmatch(r'( +)([^\W\d][\w-]*):[ \t]*(.*)', cur)
-                    if list_match:
-                        mode = 'list'
-                        indent = list_match[1]
-                        items.append(_yaml_scalar(list_match[2]))
-                    elif map_match:
-                        mode = 'mapping'
-                        indent = map_match[1]
-                        mapping[map_match[2]] = _mapping_value(map_match[2], map_match[3])
-                    else:
-                        raise ValueError('unsupported YAML metadata; use JSON frontmatter')
-                elif mode == 'list':
-                    list_match = re.fullmatch(r'( *)-[ ]+(.+)', cur)
-                    if not list_match or list_match[1] != indent:
-                        raise ValueError('unsupported YAML metadata; use JSON frontmatter')
-                    items.append(_yaml_scalar(list_match[2]))
-                elif mode == 'mapping':
-                    if not cur.startswith(indent) or cur.startswith(indent + ' ') or cur.startswith(indent + '\t'):
+    text = '\n'.join(lines).strip('\n')
+    if folded:  # one line break is a space, a blank line is a line break
+        text = re.sub(r'\n+', lambda run: run[0][1:] or ' ', text)
+    return text or None, index
+
+
+def _speaks_of_privacy(key, value):
+    """Whether a property may be the owner's way to hide the note, without a word sync applies."""
+    name = _fold(key)
+    if _SPEAKS_OF_PRIVACY.search(name) or _MAY_SPEAK_OF_PRIVACY.search(name):
+        # trust and remote_allowed are applied as written; only a value nobody could read is unclear.
+        return value is None or not (key in GATE_KEYS or _remote_key(key))
+    if key in ('title', 'aliases') or value is None:
+        return False
+    items = ([part for pair in value.items() for part in pair] if isinstance(value, dict)
+             else value if isinstance(value, list) else str(value).splitlines())
+    return any(len(item) <= 60 and _SPEAKS_OF_PRIVACY.search(item) or _MAY_SPEAK_OF_PRIVACY.fullmatch(item.strip(' #.'))
+               for item in map(_fold, items))
+
+
+# After AvenoxBeyin 3.32.0 (#1782) and 3.37.0, MIT License, Copyright (c) 2026 Avenox.
+def _yaml_header(header_lines):
+    """The metadata of a flat YAML header. A line that cannot be read is refused by its number.
+
+    Lines Obsidian users write and YAML refuses (`up: [[Not]]`, `tags: #ev`), text blocks and names with
+    an emoji or brackets have their plain meaning. A header with one of them was out of memory before:
+    where another line may ask for privacy in words nothing applies, it stays out, so that no update
+    opens such a note.
+    """
+    metadata, lines, fresh = {}, {}, False
+    first = next((i for i, line in enumerate(header_lines) if line.strip()), 0)
+    header_lines[first:first + 1] = [line.lstrip() for line in header_lines[first:first + 1]]
+    index = at = 0  # the next line, and the one being read
+    try:
+        while index < len(header_lines):
+            at = index
+            line = header_lines[index]
+            index += 1
+            if not line.strip() or line.lstrip().startswith('#'):
+                continue
+            match = _TOP_KEY.fullmatch(line)
+            new = match is None
+            match = match or _odd_key(line)
+            if not match:
+                raise ValueError(UNSUPPORTED)
+            key = next(group for group in match.groups()[:3] if group)
+            if key in metadata:
+                raise ValueError(f'unsupported YAML metadata: line {at + 2} repeats the property of line '
+                                 f'{lines[key] + 2}; keep the right one')
+            lines[key], value = at, match[4]
+            tags = _bare_tags(value) if key.lower() in ('tags', 'tag') else None
+            if not value.strip():
+                # Obsidian writes empty properties as `key:` and lists as indented `- item` blocks;
+                # PyYAML and other tools write the `- item` lines at the key's own column.
+                # Single-level nested mapping (e.g. Claude Code auto-memory `metadata:`) writes indented `key: val` lines.
+                items, mapping = [], {}
+                indent, mode = None, None
+                while index < len(header_lines):
+                    cur = header_lines[index]
+                    if not cur.startswith((' ', '\t')) and not (
+                            mode in (None, 'list') and indent in (None, '') and re.fullmatch(r'-[ ]+(.+)', cur)):
+                        break
+                    at = index
+                    listed = re.fullmatch(r'( *)-[ ]+(.+)', cur)
+                    mapped = re.fullmatch(r'( +)([^\W\d][\w-]*):[ \t]*(.*)', cur)
+                    if mode is None and (listed or mapped):
+                        mode, indent = ('list', listed[1]) if listed else ('mapping', mapped[1])
+                    found = listed if mode == 'list' else mapped
+                    if not found or found[1] != indent or mode == 'mapping' and found[2] in mapping:
                         # Mismatched, deeper or tabbed indentation is rejected.
-                        raise ValueError('unsupported YAML metadata; use JSON frontmatter')
-                    map_match = re.fullmatch(r'([^\W\d][\w-]*):[ \t]*(.*)', cur[len(indent):])
-                    if not map_match or map_match[1] in mapping:
-                        raise ValueError('unsupported YAML metadata; use JSON frontmatter')
-                    mapping[map_match[1]] = _mapping_value(*map_match.groups())
-                index += 1
-            if mode == 'list':
-                metadata[key] = items
-            elif mode == 'mapping':
-                metadata[key] = mapping
+                        raise ValueError(UNSUPPORTED)
+                    item = found[2].strip()
+                    if mode == 'mapping':
+                        mapping[found[2]] = _mapping_value(found[2], found[3])
+                    elif re.fullmatch(_LINK, item):
+                        items.append(item)
+                        new = True
+                    elif key.lower() in ('tags', 'tag') and re.fullmatch(r'#[^\s#,\[\]{}"\']+', item):
+                        items.append(item[1:])
+                        new = True
+                    else:
+                        items.append(_yaml_scalar(item))
+                    index += 1
+                metadata[key] = {'list': items, 'mapping': mapping, None: None}[mode]
+            elif tags is not None:
+                metadata[key], new = tags, new or value.startswith('#')
+            elif '[[' in value and (links := _LINKS.fullmatch(_COMMENT.sub('', value).strip())):
+                metadata[key] = links[0]
+                new = new or not links[0][2:-2].strip().isdigit()  # JSON read [[2024]] as a number in two lists
+            elif block := _BLOCK_START.fullmatch(value.strip()):
+                metadata[key], index = _block_text(header_lines, index, block[1] == '>')
+                new = True
+            elif value[0] == '#' and not _COMMENT.sub('', value).strip():  # `kaynak: # linki yaz` is empty
+                metadata[key], new = None, True
             else:
-                metadata[key] = None
-            continue
-        parsed = _parse_yaml_value(value)
-        # Obsidian reads an unquoted `tags: a, b` or `aliases: a, b` as a list. Other keys keep
-        # their text: `title: Merhaba, dunya` or `project: Acme, Inc` stay one string, and a
-        # task update renders the parsed metadata back into the note.
-        if key in COMMA_LIST_KEYS and isinstance(parsed, str) and value[:1] not in '"\'' and ',' in parsed:
-            items = [part.strip() for part in parsed.split(',') if part.strip()]
-            if len(items) > 1:
-                parsed = items
-        metadata[key] = parsed
-    return metadata, body
+                try:
+                    parsed = _parse_yaml_value(value)
+                except ValueError:
+                    if value[0] != '[':
+                        raise
+                    parsed, new = _yaml_sequence(value.rstrip(), bare=True), True
+                    if key.lower() in ('tags', 'tag'):
+                        parsed = [item.lstrip('#') for item in parsed]
+                # Obsidian reads an unquoted `tags: a, b` or `aliases: a, b` as a list. Other keys keep
+                # their text: `title: Merhaba, dunya` or `project: Acme, Inc` stay one string, and a
+                # task update renders the parsed metadata back into the note.
+                if key in COMMA_LIST_KEYS and isinstance(parsed, str) and value[:1] not in '"\'' and ',' in parsed:
+                    items = [part.strip() for part in parsed.split(',') if part.strip()]
+                    if len(items) > 1:
+                        parsed = items
+                metadata[key] = parsed
+            fresh = fresh or new
+    except ValueError as exc:
+        if str(exc) == UNSUPPORTED or isinstance(exc, json.JSONDecodeError):
+            raise ValueError(f'unsupported YAML metadata: line {at + 2}; quote its value, or use JSON frontmatter') from None
+        raise
+    if fresh and effective_visibility(metadata) != 'private' and metadata.get('visibility') not in ('public', 'internal'):
+        for key, value in metadata.items():
+            if _speaks_of_privacy(key, value):
+                raise ValueError(f'unsupported YAML metadata: line {lines[key] + 2} may ask for privacy; write '
+                                 'visibility: private or visibility: internal')
+    return metadata
 
 
 def render(metadata, body):
     return '---\n' + json.dumps(metadata, ensure_ascii=False, indent=2) + '\n---\n' + body
+
+
+def _header_line(value):
+    """(a quoted value or None, the comment behind the value or '') of a line's `value` part."""
+    quoted = re.match(r'''\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')''', value)
+    if quoted is None and value.lstrip()[:1] in tuple('[{'):
+        return None, ''  # a comment is refused there, so a # is text
+    comment = re.search(r'\s+#.*', value[quoted.end():] if quoted else value)
+    return quoted, comment[0] if comment else ''
+
+
+def _with_value(line, value):
+    """A `name: value` line with another value; the person's comment behind it stays."""
+    name, colon, old = line.partition(':')
+    text = old.rstrip('\r\n')
+    return name + colon + ' ' + json.dumps(value, ensure_ascii=False) + _header_line(text)[1] + old[len(text):]
+
+
+def _header_comments(lines):
+    """The # comments among a YAML header's lines, in order; a # in a list or a quoted value is text."""
+    found = []
+    for line in (line.strip() for line in lines):
+        if line.startswith('#'):
+            found.append(line)
+        elif not line.startswith('- ') and (comment := _header_line(line.partition(':')[2])[1]):
+            found.append(comment.strip())
+    return found
+
+
+# After AvenoxBeyin 3.37.0, MIT License, Copyright (c) 2026 Avenox.
+def rewrite_header(text, body, wanted):
+    """The front matter of `text` holding the fields `wanted`; `body` is what parse() returned for it.
+
+    In a header a person wrote as YAML only the lines of changed and new fields move, so the comments,
+    quotes, order and line endings stay. It is used only when it reads exactly as the whole JSON header
+    would; otherwise, and for a JSON header, that JSON is written. A change that would delete a comment
+    is refused."""
+    lines = text[:len(text) - len(body)].splitlines(keepends=True)
+    end = next((i for i, line in enumerate(lines) if i and line.strip() == '---'), None)
+    whole = render(wanted, '')
+    if not end or ''.join(lines[1:end]).lstrip().startswith('{'):
+        return whole
+    newline = '\r\n' if '\r\n' in lines[0] else '\n'
+    current, comments = parse(text)[0], _header_comments(lines[1:end])
+    for key, value in wanted.items():
+        if key in current and _json(current[key]) == _json(value):
+            continue
+        end = next(i for i, line in enumerate(lines) if i and line.strip() == '---')
+        at = next((i for i in range(1, end) if lines[i].startswith((key + ':', f'"{key}":', f"'{key}':"))), None)
+        if at is None:
+            lines.insert(end, key + ': ' + json.dumps(value, ensure_ascii=False) + newline)
+            continue
+        # A list may stand without indentation: `tags:`, then `- a`.
+        stop = next(i for i in range(at + 1, end + 1) if i == end or not re.match(r'[ \t]|-(?:\s|$)', lines[i]))
+        old, block = current.get(key), lines[at + 1:stop]
+        if value and isinstance(value, dict) and isinstance(old, dict) and block:
+            names = [line.partition(':')[0].strip() for line in block]
+            indent = block[0][:len(block[0]) - len(block[0].lstrip())]
+            lines[at + 1:stop] = [
+                line if _json(old.get(name)) == _json(value[name]) else _with_value(line, value[name])
+                for name, line in zip(names, block) if name in value
+            ] + [indent + name + ': ' + json.dumps(value[name], ensure_ascii=False) + newline
+                 for name in value if name not in names]
+        else:
+            lines[at:stop] = [_with_value(lines[at], value)]
+    header = ''.join(lines)
+    try:
+        end = next(i for i, line in enumerate(lines) if i and line.strip() == '---')
+        read, rest = parse(header + body)
+        if (_json(read) == _json(parse(whole + body)[0]) and rest == body
+                and sorted(_header_comments(lines[1:end])) == sorted(comments)):
+            return header
+    except (ValueError, RecursionError):
+        pass
+    if comments:
+        raise ValueError('bu görevin başlığında # ile yazılmış yorum var ve bu değişiklik onu silerdi; yorumu başlığın '
+                         'altındaki metne taşı, sync çalıştırıp yeniden dene')
+    return whole
 
 
 # A key that narrows what context may show, or takes the note out of the index, anywhere in a
@@ -405,6 +649,11 @@ def render(metadata, body):
 # project scopes a note without its project field joins every other project's scope.
 _GATE_LIKE = re.compile(r'''(?<![\w-])["']?(?:visibility|trust|trusted|remote_allowed|status|kind|generated|project)["']?[ \t]*:''',
                         re.IGNORECASE)
+
+
+# The keys of normalize_remote_flags that _GATE_LIKE does not hold, whatever their value: a note whose
+# header could not be read stays in memory on this computer and is not sent to the remote advisor.
+_REMOTE_LIKE = re.compile(r'''(?<![\w-])["']?(?:remote[ \t_-]*allowed|sens[iıİ]t[iıİ]v[iıİ]ty)["']?[ \t]*:''', re.IGNORECASE)
 
 
 def body_without_metadata(text):
@@ -551,22 +800,12 @@ def numbered_copy_of(name, siblings):
 # the same signature RACY_WINDOW_NS after it was first seen. The second proof compares this
 # clock only with itself, so it also holds where another clock stamps the files (a file
 # server, a VM shared folder) and runs behind this one.
-SIGNATURE_SCHEMA = 'source-signatures/2'
 RACY_WINDOW_NS = 2_000_000_000
-
-
-def _stat_signature(st):
-    # File ids can exceed SQLite's 64-bit INTEGER (ReFS); they are stored as text.
-    return (st.st_size, st.st_mtime_ns, st.st_ctime_ns, str(st.st_ino))
 
 
 def _signature_epoch():
     """Identify the code that turns bytes into a record; an install, update or rollback rewrites it."""
-    parts = [SIGNATURE_SCHEMA]
-    for module in (__file__, sys.modules[MemoryStore.__module__].__file__):
-        st = os.stat(module)
-        parts.append(f'{st.st_size}:{st.st_mtime_ns}:{st.st_ino}')
-    return '|'.join(parts)
+    return signature_epoch(__file__, sys.modules[MemoryStore.__module__].__file__)
 
 
 # Each write to records moves metadata.records_generation, whatever wrote it (beyin_v3.GENERATION_KEY).
@@ -691,6 +930,15 @@ class _SignatureCache:
             self.db.executemany(f'INSERT OR REPLACE INTO source_signatures({self.COLUMNS}) VALUES (?,?,?,?,?,?,?,?)', changed)
 
 
+# Properties that name a record, link it or set its policy. The secret filter leaves these as written: a
+# masked id, project or reference would point somewhere else.
+STRUCTURAL_FIELDS = frozenset((
+    'id', 'kind', 'status', 'project', 'project_id', 'priority', 'revision', 'supersedes', 'evidence_refs', 'refs',
+    'source_sha256', 'completion_contract', 'visibility', 'trust', 'trusted', 'sensitivity', 'remote_allowed',
+    'kaynak_guveni', 'validity', 'created_at', 'updated_at', 'due_at', 'due', 'review_at', 'rejected_at', 'generated',
+    'event_id', 'session', 'harness'))
+
+
 class SyncEngine:
     # What the last scan skipped on the user's word; None while no index.json exists.
     index_exclusions = None
@@ -744,52 +992,31 @@ class SyncEngine:
                 total_redacted += count
                 protected[field] = redacted_text
 
-        if 'facts' in protected and isinstance(protected['facts'], dict):
-            def _walk_facts(facts_dict):
-                nonlocal total_redacted
-                result = {}
-                for k, v in facts_dict.items():
-                    if isinstance(v, str):
-                        v_redacted, count = redact_secrets(v, self.state)
-                        if count > 0:
-                            result[k] = v_redacted
-                            total_redacted += count
-                        else:
-                            cand_redacted, c2 = redact_secrets(f'{k}: {json.dumps(v, ensure_ascii=False)}', self.state)
-                            if c2 > 0:
-                                result[k] = '[REDACTED]'
-                                total_redacted += c2
-                            else:
-                                result[k] = v
-                    elif isinstance(v, dict):
-                        result[k] = _walk_facts(v)
-                    elif isinstance(v, list):
-                        new_list = []
-                        for item in v:
-                            if isinstance(item, str):
-                                item_redacted, count = redact_secrets(item, self.state)
-                                if count > 0:
-                                    new_list.append(item_redacted)
-                                    total_redacted += count
-                                else:
-                                    cand_redacted, c2 = redact_secrets(f'{k}: {json.dumps(item, ensure_ascii=False)}', self.state)
-                                    if c2 > 0:
-                                        new_list.append('[REDACTED]')
-                                        total_redacted += c2
-                                    else:
-                                        new_list.append(item)
-                            elif isinstance(item, dict):
-                                new_list.append(_walk_facts(item))
-                            elif isinstance(item, list):
-                                new_list.append(_walk_facts({k: item})[k])
-                            else:
-                                new_list.append(item)
-                        result[k] = new_list
+        def _redact_value(value, key, prose):
+            nonlocal total_redacted
+            if isinstance(value, str):
+                shown, count = redact_secrets(value, self.state, preserve_status=prose)
+                if count == 0:
+                    # Under a secret's name the value goes as a whole. In prose the name has to be that of a
+                    # secret itself: `description: "Parola: gerekli"` is a sentence quoted by this probe.
+                    _, count = redact_secrets(f'{key}: {json.dumps(value, ensure_ascii=False)}', self.state)
+                    if count and (not prose or redact_secrets(f'{key}: "Zq7Xw9Kt2Lm4"', self.state)[1]):
+                        shown = '[REDACTED]'
                     else:
-                        result[k] = v
-                return result
+                        count = 0
+                total_redacted += count
+                return shown
+            if isinstance(value, dict):
+                return {name: _redact_value(item, name, prose) for name, item in value.items()}
+            if isinstance(value, list):
+                return [_redact_value(item, key, prose) for item in value]
+            return value
 
-            protected['facts'] = _walk_facts(protected['facts'])
+        # Every other field a writer fills (summary, tags, aliases, owner, one of their own) is read like
+        # facts. From AvenoxBeyin 3.34.0 (#1838), MIT License, Copyright (c) 2026 Avenox.
+        for field in protected:
+            if field not in STRUCTURAL_FIELDS and field not in ('title', 'next_action', 'completion_criterion'):
+                protected[field] = _redact_value(protected[field], field, field != 'facts')
 
         return protected, total_redacted
 
@@ -1042,6 +1269,7 @@ class SyncEngine:
                 return
             unreadable_dirs.append(('' if relative == '.' else relative, type(error).__name__))
 
+        folders = {}  # which folders are real ones: each is looked at once in a sync (_plain_source)
         for directory, dirs, files in os.walk(self.root, followlinks=False, onerror=unlisted):
             dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d.casefold() not in EXCLUDED_DIRS
                              and not sensitive_excluded(d) and not (Path(directory) / d).is_symlink())
@@ -1049,11 +1277,12 @@ class SyncEngine:
                 # Pruned here, so an excluded tree is never listed, read or hashed.
                 dirs[:] = prune_excluded(self.root, directory, dirs, excluded, self.index_exclusions)
             siblings = {name.casefold(): name for name in files}
+            below = Path(directory).relative_to(self.root).as_posix()
+            below = '' if below == '.' else below + '/'
             for name in sorted(files):
                 if name.startswith('.') or not name.lower().endswith('.md') or name.casefold() in EXCLUDED_FILES or name.casefold().startswith('setup-'):
                     continue
-                path = Path(directory) / name
-                relative = path.relative_to(self.root).as_posix()
+                relative = below + name
                 if stamped_copy(name):
                     warnings.append({'source': relative, 'reason': 'file sync conflict copy; compare it with the original, '
                                                                    'keep the right side and delete the other'})
@@ -1063,16 +1292,21 @@ class SyncEngine:
                     self.copy_candidates.append(self._copy_candidate(Path(directory), name, original))
                 try:
                     # Path proof first: an outside-vault or symlinked source keeps its rejection reason.
-                    path, resolved = self._scan_path(relative)
-                    if (relative in view_paths or
-                            (view_identities and self._source_identity(resolved) in view_identities)):
+                    plain = self.store._plain_source(relative, folders)
+                    if plain is not None and plain[1].st_ino:
+                        path = resolved = Path(plain[0])
+                        st, identity = plain[1], (plain[1].st_dev, plain[1].st_ino)
+                    else:
+                        path, resolved = self._scan_path(relative)
+                        st, identity = None, self._source_identity(resolved) if view_identities else None
+                    if relative in view_paths or identity in view_identities:
                         view_paths.add(relative)  # retain proven aliases for historical cleanup
                         # Before cache lookup: prior versions may have indexed an
                         # edited view. Omitting it also retires its owned record and
                         # signature through sync's normal stale-source cleanup.
                         continue
                     if cache is not None:
-                        st = os.stat(resolved)
+                        st = os.stat(resolved) if st is None else st
                         id = cache.lookup(relative, st)
                         if id is not None:
                             # Not decoded: sync leaves an unchanged indexed record as it is.
@@ -1096,17 +1330,27 @@ class SyncEngine:
                         body = body_without_metadata(text)
                         if body is None:
                             raise
-                        metadata, ignored = {}, True
+                        # The rest of the header is lost; a word on remote sending in it is not.
+                        metadata = {'remote_allowed': False} if _REMOTE_LIKE.search(''.join(_frontmatter(text)[0])) else {}
+                        ignored = True
+                        wish = header_lines_wish(_frontmatter(text)[0])
+                    else:
+                        wish = unread_privacy_wish(metadata)
                     if metadata.get('kind') == 'task' and body.lstrip().startswith('---'):
                         raise ValueError('task has embedded frontmatter; reconcile metadata and body explicitly')
                     if metadata.get('kind') == 'receipt' or metadata.get('generated') is True:
                         continue
                     record = dict(metadata, source=relative, text=body)
-                    record.setdefault('id', 'md-' + _hash(relative)[:24])
-                    record.setdefault('kind', 'note')
+                    if record.get('id') is None:  # missing, or a property nobody filled in
+                        record['id'] = 'md-' + _hash(relative)[:24]
+                    if record.get('kind') is None:
+                        record['kind'] = 'note'
                     if ignored:
                         # Kept in the record, so a warm sync that does not reread the source still lists it.
                         record['metadata_ignored'] = True
+                    record.pop(PRIVACY_HINT_KEY, None)  # the mark is ours, never a property of the note
+                    if wish is not None:
+                        record[PRIVACY_HINT_KEY] = wish  # kept for the same reason
                     record = self.store._validate(record, _resolved_source=resolved)
                     if record['source_sha256'] != _hash(raw):
                         raise ValueError('source changed while scanning')
@@ -1501,6 +1745,11 @@ class SyncEngine:
             # Reported, not a degraded scan: each note is indexed by its text, without its properties.
             result['metadata_ignored'] = derived['metadata_ignored'][:20]
             result['metadata_ignored_count'] = len(derived['metadata_ignored'])
+        if derived['privacy_hints']:
+            # Beside the warnings, not among them: those reach the agent's opening, and this names a
+            # note its owner may have meant to hide. `sync` and `doctor` say it.
+            result['privacy_hints'] = derived['privacy_hints'][:20]
+            result['privacy_hint_count'] = len(derived['privacy_hints'])
         if self.copy_candidates:
             # Reported, not a degraded scan: both files are notes in the index until the user says otherwise.
             result['sync_copy_candidates'] = self.copy_candidates[:20]
@@ -1525,7 +1774,8 @@ class SyncEngine:
     @staticmethod
     def _derived(db, generation):
         """What the whole index says beyond its records: the ids other notes retire, the supersedes
-        values that retire nothing, and the notes indexed without their properties.
+        values that retire nothing, the notes indexed without their properties, and the notes with a
+        property that reads like a wish to hide them and hides nothing.
 
         Kept with the records counter it was computed at (MemoryStore.derived), so a warm sync
         that changed nothing decodes nothing for it and a prompt reads the retired ids from here.
@@ -1535,7 +1785,7 @@ class SyncEngine:
             try:
                 derived = json.loads(stored['derived'])
                 if isinstance(derived, dict) and all(isinstance(derived.get(key), list)
-                                                     for key in ('retired', 'dead', 'metadata_ignored')):
+                                                     for key in ('retired', 'dead', 'metadata_ignored', 'privacy_hints')):
                     return derived
             except (KeyError, ValueError):
                 pass
@@ -1544,11 +1794,27 @@ class SyncEngine:
         marked = (json.loads(row[0]) for row in db.execute(
             'SELECT payload FROM records WHERE instr(payload, ?) > 0', ('"metadata_ignored":true',)))
         ignored = sorted(str(record.get('source', '')) for record in marked if record.get('metadata_ignored') is True)
-        derived = {'retired': sorted(retired), 'dead': dead, 'metadata_ignored': ignored}
+        derived = {'retired': sorted(retired), 'dead': dead, 'metadata_ignored': ignored,
+                   'privacy_hints': SyncEngine._privacy_hints(db)}
         if generation is not None:
             db.execute("INSERT OR REPLACE INTO metadata VALUES ('derived',?)", (_json(derived),))
             db.execute("INSERT OR REPLACE INTO metadata VALUES ('derived_generation',?)", (derived_stamp(generation),))
         return derived
+
+    @staticmethod
+    def _privacy_hints(db):
+        """[{source, field}] of the notes with a property that reads like a wish to hide them (unread_privacy_wish)."""
+        hinted = (json.loads(row[0]) for row in db.execute(
+            'SELECT payload FROM records WHERE instr(payload, ?) > 0', (f'"{PRIVACY_HINT_KEY}":',)))
+        found = [{'source': str(record.get('source', '')), 'field': record[PRIVACY_HINT_KEY]}
+                 for record in hinted if isinstance(record.get(PRIVACY_HINT_KEY), str)]
+        return sorted(found, key=lambda one: one['source'])
+
+    def privacy_hint_health(self):
+        """The same list for doctor, read from the index without a scan."""
+        with self.store._connect() as db:
+            found = self._privacy_hints(db)
+        return {'count': len(found), 'notes': found[:20], 'truncated': len(found) > 20}
 
     def _refuse_excluded(self, source):
         """A new source under a directory the user keeps out of the index would be written and
@@ -1582,11 +1848,14 @@ class SyncEngine:
             intent['event'] = event
         atomic(entry, _json(intent))
         try:
-            # Checked again with the entry in place: an editor that saved in between keeps its bytes.
-            if current() != old_hash:
-                raise RevisionConflict('source changed before replace')
+            # Checked again with the entry in place, and after every wait for a held file: an editor
+            # that saved in between keeps its bytes.
+            def unchanged():
+                if current() != old_hash:
+                    raise RevisionConflict('source changed before replace')
+            unchanged()
             try:
-                atomic(path, content, new=old_hash is None)
+                atomic(path, content, new=old_hash is None, recheck=unchanged)
             except FileExistsError as exc:
                 raise RevisionConflict('source changed before replace') from exc
         except Exception:
@@ -1625,10 +1894,26 @@ class SyncEngine:
             if _hash(raw) != record['source_sha256']:
                 raise RevisionConflict('source changed; sync and reread')
             metadata, body = parse(raw.decode('utf-8'))
-            if metadata.get('id') != id or type(metadata.get('revision')) is not int or metadata['revision'] > expected_revision:
+            # A task written by hand may hold neither: sync then derives the id from the path and counts
+            # the revisions itself (3.36.0, #2091).
+            revision = metadata.get('revision')
+            if metadata.get('id') not in (None, id) or (revision is not None and type(revision) is not int) or (
+                    (revision or 0) > expected_revision):
                 raise RevisionConflict('source revision conflict')
             before = {field: metadata.get(field) for field in ('status', 'completion_contract', 'completion_criterion')}
             metadata.update(changes)
+            # Triage and recency read this stamp, so a task that carries it must not keep its creation day.
+            # A task without the key gets none. From AvenoxBeyin 3.35.0 (#2008), MIT License, Copyright (c) 2026 Avenox.
+            if 'updated_at' in metadata and 'updated_at' not in changes:
+                today = datetime.now().strftime('%Y-%m-%d')
+                try:
+                    # A timestamp of today says more than the day, and recency would rank the bare day below it.
+                    _check_task_dates({'updated_at': metadata['updated_at']})
+                    current = metadata['updated_at'][:10] >= today
+                except ValueError:
+                    current = False
+                if not current:
+                    metadata['updated_at'] = today
             metadata['revision'] = expected_revision + 1
             # The criterion is judged as it stood before completion, so neither it nor the
             # opt-in can arrive with the closing update. Compared exactly, as stored.
@@ -1646,8 +1931,9 @@ class SyncEngine:
                 if issue:
                     raise ValueError(issue)
                 self._canonical_refs(metadata)
-            self.store._validate(dict(metadata, source=record['source'], text=body))
-            intended = render(metadata, body)
+            self.store._validate(dict(metadata, id=id, source=record['source'], text=body))
+            text = raw.decode('utf-8')
+            intended = rewrite_header(text, body, metadata) + body
             self._intent(record['source'], record['source_sha256'], intended, 'task')
         result = self.sync()
         if self._write_blockers(result, record['source'], id):
@@ -1678,6 +1964,16 @@ class SyncEngine:
             if notice:
                 result['hygiene_notice'] = notice
         return result
+
+    def _refuse_id_in_use(self, db, source, record_id):
+        """A new note must not take another record's id: sync quarantines every copy of an id. Only the
+        index is asked; a row whose file is gone does not hold its id.
+        From AvenoxBeyin 3.37.0, MIT License, Copyright (c) 2026 Avenox."""
+        row = db.execute('SELECT m.source FROM records r LEFT JOIN markdown_sources m ON m.id=r.id '
+                         'WHERE r.id=?', (record_id,)).fetchone()
+        if row and (row[0] is None or (row[0] != source and (self.root / row[0]).is_file())):
+            raise ValueError('record id already in use; edit that note or choose another id '
+                             '(run sync first if its id was just changed)')
 
     def note_create(self, source, text, metadata=None):
         if not isinstance(text, str) or not text.strip() or (metadata is not None and not isinstance(metadata, dict)):
@@ -1732,6 +2028,8 @@ class SyncEngine:
                 db.execute('BEGIN IMMEDIATE')
                 if path.exists():
                     raise ValueError('source exists; preserve and edit deliberately')
+                if 'id' in metadata:
+                    self._refuse_id_in_use(db, source, metadata['id'])
                 self._intent(source, None, intended, 'note')
             result = self.sync()
             record_id = metadata.get('id', 'md-' + _hash(source)[:24])
@@ -1768,7 +2066,7 @@ class SyncEngine:
         if set(metadata) - allowed:
             raise ValueError('unsupported task metadata')
         metadata = dict(metadata)
-        now_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        now_date = datetime.now().strftime('%Y-%m-%d')  # the person's day: UTC gave the day before after midnight
         if 'updated_at' not in metadata:
             metadata['updated_at'] = now_date
         if 'created_at' not in metadata:

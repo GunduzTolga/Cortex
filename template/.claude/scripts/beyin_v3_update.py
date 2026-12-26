@@ -76,14 +76,14 @@ def _read_only(path):
 
 
 def _safe_replace(source, destination):
-    """os.replace, retried briefly only for a Windows sharing violation.
+    """os.replace, retried only for a Windows sharing violation.
 
-    An antivirus scan, the search indexer or an editor can hold the target open for a few
-    milliseconds there (WinError 5/32/33): four retries, 225 ms in all. A POSIX
+    An antivirus scan, OneDrive, the search indexer or an editor can hold the target open for a
+    moment there (WinError 5/32/33): six retries, under a second in all. A POSIX
     PermissionError is a real EACCES/EPERM and is raised at once, as is any other error and
     WinError 5 for a read-only target, which no wait will lift (#230).
     """
-    attempts = 5 if os.name == 'nt' else 1
+    attempts = 7 if os.name == 'nt' else 1
     for attempt in range(attempts):
         try:
             os.replace(source, destination)
@@ -281,10 +281,10 @@ def locked(vault, state):
 
 
 def _is_link(path):
-    """A symlink, junction or other reparse point: a name that can lead out of its directory."""
+    """A symlink or junction: a name that can lead out of its directory. A file OneDrive manages is a
+    reparse point too, but no link (beyin_v3.is_link; this module runs without the engine beside it)."""
     info = os.lstat(path)
-    return stat.S_ISLNK(info.st_mode) or bool(
-        getattr(info, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0))
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, 'st_reparse_tag', 0) & 0x20000000)
 
 
 def _contained(root, path):

@@ -12,7 +12,6 @@ import json
 import os
 from pathlib import Path
 import re
-import stat
 import tempfile
 import threading
 import time
@@ -156,11 +155,12 @@ def _require_request_text(request):
 
 def _unlinked(path):
     """Also reject junctions on Python 3.11, which has no Path.is_junction()."""
+    from beyin_v3 import is_link
     try:
-        info = path.lstat()
+        info = os.lstat(path)
     except FileNotFoundError:
         return
-    if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_reparse_tag', 0):
+    if is_link(info):
         raise ValueError('symlink or junction path rejected')
 
 
@@ -226,7 +226,7 @@ def _checked_source(engine, source):
     engine._refuse_excluded(source)
     path = engine._path(source)
     # Sync follows a junction that stays inside the vault; a cooperative writer is stricter
-    # and never writes through any link or reparse point between the vault and the note.
+    # and never writes through any link or junction between the vault and the note.
     cursor = path
     while cursor != engine.root and cursor != cursor.parent:
         _unlinked(cursor)
@@ -420,6 +420,27 @@ def _anchor_matches(text, old, crlf):
             for match in re.finditer('(?=(%s))' % pattern, text)]
 
 
+def _header_secret(engine, before, text):
+    """Whether an edit writes a secret that only its property's name tells, such as a list under `parola:`;
+    the text scan cannot see it. One the header held before is no reason to refuse.
+    After AvenoxBeyin 3.38.0, MIT License, Copyright (c) 2026 Avenox."""
+    from beyin_v3_sync import parse
+
+    def leaves(value):
+        items = value.values() if isinstance(value, dict) else value if isinstance(value, list) else None
+        return [value] if items is None else [leaf for item in items for leaf in leaves(item)]
+
+    def named(content):
+        try:
+            fields = parse(content)[0]
+        except ValueError:
+            return set()  # sync names the unreadable header
+        return {word for value, shown in zip(leaves(fields), leaves(engine._protect_metadata(fields)[0])) if value != shown
+                for word in set(value.split()) - set(shown.split())}
+    after = named(text)
+    return bool(after and after - named(before))
+
+
 def _apply(engine, request, committed):
     from beyin_v3_sync import _hash, _safe_replace, publish_new
     if not isinstance(request, dict):
@@ -481,8 +502,17 @@ def _apply(engine, request, committed):
             return {'status': 'unchanged', 'source': source, 'sha256': actual}
         # Preserve the exact requested bytes. With the opt-in filter enabled,
         # reject a secret-bearing result instead of silently rewriting its anchors.
-        if engine._protect(text)[1]:
+        if engine._protect(text)[1] or _header_secret(engine, decode_utf8(raw or b''), text):
             raise ValueError('secret_filter rejected note-edit content; remove secrets before retrying')
+        if raw is None:
+            from beyin_v3_sync import parse
+            try:
+                record_id = parse(text)[0].get('id')
+            except ValueError:
+                record_id = None  # sync names the unreadable header
+            if isinstance(record_id, str):
+                with engine.store._connect() as db:
+                    engine._refuse_id_in_use(db, source, record_id)
         backup = None
         if raw is not None:
             backups = folder / 'backups'
@@ -504,8 +534,10 @@ def _apply(engine, request, committed):
                 os.fsync(out.fileno())
             path = source_path(engine, source)
             _refuse_tracked_view(engine, path.relative_to(engine.root).as_posix())
-            if _bytes(path) != raw:
-                raise NoteConflict('external edit detected before replace; source preserved')
+            def unchanged():
+                if _bytes(path) != raw:
+                    raise NoteConflict('external edit detected before replace; source preserved')
+            unchanged()
             details = {'source': source, 'written_sha256': _hash(updated),
                        'backup': backup.relative_to(engine.root).as_posix() if backup else None}
             if raw is None:
@@ -514,7 +546,7 @@ def _apply(engine, request, committed):
                 except FileExistsError as exc:
                     raise NoteConflict('external edit detected before replace; source preserved') from exc
             else:
-                _safe_replace(temporary, path)
+                _safe_replace(temporary, path, unchanged)  # looks again after a wait for a held file
             committed.update(details)
         finally:
             if os.path.exists(temporary):

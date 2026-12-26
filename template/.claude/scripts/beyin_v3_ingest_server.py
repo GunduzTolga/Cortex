@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socketserver
 import sys
 import unicodedata
 
@@ -72,7 +73,7 @@ def save_capture(vault: Path, data: dict | str, now: datetime | None = None) -> 
     vault = Path(vault).resolve()
     inbox_dir = _find_inbox_dir(vault)
 
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(timezone.utc).astimezone()  # the file is named after the person's clock
     stamp = now.strftime("%Y%m%d-%H%M%S")
 
     if isinstance(data, str):
@@ -298,6 +299,14 @@ class IngestHandler(BaseHTTPRequestHandler):
         sys.stderr.write(f"[ingest-server] {self.address_string()} request completed\n")
 
 
+class _Server(ThreadingHTTPServer):
+    def server_bind(self):
+        """HTTPServer.server_bind without its look for the computer's name on the network (socket.getfqdn),
+        which nothing here uses and some networks answer after half a minute."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def create_server(vault: Path, host: str = "127.0.0.1", port: int = 8484, token: str | None = None) -> ThreadingHTTPServer:
     token = token or os.environ.get("BEYIN_INGEST_TOKEN")
 
@@ -309,7 +318,7 @@ def create_server(vault: Path, host: str = "127.0.0.1", port: int = 8484, token:
     BoundHandler.bound_host = host if host in LOOPBACK_HOSTS else None
     if host not in LOOPBACK_HOSTS and not token:
         raise ValueError("Non-loopback ingest requires a Bearer token")
-    return ThreadingHTTPServer((host, port), BoundHandler)
+    return _Server((host, port), BoundHandler)
 
 
 def run_server(vault: Path, host: str = "127.0.0.1", port: int = 8484, token: str | None = None):

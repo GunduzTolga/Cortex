@@ -252,6 +252,24 @@ def _stamp() -> str:
     return time.strftime('%d.%m.%Y %H:%M')
 
 
+def _case_clashes(git: Git) -> list[str]:
+    """New names from the remote that differ from one here only in letter case. On a disk that does not tell
+    them apart (git's core.ignorecase, set on Windows and macOS) the pull would write one note over the other.
+    Local commits count too: the rebase replays each, also a name renamed away later.
+    From AvenoxBeyin 3.36.0 (#2095), MIT License, Copyright (c) 2026 Avenox."""
+    if git('config', '--bool', 'core.ignorecase', timeout=15)[1].strip() != 'true' or git('fetch', '-q')[0]:
+        return []  # with no network the pull that follows says so
+    listed = git('diff', '--name-status', '--no-renames', '-z', 'HEAD...@{u}')[1].split('\0')
+    changes = list(zip(listed[0::2], listed[1::2]))
+    added = [name for change, name in changes if change == 'A']
+    if not added:
+        return []
+    removed = {name for change, name in changes if change == 'D'}
+    here = (git('ls-files', '-z')[1] + '\0' + git('log', '--format=', '--name-only', '--no-renames', '-z', '@{u}..HEAD')[1]).split('\0')
+    spelled = {name.lower(): name for name in (one.lstrip('\n') for one in here) if name and name not in removed}
+    return [name for name in added if spelled.setdefault(name.lower(), name) != name]
+
+
 def sync_once(vault: Path, state: Path | None = None, host: str | None = None) -> dict:
     git = Git(vault)
     result = {'state': 'error', 'missing': None, 'remote': None, 'detail': [], 'pulled': 0, 'pushed': 0}
@@ -278,6 +296,9 @@ def sync_once(vault: Path, state: Path | None = None, host: str | None = None) -
             return {**result, 'detail': [_last(err or out)]}
         committed = True
     before = git('rev-parse', '@{u}', timeout=15)[1].strip()
+    clashes = _case_clashes(git)
+    if clashes:
+        return {**result, 'state': 'conflict', 'detail': clashes[:10], 'case': True}
     code, _, err = git('pull', '-q', '--rebase')
     if code:
         conflicted = [one for one in git('diff', '--name-only', '--diff-filter=U')[1].split('\n') if one]
@@ -629,6 +650,9 @@ SENTENCE = {
 
 def sentence(result: dict) -> str:
     said = SENTENCE[result['state']](result)
+    if result.get('case'):
+        said = ('Eşitleme durdu: gelen notun adı buradaki bir nottan yalnız büyük ve küçük harfle ayrılıyor, bu bilgisayarda '
+                'ikisi tek dosya olurdu (' + ', '.join(result['detail']) + '). Gönderen yerde birinin adını değiştir.')
     if result.get('kept'):
         n = len(result['kept'])
         said += f" {n} not iki yerde farklıydı; buradakiler '({KEPT})' adıyla kaldı."

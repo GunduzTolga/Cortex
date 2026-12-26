@@ -53,6 +53,24 @@ test('the same answers as the engine (beyin_v3 effective_visibility) where the t
   assert.equal(isPrivate(front('tags: [3, proje]')), false, 'a tag that is not text is no tag');
 });
 
+test('private in the Turkish words too, as the engine reads them (beyin_v3 PRIVACY_ALIAS_KEYS, PRIVACY_TURKISH_VISIBILITY)', () => {
+  for (const line of ['özel: true', 'ÖZEL: evet', 'ozel: 1', 'özel: çok gizli', 'tags: [özel]', 'tags: "#özel"', 'tag: Özel/aile', 'tags:\n  - ozel',
+    'görünürlük: gizli', 'GÖRÜNÜRLÜK: Özel', 'gorunurluk: private', 'visibility: gizli', 'visibility: özel', 'visibility: internal\ngörünürlük: gizli',
+    // A bare # begins a comment in YAML; the person who wrote it meant the tag, and the engine keeps such a note out.
+    'tags: #özel', 'tags: [iş, #gizli]', 'tags:\n  - #özel/aile']) {
+    assert.equal(isPrivate(front(line)), true, line);
+  }
+  for (const line of ['özel: hayır', 'özel: false', 'özel:', 'özel gün: 2027-05-01', 'tags: [özellik, özel-gün]', 'görünürlük: herkes', 'görünürlük: internal', 'title: Özel teklif']) {
+    assert.equal(isPrivate(front(line)), false, line);
+  }
+  assert.equal(isPrivate(parseNote('---\n{"özel": true}\n---\nmetin').front), true);
+});
+
+test('a decomposed (macOS) spelling is the same word', () => {
+  assert.equal(isPrivate(front('özel: true'.normalize('NFD'))), true);
+  assert.equal(isPrivate(front('görünürlük: gizli'.normalize('NFD'))), true);
+});
+
 test('a note saved with a BOM (Notepad, PowerShell 5.1) keeps its frontmatter, so a private one stays private', () => {
   const parsed = parseNote('\uFEFF---\ngizli: evet\ntitle: Banka\n---\nmetin');
   assert.equal(isPrivate(parsed.front), true);

@@ -253,7 +253,7 @@ class NoteEditTest(unittest.TestCase):
         self.assertEqual(list(self.vault.glob('.beyin-note-*.tmp')), [])
         self.write()
         original_replace = sync._safe_replace
-        def change_after(src, dst):
+        def change_after(src, dst, *recheck):
             original_replace(src, dst)
             path.write_bytes(b'external after')
         with patch.object(sync, '_safe_replace', side_effect=change_after):

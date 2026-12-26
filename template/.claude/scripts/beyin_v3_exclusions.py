@@ -60,7 +60,8 @@ def save_exclusions(vault, items):
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
+        from beyin_v3_sync import _safe_replace  # waits for a file OneDrive or a scanner holds
+        _safe_replace(temporary, path)
     finally:
         if os.path.exists(temporary):
             try:

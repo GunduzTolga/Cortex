@@ -1019,7 +1019,11 @@ class SafeReplaceTest(unittest.TestCase):
                     with patch.object(module, '_read_only', return_value=False):
                         with self.assertRaises(PermissionError):
                             module._safe_replace('a', 'b')
-                    self.assertEqual((len(calls), sleep.call_count), (5, 4))
+                    # Up to a second: OneDrive and a scanner hold a file that long. A prompt waits for the
+                    # hook, so its own state files get 225 ms.
+                    waits = 4 if name == 'beyin_v3_hook' else 6
+                    self.assertEqual((len(calls), sleep.call_count), (waits + 1, waits))
+                    self.assertLess(sum(call.args[0] for call in sleep.call_args_list), 1)
 
     def test_read_only_is_the_file_attribute(self):
         with tempfile.TemporaryDirectory(prefix='beyin-safe-replace-') as directory:

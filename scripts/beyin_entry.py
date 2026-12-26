@@ -175,6 +175,21 @@ def supersedes_lines(issues, count):
     return lines
 
 
+def privacy_hint_lines(notes, count):
+    """Lines for notes with a property that looks private and hides nothing (`visibilty: private`); sync and doctor."""
+    notes = notes or []
+    count = max(count or 0, len(notes))
+    if not count:
+        return []
+    lines = ['Gizlilik uyarisi: ' + str(count) + ' notta gizli olmasini istemis olabilecegin bir alan var, ama o alan '
+             'notu gizlemiyor. Gizlemek icin notun basina "visibility: private" yaz.']
+    for one in notes[:5]:
+        lines.append('  - ' + plain_text(one.get('source')) + ' (' + plain_text(one.get('field')) + ')')
+    if count > min(5, len(notes)):
+        lines.append('+' + str(count - min(5, len(notes))) + ' not daha; ayrinti icin --json.')
+    return lines
+
+
 def index_exclusion_lines(report, pruned=False):
     """Lines for the user's index exclusions (state/index.json); shared by doctor, sync and preferences."""
     if not isinstance(report, dict):
@@ -474,6 +489,8 @@ def human_result(result, command, installed_version=None):
                          (' ve ' + str(more) + ' tane daha' if more > 0 else '') + '.')
         supersedes = result.get('supersedes') or {}
         lines += supersedes_lines(supersedes.get('dead'), supersedes.get('dead_count'))
+        hints = result.get('privacy_hints') or {}
+        lines += privacy_hint_lines(hints.get('notes'), hints.get('count'))
         boundary_report = result.get('boundary') or {}
         boundary_lines = {
             'parent_obsidian_index': 'Kok siniri (bilgi): ust klasorde de bir .obsidian var; Obsidian ust klasoru acip bu vault\'u alt klasor sayabilir.',
@@ -677,7 +694,8 @@ def human_result(result, command, installed_version=None):
                 message = '\n'.join([message] + recovered_lines)
             message = '\n'.join([message] + index_exclusion_lines(result.get('index_exclusions'), pruned=True) +
                                 (sync_copy_lines(result) if command == 'sync' else []) +
-                                supersedes_lines(result.get('supersedes_issues'), result.get('supersedes_issue_count')))
+                                supersedes_lines(result.get('supersedes_issues'), result.get('supersedes_issue_count')) +
+                                privacy_hint_lines(result.get('privacy_hints'), result.get('privacy_hint_count')))
     if result.get('theme') == 'yenilendi':
         message += '\nAnanas temasi da bu surume yenilendi.'
     if result.get('trust_review_required'):

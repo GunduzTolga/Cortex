@@ -173,9 +173,18 @@ Rules:
 }
 
 
-def _private(meta):
-    from beyin_v3 import effective_visibility
-    return effective_visibility(meta) == 'private'
+def _private(card):
+    """Whether a card is private, by the rule every reader applies. The card reader keeps ASCII names and
+    one-line values, so a mark added by hand in Obsidian (`özel: true`, a `gizli` tag in a list) is read
+    from the card's own header; one that cannot be read keeps the card aside."""
+    from beyin_v3 import effective_visibility, header_marks_private
+    if effective_visibility(card['meta']) == 'private':
+        return True
+    from beyin_v3_hygiene import _front_header
+    try:
+        return header_marks_private(_front_header(Path(card['path']).read_text(encoding='utf-8', errors='replace'))[1])
+    except OSError:
+        return True
 
 
 def _is_rule(meta):
@@ -221,7 +230,7 @@ def _sorted_out(vault, memory, private, now):
             continue
         if _is_rule(meta):
             aside['kural'] += 1
-        elif _private(meta) and not private:
+        elif _private(card) and not private:
             aside['ozel'] += 1
         elif status == 'cikarildi' and meta.get('yontem') == 'ajan-okusun':
             aside['elle'] += 1
@@ -329,7 +338,7 @@ def queue(vault, state, limit=5, private=False, language='tr', now=None, engine=
         related = _related(engine, str(meta.get('baslik') or '') + ' ' + why)
         memory['denemeler'].setdefault(card['id'], {'n': 0, 'son': 0})['ilgili'] = [one['path'] for one in related]
         cards.append({'id': card['id'], 'baslik': masked(plain(str(meta.get('baslik') or ''), 160), state), 'kaynak_turu': meta.get('kaynak_turu'),
-                      'ozel': _private(meta), 'sistem': SORT_SYSTEM['en' if language == 'en' else 'tr'],
+                      'ozel': _private(card), 'sistem': SORT_SYSTEM['en' if language == 'en' else 'tr'],
                       'istem': _prompt(card, text, why, related, language, today, state, chars)})
     _remember(state, memory)
     return {'status': 'tamam', 'kartlar': cards, 'kalan': len(ready) - taken, **aside}
@@ -426,7 +435,7 @@ def apply(vault, state, card_id, raw, now=None, engine=None):
         from beyin_v3_sync import SyncEngine
         engine = SyncEngine(vault, state)
     meta = card['meta']
-    visibility = 'private' if _private(meta) else 'internal'
+    visibility = 'private' if _private(card) else 'internal'
     card_link = _link(card['path'].relative_to(vault).as_posix())
     url = meta.get('url') if isinstance(meta.get('url'), str) else None
     done = memory['yazilan'].get(card_id) if isinstance(memory['yazilan'].get(card_id), dict) else {}
@@ -495,7 +504,7 @@ def open_tasks(vault, state):
                     text = path.read_text(encoding='utf-8-sig', errors='replace')
                 except OSError:
                     continue
-                front = _front_values(text[:8192], ('status', 'durum', 'title', 'baslik', 'due_at', 'due', 'son_tarih', 'owner', 'sahip'),
+                front = _front_values(text, ('status', 'durum', 'title', 'baslik', 'due_at', 'due', 'son_tarih', 'owner', 'sahip'),
                                       fold_values=False)
                 status = fold(front.get('status') or front.get('durum') or 'open').strip()
                 lines = _body_lines(text)

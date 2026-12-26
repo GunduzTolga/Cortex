@@ -777,7 +777,7 @@ class SourceSyncTest(unittest.TestCase):
             'field:\n  - [nested]', 'field:\n  - {nested: value}',
             'field:\n  - - nested', 'field:\n  - nested: value',
             'field:\n  - a\n    - b', 'field:\n    - a\n  - b',
-            'field: |\n  multiline', 'field: >\n  folded', 'field: [a,\n  b]',
+            'field: [a,\n  b]',
             'field:\n  - |\n    multiline', 'field:\n  - >\n    folded',
             'field: &anchor value', 'field: *alias', 'field: !tag value',
             'field: [a, &anchor b]', 'field: [*alias]', 'field: [!tag value]',
@@ -792,7 +792,7 @@ class SourceSyncTest(unittest.TestCase):
             'field: ["a" trailing]', "field: ['unclosed]", 'field: ["unclosed]',
             r'field: ["bad\q"]', "field: ['bad'quote']",
             'field: [a: b]', 'field: [a:]', 'field: [? a]', 'field: [- a]',
-            'field: # comment', 'field: {{a}} {{b}}', 'field: {{a}}}',
+            'field: {{a}} {{b}}', 'field: {{a}}}',
             'field: {{nested: {value}}}', 'field: "unclosed # comment',
             "field: 'unclosed # comment", 'field: "a" trailing # comment',
             'field: [a, b] # comment',
@@ -833,7 +833,7 @@ class SourceSyncTest(unittest.TestCase):
             json.dumps({'folders': {}, 'shared_unscoped': True}), encoding='utf-8')
         (self.vault / 'shared.md').write_text('Nebula calibration shared fixture.\n', encoding='utf-8')
         source = self.vault / 'client.md'
-        for header in ('project: client-a\nfield: |\n  multiline', 'Project: client-a\nfield: [a, [b]]',
+        for header in ('project: client-a\nfield: *multiline', 'Project: client-a\nfield: [a, [b]]',
                        'meta:\n  project: client-a\n  nested:\n    deeper: value', '"project": client-a\nfield: *alias'):
             with self.subTest(header=header):
                 source.write_text('---\n' + header + '\n---\nNebula calibration client fixture.\n', encoding='utf-8')
@@ -848,8 +848,9 @@ class SourceSyncTest(unittest.TestCase):
         source = self.vault / 'invalid.md'
         for field in ('id', 'kind', 'status', 'project', 'updated_at', 'revision', 'visibility', 'facts', 'supersedes'):
             for value in ('', '[public, internal]', '\n  - public\n  - internal'):
-                # Supersedes explicitly accepts a sequence of record IDs.
-                if field == 'supersedes' and value:
+                # Supersedes explicitly accepts a sequence of record IDs. A property left empty is not
+                # there (v3_property_values_test); an empty visibility alone still keeps the note out.
+                if (field == 'supersedes' and value) or (field != 'visibility' and not value):
                     continue
                 with self.subTest(field=field, value=value):
                     source.write_text('---\n' + field + ': ' + value +
@@ -878,7 +879,7 @@ class SourceSyncTest(unittest.TestCase):
                 self.assertEqual({record['source'] for record in output['records']}, {'plain.md', 'flow.md', 'block.md'})
                 self.assertFalse(output['abstained'])
 
-    def test_block_list_task_update_writes_json_and_preserves_body(self):
+    def test_block_list_task_update_keeps_the_header_and_the_body(self):
         for label, newline in (('LF', '\n'), ('CRLF', '\r\n')):
             with self.subTest(newline=label):
                 self._assert_block_list_task_update(newline)
@@ -903,8 +904,9 @@ class SourceSyncTest(unittest.TestCase):
         updated = self.engine.update_task('yaml-task', 1, {'status': 'waiting'})
         expected = dict(original, status='waiting', revision=2)
         rendered = source.read_bytes().decode('utf-8')
-        self.assertEqual(json.loads(rendered.split('---', 2)[1]), expected)
-        self.assertEqual(source.read_bytes(), self.module.render(expected, body).encode('utf-8'))
+        # Only the lines of the changed fields move (tests/v3_task_header_test.py).
+        self.assertEqual(rendered, before.decode('utf-8').replace('status: active', 'status: "waiting"').replace(
+            'revision: 1', 'revision: 2'))
         self.assertEqual(self.module.parse(rendered), (expected, body))
         for key, value in expected.items():
             self.assertEqual(updated[key], value)

@@ -105,7 +105,8 @@ class SecretNamesTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(redact(f'{name}: {VALUE}', self.state), ('[REDACTED]', 1))
         # A word that only starts with the name is not the name.
-        for text in (f'şifreniz: {VALUE}', f'parolalar: {VALUE}', f'Şifresiz: {VALUE}'):
+        # The possessives mask the value alone: tests/v3_secret_turkish_labels_test.py.
+        for text in (f'şifreler: {VALUE}', f'parolalar: {VALUE}', f'Şifresiz: {VALUE}'):
             with self.subTest(text=text):
                 self.kept(text)
 

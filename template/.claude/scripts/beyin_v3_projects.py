@@ -94,7 +94,8 @@ def _save_project_scopes(vault_root, data):
             f.write(content)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(temp_path, path)
+        from beyin_v3_sync import _safe_replace  # waits for a file OneDrive or a scanner holds
+        _safe_replace(temp_path, path)
     finally:
         if os.path.exists(temp_path):
             try:
