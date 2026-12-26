@@ -260,6 +260,18 @@ const software = process.platform === 'linux' || process.env.CORTEX_SOFTWARE ===
 // There no keyring is unlocked, so the run stops at "Pyn on a server" (its key is not saved): the checks before it hold.
 // Chromium's own stand-in microphone, a tone, for the voice call's recording window (it asks for nothing on screen).
 const launchArgs = ['.', `--user-data-dir=${userData}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...(process.env.CORTEX_HEADLESS === '1' ? ['--ozone-platform=headless'] : []), ...(software ? ['--disable-gpu'] : [])];
+/** GitHub's sign-in stood in for: the app's own request reaches it through Chromium, as it would the real one. */
+const githubAsked = [];
+const github = http.createServer((request, response) => {
+  let body = '';
+  request.on('data', (chunk) => (body += chunk));
+  request.on('end', () => {
+    githubAsked.push(`${request.method} ${request.url} ${body}`);
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(request.url === '/login/device/code' ? { device_code: 'aygit', user_code: 'WDJB-MJHT', expires_in: 900, interval: 5 } : { error: 'authorization_pending' }));
+  });
+});
+await new Promise((done) => github.listen(0, '127.0.0.1', done));
 const launchEnv = {
   ...process.env,
   // Electron refuses to be Electron with this set, and Playwright waits out its timeout on a launch that technically succeeded.
@@ -273,6 +285,7 @@ const launchEnv = {
   // The model servers: LM Studio's stand-in, and Ollama where nothing answers; never the machine's own.
   CORTEX_TEST_LMSTUDIO: lmStudioBase,
   CORTEX_TEST_OLLAMA: 'http://127.0.0.1:9',
+  CORTEX_TEST_GITHUB: `http://127.0.0.1:${github.address().port}`,
   CORTEX_ENGINE_PACKAGES: enginePackages,
   [pathKey]: `${toolBin}${path.delimiter}${process.env[pathKey] ?? ''}`,
 };
@@ -1087,35 +1100,24 @@ await page.keyboard.press('Control+,');
 check('Ctrl+, opens them too', await shownSoon(page.locator('[data-settings]')));
 await settingsPart('server');
 // Settings › Eşitleme (src/ui/ServerSection.tsx): a vault that is no git repository is not offered the sync switch; GitHub's
-// button is, which makes it one (src/ui/GithubConnect.tsx). Not pressed: nothing reaches GitHub from a run.
+// button is, which makes it one (src/ui/GithubConnect.tsx). Nothing reaches GitHub from a run: CORTEX_TEST_GITHUB answers.
 check(
   'the server section offers no switch for a vault that is no git repository, and offers to connect it to GitHub',
   (await shownSoon(page.locator('[data-github-start]'))) && (await page.locator('[data-server-sync]').count()) === 0 &&
     (await page.locator('[data-server-pyn]').count()) === 1,
 );
-// Its code, as GitHub would give one: pressing the button puts it on the clipboard. It said so and did not, for the page's
-// own clipboard call is one of the permissions the window is refused (until 23 December).
-await setInMain(({ ipcMain, BrowserWindow, clipboard }) => {
-  const asked = ['github:start', 'github:openVerify'];
-  globalThis.cortexGithub = { was: new Map(asked.map((one) => [one, ipcMain._invokeHandlers.get(one)])), text: clipboard.readText(), tell: (state) => BrowserWindow.getAllWindows()[0].webContents.send('github:status', { offered: true, state, login: null, repo: null, detail: null, step: null }) };
-  for (const one of asked) ipcMain.removeHandler(one);
-  ipcMain.handle('github:start', () => (globalThis.cortexGithub.tell('waiting'), { userCode: 'WDJB-MJHT', verifyUrl: 'https://github.com/login/device', expiresIn: 900 }));
-  ipcMain.handle('github:openVerify', () => undefined);
-});
+// Its code: pressing the button puts it on the clipboard. It said so and did not, for the page's own clipboard call is one
+// of the permissions the window is refused (until 23 December). Asked by the app's own code of a stand-in that answers:
+// with the answer made here instead, nobody saw that the app cancelled its own request (1.0.56 to 1.0.77).
+await setInMain(({ clipboard }) => void (globalThis.cortexClipboard = clipboard.readText()));
 await page.locator('[data-github-start]').click();
 const codeShown = await shownSoon(page.locator('[data-github-code]', { hasText: 'WDJB-MJHT' }));
-await page.locator('[data-github-open]').click();
+check('GitHub is asked for a code by the app itself, and the window’s own ban on the network does not stop it', codeShown && githubAsked[0]?.startsWith('POST /login/device/code client_id='), JSON.stringify(githubAsked));
+if (codeShown) await page.locator('[data-github-open]').click();
 await page.waitForTimeout(300);
 check('GitHub’s code is on the screen, and on the clipboard once its button is pressed', codeShown && (await app.evaluate(({ clipboard }) => clipboard.readText())) === 'WDJB-MJHT');
-await setInMain(({ ipcMain, clipboard }) => {
-  const { was, text, tell } = globalThis.cortexGithub;
-  for (const [one, handler] of was) {
-    ipcMain.removeHandler(one);
-    ipcMain.handle(one, handler);
-  }
-  clipboard.writeText(text);
-  tell('off');
-});
+await page.evaluate(() => window.cortex.github.disconnect());
+await setInMain(({ clipboard }) => clipboard.writeText(globalThis.cortexClipboard));
 // "Kodla bağlan" (src/ui/ServerSection.tsx, electron/services/tailnet.ts): nothing paired, the code goes in a field that
 // does not show it; a paste that is not a code is refused in one sentence, before any helper is downloaded or started,
 // and the field is emptied - the code is not kept in the window either.
@@ -1889,8 +1891,14 @@ await page.locator('[data-browser-forget]').click();
 await shownSoon(page.locator('[data-note-confirm]'));
 check('a dialog over the pane hides the page while it is up', (await panelSoon((seen) => seen.visible === false)) !== null);
 await page.locator('[data-note-confirm]').click();
-const cookiesLeft = async () =>
-  setInMain(async ({ session }) => (await session.fromPartition('persist:pyn-tarayici').cookies.get({})).length);
+/** Zero once they are gone: the blank page is on the screen while the data behind it is still being deleted. */
+const cookiesLeft = async () => {
+  for (let tries = 0; ; tries += 1) {
+    const left = await setInMain(async ({ session }) => (await session.fromPartition('persist:pyn-tarayici').cookies.get({})).length);
+    if (!left || tries >= 40) return left;
+    await page.waitForTimeout(100);
+  }
+};
 check(
   'Delete browser data forgets the pages, their history and their cookies, and the pane asks for an address again',
   (await shownSoon(page.locator('[data-browser-start]'))) && (await cookiesLeft()) === 0 && !(await page.locator('[data-browser-back]').isEnabled()),
