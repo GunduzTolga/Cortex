@@ -879,7 +879,7 @@ class SourceSyncTest(unittest.TestCase):
                 self.assertEqual({record['source'] for record in output['records']}, {'plain.md', 'flow.md', 'block.md'})
                 self.assertFalse(output['abstained'])
 
-    def test_block_list_task_update_writes_json_and_preserves_body(self):
+    def test_block_list_task_update_keeps_the_header_and_the_body(self):
         for label, newline in (('LF', '\n'), ('CRLF', '\r\n')):
             with self.subTest(newline=label):
                 self._assert_block_list_task_update(newline)
@@ -904,8 +904,9 @@ class SourceSyncTest(unittest.TestCase):
         updated = self.engine.update_task('yaml-task', 1, {'status': 'waiting'})
         expected = dict(original, status='waiting', revision=2)
         rendered = source.read_bytes().decode('utf-8')
-        self.assertEqual(json.loads(rendered.split('---', 2)[1]), expected)
-        self.assertEqual(source.read_bytes(), self.module.render(expected, body).encode('utf-8'))
+        # Only the lines of the changed fields move (tests/v3_task_header_test.py).
+        self.assertEqual(rendered, before.decode('utf-8').replace('status: active', 'status: "waiting"').replace(
+            'revision: 1', 'revision: 2'))
         self.assertEqual(self.module.parse(rendered), (expected, body))
         for key, value in expected.items():
             self.assertEqual(updated[key], value)

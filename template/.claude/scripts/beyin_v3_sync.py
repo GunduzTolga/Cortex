@@ -449,6 +449,84 @@ def render(metadata, body):
     return '---\n' + json.dumps(metadata, ensure_ascii=False, indent=2) + '\n---\n' + body
 
 
+def _header_line(value):
+    """(a quoted value or None, the comment behind the value or '') of a line's `value` part."""
+    quoted = re.match(r'''\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')''', value)
+    if quoted is None and value.lstrip()[:1] in tuple('[{'):
+        return None, ''  # a comment is refused there, so a # is text
+    comment = re.search(r'\s+#.*', value[quoted.end():] if quoted else value)
+    return quoted, comment[0] if comment else ''
+
+
+def _with_value(line, value):
+    """A `name: value` line with another value; the person's comment behind it stays."""
+    name, colon, old = line.partition(':')
+    text = old.rstrip('\r\n')
+    return name + colon + ' ' + json.dumps(value, ensure_ascii=False) + _header_line(text)[1] + old[len(text):]
+
+
+def _header_comments(lines):
+    """The # comments among a YAML header's lines, in order; a # in a list or a quoted value is text."""
+    found = []
+    for line in (line.strip() for line in lines):
+        if line.startswith('#'):
+            found.append(line)
+        elif not line.startswith('- ') and (comment := _header_line(line.partition(':')[2])[1]):
+            found.append(comment.strip())
+    return found
+
+
+# After AvenoxBeyin 3.37.0, MIT License, Copyright (c) 2026 Avenox.
+def rewrite_header(text, body, wanted):
+    """The front matter of `text` holding the fields `wanted`; `body` is what parse() returned for it.
+
+    In a header a person wrote as YAML only the lines of changed and new fields move, so the comments,
+    quotes, order and line endings stay. It is used only when it reads exactly as the whole JSON header
+    would; otherwise, and for a JSON header, that JSON is written. A change that would delete a comment
+    is refused."""
+    lines = text[:len(text) - len(body)].splitlines(keepends=True)
+    end = next((i for i, line in enumerate(lines) if i and line.strip() == '---'), None)
+    whole = render(wanted, '')
+    if not end or ''.join(lines[1:end]).lstrip().startswith('{'):
+        return whole
+    newline = '\r\n' if '\r\n' in lines[0] else '\n'
+    current, comments = parse(text)[0], _header_comments(lines[1:end])
+    for key, value in wanted.items():
+        if key in current and _json(current[key]) == _json(value):
+            continue
+        end = next(i for i, line in enumerate(lines) if i and line.strip() == '---')
+        at = next((i for i in range(1, end) if lines[i].startswith((key + ':', f'"{key}":', f"'{key}':"))), None)
+        if at is None:
+            lines.insert(end, key + ': ' + json.dumps(value, ensure_ascii=False) + newline)
+            continue
+        # A list may stand without indentation: `tags:`, then `- a`.
+        stop = next(i for i in range(at + 1, end + 1) if i == end or not re.match(r'[ \t]|-(?:\s|$)', lines[i]))
+        old, block = current.get(key), lines[at + 1:stop]
+        if value and isinstance(value, dict) and isinstance(old, dict) and block:
+            names = [line.partition(':')[0].strip() for line in block]
+            indent = block[0][:len(block[0]) - len(block[0].lstrip())]
+            lines[at + 1:stop] = [
+                line if _json(old.get(name)) == _json(value[name]) else _with_value(line, value[name])
+                for name, line in zip(names, block) if name in value
+            ] + [indent + name + ': ' + json.dumps(value[name], ensure_ascii=False) + newline
+                 for name in value if name not in names]
+        else:
+            lines[at:stop] = [_with_value(lines[at], value)]
+    header = ''.join(lines)
+    try:
+        end = next(i for i, line in enumerate(lines) if i and line.strip() == '---')
+        read, rest = parse(header + body)
+        if (_json(read) == _json(parse(whole + body)[0]) and rest == body
+                and sorted(_header_comments(lines[1:end])) == sorted(comments)):
+            return header
+    except (ValueError, RecursionError):
+        pass
+    if comments:
+        raise ValueError('bu görevin başlığında # ile yazılmış yorum var ve bu değişiklik onu silerdi; yorumu başlığın '
+                         'altındaki metne taşı, sync çalıştırıp yeniden dene')
+    return whole
+
+
 # A key that narrows what context may show, or takes the note out of the index, anywhere in a
 # header: quoted or not, nested or inline, in any letter case. GATE_KEYS plus status (untrusted,
 # retired), kind (receipt, task, untrusted), generated and project: with shared_unscoped
@@ -1709,10 +1787,26 @@ class SyncEngine:
             if _hash(raw) != record['source_sha256']:
                 raise RevisionConflict('source changed; sync and reread')
             metadata, body = parse(raw.decode('utf-8'))
-            if metadata.get('id') != id or type(metadata.get('revision')) is not int or metadata['revision'] > expected_revision:
+            # A task written by hand may hold neither: sync then derives the id from the path and counts
+            # the revisions itself (3.36.0, #2091).
+            revision = metadata.get('revision')
+            if metadata.get('id') not in (None, id) or (revision is not None and type(revision) is not int) or (
+                    (revision or 0) > expected_revision):
                 raise RevisionConflict('source revision conflict')
             before = {field: metadata.get(field) for field in ('status', 'completion_contract', 'completion_criterion')}
             metadata.update(changes)
+            # Triage and recency read this stamp, so a task that carries it must not keep its creation day.
+            # A task without the key gets none. From AvenoxBeyin 3.35.0 (#2008), MIT License, Copyright (c) 2026 Avenox.
+            if 'updated_at' in metadata and 'updated_at' not in changes:
+                today = datetime.now().strftime('%Y-%m-%d')
+                try:
+                    # A timestamp of today says more than the day, and recency would rank the bare day below it.
+                    _check_task_dates({'updated_at': metadata['updated_at']})
+                    current = metadata['updated_at'][:10] >= today
+                except ValueError:
+                    current = False
+                if not current:
+                    metadata['updated_at'] = today
             metadata['revision'] = expected_revision + 1
             # The criterion is judged as it stood before completion, so neither it nor the
             # opt-in can arrive with the closing update. Compared exactly, as stored.
@@ -1730,8 +1824,9 @@ class SyncEngine:
                 if issue:
                     raise ValueError(issue)
                 self._canonical_refs(metadata)
-            self.store._validate(dict(metadata, source=record['source'], text=body))
-            intended = render(metadata, body)
+            self.store._validate(dict(metadata, id=id, source=record['source'], text=body))
+            text = raw.decode('utf-8')
+            intended = rewrite_header(text, body, metadata) + body
             self._intent(record['source'], record['source_sha256'], intended, 'task')
         result = self.sync()
         if self._write_blockers(result, record['source'], id):
@@ -1852,7 +1947,7 @@ class SyncEngine:
         if set(metadata) - allowed:
             raise ValueError('unsupported task metadata')
         metadata = dict(metadata)
-        now_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        now_date = datetime.now().strftime('%Y-%m-%d')  # the person's day: UTC gave the day before after midnight
         if 'updated_at' not in metadata:
             metadata['updated_at'] = now_date
         if 'created_at' not in metadata:
