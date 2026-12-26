@@ -657,7 +657,7 @@ def compact(vault, state, dry_run=False, now=None):
 
 def _compact_files(vault, target, configured, dry_run=False, now=None):
     now = now or datetime.now(timezone.utc)
-    month = now.strftime('%Y-%m')
+    month = now.astimezone().strftime('%Y-%m')  # the person's month, as the cards are dated
     relative = target.relative_to(vault).as_posix()
     files = {}
     for name in LIMITS:

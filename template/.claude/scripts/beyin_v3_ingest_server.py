@@ -72,7 +72,7 @@ def save_capture(vault: Path, data: dict | str, now: datetime | None = None) -> 
     vault = Path(vault).resolve()
     inbox_dir = _find_inbox_dir(vault)
 
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(timezone.utc).astimezone()  # the file is named after the person's clock
     stamp = now.strftime("%Y%m%d-%H%M%S")
 
     if isinstance(data, str):
