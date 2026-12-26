@@ -52,7 +52,10 @@ const IN_INBOX = /^(?:[^/]*\s)?000-Inbox\//;
 
 // From AvenoxBeyin 3.19.0 (#963), MIT License, Copyright (c) 2026 Avenox.
 // The engine's privacy rule (beyin_v3.py normalize_privacy_metadata), which the phone applies too:
-// a `private`/`gizli` flag counts unless it is an explicit no, so `1`, `on` or `doğru` cannot open a note.
+// a `private`/`gizli`/`özel` flag counts unless it is an explicit no, so `1`, `on` or `doğru` cannot open a note.
+const PRIVACY_WORDS = new Set(['private', 'gizli', 'özel', 'ozel']);
+/** The Turkish name of `visibility`: it hides a note when it says private, and any other word there opens nothing. */
+const TURKISH_VISIBILITY = new Set(['görünürlük', 'gorunurluk']);
 const PRIVACY_NO = new Set(['', 'false', 'no', 'n', 'off', '0', 'hayir', 'yok', 'yanlis', 'yanliş']);
 
 /** Trimmed and lowercased, Turkish dotted and dotless i read as i: `GİZLİ` and `gızlı` are `gizli`. */
@@ -71,8 +74,7 @@ function privacyFlag(value: unknown): boolean {
 function privacyTag(value: unknown): boolean {
   const items = typeof value === 'string' ? value.split(',') : Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string') : [];
   return items.some((item) => {
-    const tag = privacyFold(item.trim().replace(/^#+/, ''));
-    return tag === 'private' || tag === 'gizli' || tag.startsWith('private/') || tag.startsWith('gizli/');
+    return PRIVACY_WORDS.has(privacyFold(item.trim().replace(/^#+/, '')).split('/', 1)[0]);
   });
 }
 
@@ -96,7 +98,8 @@ function propertiesOf(text: string): Record<string, unknown> | null {
 
 /**
  * Whether the engine marks a note as not to go anywhere: private (a clipboard, a mail, a file caught,
- * `Visibility: Private`, `gizli: evet`, `tags: [private]`), or from a source it does not trust.
+ * `Visibility: Private`, `gizli: evet`, `özel: true`, `görünürlük: gizli`, `tags: [private]`), or from a source it does
+ * not trust (`trust: untrusted`, `trusted: no`).
  * Only public and internal open a note; a visibility it does not know, or two that disagree, do not.
  */
 export function keptPrivate(text: string): boolean {
@@ -109,7 +112,8 @@ export function keptPrivate(text: string): boolean {
       const visibility = typeof found === 'string' ? privacyFold(found) : '';
       if (visibility !== 'public' && visibility !== 'internal') return true;
       open.add(visibility);
-    } else if ((name === 'private' || name === 'gizli') && privacyFlag(found)) return true;
+    } else if (PRIVACY_WORDS.has(name) && privacyFlag(found)) return true;
+    else if (TURKISH_VISIBILITY.has(name) && typeof found === 'string' && PRIVACY_WORDS.has(privacyFold(found))) return true;
     else if ((name === 'tags' || name === 'tag') && privacyTag(found)) return true;
   }
   if (open.size > 1) return true;
@@ -117,6 +121,8 @@ export function keptPrivate(text: string): boolean {
     const found = Object.entries(properties).find(([name]) => name.toLowerCase() === key)?.[1];
     return typeof found === 'string' ? found.trim().toLowerCase() : found;
   };
+  const trusted = value('trusted');
+  if (trusted !== undefined && trusted !== null && trusted !== '' && !privacyFlag(trusted)) return true;
   return value('untrusted') === true || value('trust') === 'untrusted' || value('kaynak_guveni') === 'guvenilmeyen';
 }
 

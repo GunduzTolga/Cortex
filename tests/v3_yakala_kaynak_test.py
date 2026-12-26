@@ -796,16 +796,17 @@ class YakalaCardWriteTest(unittest.TestCase):
         with self.windows():
             first = yakala.capture(self.vault, text='first')
             second = yakala.capture(self.vault, text='second')
-            original = yakala.os.replace
+            original = os.replace  # the system's own: the rename is made through beyin_v3_sync
 
             def write(temporary, path, *args, **kwargs):
                 path = Path(path)
                 if path.parent.name == '.ham' and path.stem == first['id']:
                     raise PermissionError('locked raw')
                 return original(temporary, path, *args, **kwargs)
-            with patch.object(yakala, 'tools', return_value=self.no_tools), patch.object(yakala.os, 'replace', write):
+            with patch.object(yakala, 'tools', return_value=self.no_tools), patch.object(os, 'replace', write):
                 result = yakala.process(self.vault, [first['id'], second['id']])
             self.assertEqual([row['durum'] for row in result['kartlar']], ['hata', 'cikarildi'])
+            self.assertIn('locked raw', result['kartlar'][0]['not'])
 
 
 class ImageBoundTest(unittest.TestCase):
