@@ -70,6 +70,7 @@ Durum: sürüyor
 - [x] Tarayıcı açılınca sohbet daralıyor, gönder ve mikrofon düğmesi pencerenin dışında kalıyor (hata, 2026-12-26) → önlem: ekran testi en dar pencerede taşan düğme arıyor
 - [x] Tarayıcı araçları OpenCode'a verilmemişti ve uygulama bunu söylemiyordu (mantık, 2026-12-26) → önlem: OpenCode'a verildi; testi eklentiyi gerçekten yükleyip adım attırıyor
 - [x] Pyn "açtım" diyor ama tarayıcı görünmüyor: pencere, tarayıcı bir kez elle açılmadan dinlemiyordu (hata, 2026-12-26) → önlem: ekran testi tarayıcıyı Pyn'in açtığı anı deniyor
+- [x] 1.0.82'de OpenCode, Cortex'e girilen anahtar yerine kendi sakladığı eskisini kullanıyor: tarayıcı eklentisinin ayarı anahtarınkinin üstüne yazılıyordu (hata, 2026-12-27) → önlem: OpenCode'un başladığı ayarda anahtar, eklenti ve tarayıcıyı birlikte arayan test
 
 ## Yapmayacaklarımız
 - Jira gibi pano, sprint ve Gantt: tek kişi için doldurması yük olur.

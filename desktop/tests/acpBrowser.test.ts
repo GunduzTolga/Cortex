@@ -8,6 +8,7 @@ import type { ChatEvent, ChatPush, CliId } from '../shared/chat';
 import { shutDoors } from '../electron/services/agentDoor';
 import { panelHost } from '../electron/services/browserPanel';
 import { answerChat, forgetChats, onChatPush, sendChat, shutdownChats } from '../electron/services/chat';
+import { forgetKey, saveKey } from '../electron/services/keys';
 import { updateSettings } from '../electron/services/settings';
 
 /**
@@ -111,6 +112,20 @@ test('OpenCode opens a page when asked, and from then on its steps are asked of 
 
   // Another chat of the same program read nothing: it is not held.
   assert.equal((await say(null, 'opencode', 'komut', deny)).cards.length, 0);
+});
+
+test('the key given in Cortex still reaches OpenCode beside the plugin and the browser', async () => {
+  // 1.0.82 wrote its plugin over the settings that carry the key: OpenCode went back to one it kept itself, long
+  // expired, and every message was refused (27 December).
+  saveKey('opencode', 'sk-verilen-anahtar', undefined);
+  try {
+    const { id, said } = await say(null, 'opencode', 'hangi key', deny);
+    assert.match(said, /key: sk-verilen-anahtar\./);
+    assert.match((await say(id, 'opencode', `aç ${PAGE}`, deny)).said, /Örnek sayfa/, 'and the browser is there too');
+    assert.equal((await say(id, 'opencode', 'komut', deny)).cards.length, 1, 'and the plugin asks');
+  } finally {
+    forgetKey('opencode');
+  }
 });
 
 test('one that cannot be made to ask is let to read a page only once the person was told', async () => {

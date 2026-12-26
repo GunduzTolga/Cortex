@@ -175,7 +175,7 @@ function connectionFor(cli: CliId, vault: string): Promise<Conn> {
   if (cli === 'opencode') {
     conn.door = openDoor({ mcp: browserFor(conn, null), step: (one) => stepOf(conn, one), hello: () => void (conn.hooked = true) });
     if (conn.door) conn.doors.push(conn.door);
-    const given = conn.door && openCodeEnv(conn.door);
+    const given = conn.door && openCodeEnv(conn.door, env?.OPENCODE_CONFIG_CONTENT ?? process.env.OPENCODE_CONFIG_CONTENT);
     conn.told = Boolean(given);
     env = { ...env, ...(given ?? {}) };
   }
