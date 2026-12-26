@@ -60,15 +60,16 @@ class ModuleCacheTest(unittest.TestCase):
     def test_a_changed_module_is_compiled_again(self):
         self.prompt()
         module = self.scripts / 'beyin_v3_passage.py'
-        info, text = module.stat(), module.read_text(encoding='utf-8')
-        changed = text.replace('body if head else body', "body if head else 'X9'")
+        # Bytes: written as text, Windows ends each line with one more character, and the size is not the same.
+        info, text = module.stat(), module.read_bytes()
+        changed = text.replace(b'body if head else body', b"body if head else 'X9'")
         self.assertNotEqual(changed, text)
         # The same size and times: a sync client can bring a file that way.
-        module.write_text(changed, encoding='utf-8')
+        module.write_bytes(changed)
         os.utime(module, ns=(info.st_atime_ns, info.st_mtime_ns))
         self.assertEqual(module.stat().st_size, info.st_size)
         self.assertNotIn('ACIKKANARYA', self.prompt())
-        module.write_text(text, encoding='utf-8')
+        module.write_bytes(text)
         self.assertIn('ACIKKANARYA', self.prompt())
 
     def test_a_damaged_or_foreign_file_is_replaced_not_run(self):
