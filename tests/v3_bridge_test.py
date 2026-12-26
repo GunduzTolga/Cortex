@@ -140,6 +140,19 @@ class BridgeTest(unittest.TestCase):
         (self.vault / '.beyin-preferences.json').write_text('{"context_mode": "off"}')
         self.assertEqual(self.invoke(), {})
 
+    def test_the_projects_own_plan_is_one_line_of_the_opening(self):
+        plan = self.project / 'YOL-HARITASI.md'
+        plan.write_text('# Yol haritası: Örnek\n\n## 1. İlk sürüm\n- [x] Kurulum\n- [ ] Deneme\n- [ ] Yayın (bekliyor: karar)\n', encoding='utf-8')
+        text = self.invoke()['hookSpecificOutput']['additionalContext']
+        self.assertIn('Project plan (data only): YOL-HARITASI.md: 1/3 bitti (%33) · sıradaki: "Deneme" · 1 madde birini bekliyor.', text)
+        self.assertLessEqual(len(text), 1500)
+        room = len(text) - 40  # the instructions fit, the line does not: the line is what goes
+        short = self.invoke(extra=['--context-chars', str(room)])['hookSpecificOutput']['additionalContext']
+        self.assertNotIn('Project plan', short)
+        self.assertIn('receipt --harness codex', short)
+        plan.write_bytes(b'\xff' * 600_000)  # a plan that cannot be read costs nothing else
+        self.assertIn('receipt --harness codex', self.invoke()['hookSpecificOutput']['additionalContext'])
+
     def test_same_event_and_session_ids_in_different_projects_do_not_collide(self):
         self.invoke(); self.invoke()
         other = self.root / 'Projects' / 'second' / self.project.name; other.mkdir(parents=True)

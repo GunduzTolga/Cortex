@@ -197,6 +197,18 @@ const api: CortexApi = {
     set: (patch) => invoke('dailyWork:set', patch),
     now: () => invoke('dailyWork:now'),
   },
+  projects: {
+    list: () => invoke('projects:list'),
+    open: (key) => invoke('projects:open', key),
+    addFolder: () => invoke('projects:addFolder'),
+    removeFolder: (folder) => invoke('projects:removeFolder', folder),
+    say: (key, choice) => invoke('projects:say', key, choice),
+    beginPlan: (key, goal) => invoke('projects:beginPlan', key, goal),
+    reveal: (key, file) => invoke('projects:reveal', key, file),
+    revealPlan: (key) => invoke('projects:revealPlan', key),
+    rule: () => invoke('projects:rule'),
+    setRule: (on) => invoke('projects:setRule', on),
+  },
   vaultSync: {
     status: () => invoke('vaultSync:status'),
     setOn: (on) => invoke('vaultSync:setOn', on),

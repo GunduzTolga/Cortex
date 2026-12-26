@@ -260,6 +260,18 @@ const software = process.platform === 'linux' || process.env.CORTEX_SOFTWARE ===
 // There no keyring is unlocked, so the run stops at "Pyn on a server" (its key is not saved): the checks before it hold.
 // Chromium's own stand-in microphone, a tone, for the voice call's recording window (it asks for nothing on screen).
 const launchArgs = ['.', `--user-data-dir=${userData}`, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...(process.env.CORTEX_HEADLESS === '1' ? ['--ozone-platform=headless'] : []), ...(software ? ['--disable-gpu'] : [])];
+/** GitHub's sign-in stood in for: the app's own request reaches it through Chromium, as it would the real one. */
+const githubAsked = [];
+const github = http.createServer((request, response) => {
+  let body = '';
+  request.on('data', (chunk) => (body += chunk));
+  request.on('end', () => {
+    githubAsked.push(`${request.method} ${request.url} ${body}`);
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(request.url === '/login/device/code' ? { device_code: 'aygit', user_code: 'WDJB-MJHT', expires_in: 900, interval: 5 } : { error: 'authorization_pending' }));
+  });
+});
+await new Promise((done) => github.listen(0, '127.0.0.1', done));
 const launchEnv = {
   ...process.env,
   // Electron refuses to be Electron with this set, and Playwright waits out its timeout on a launch that technically succeeded.
@@ -273,6 +285,7 @@ const launchEnv = {
   // The model servers: LM Studio's stand-in, and Ollama where nothing answers; never the machine's own.
   CORTEX_TEST_LMSTUDIO: lmStudioBase,
   CORTEX_TEST_OLLAMA: 'http://127.0.0.1:9',
+  CORTEX_TEST_GITHUB: `http://127.0.0.1:${github.address().port}`,
   CORTEX_ENGINE_PACKAGES: enginePackages,
   [pathKey]: `${toolBin}${path.delimiter}${process.env[pathKey] ?? ''}`,
 };
@@ -561,7 +574,7 @@ const windowAlone = await page.evaluate(async () => {
   });
   return { node: typeof require + typeof process, bridge: Object.keys(window.cortex).sort(), fetched, image, opened: window.open('https://example.com/') === null };
 });
-check('the page has no node in it, and only the bridge', windowAlone.node === 'undefinedundefined' && windowAlone.bridge.join(',') === 'bootstrap,browserLink,browserPanel,chat,dailyWork,github,hermes,mcp,meeting,notes,office,on,rehearsal,settings,setup,tailnet,telegram,update,vault,vaultSync,voiceCall');
+check('the page has no node in it, and only the bridge', windowAlone.node === 'undefinedundefined' && windowAlone.bridge.join(',') === 'bootstrap,browserLink,browserPanel,chat,dailyWork,github,hermes,mcp,meeting,notes,office,on,projects,rehearsal,settings,setup,tailnet,telegram,update,vault,vaultSync,voiceCall');
 check('it reaches nothing on the network: no request, no image', windowAlone.fetched === 'blocked' && windowAlone.image === 'blocked');
 check('and opens no window of its own', windowAlone.opened && app.windows().length === 1);
 
@@ -1087,35 +1100,24 @@ await page.keyboard.press('Control+,');
 check('Ctrl+, opens them too', await shownSoon(page.locator('[data-settings]')));
 await settingsPart('server');
 // Settings › Eşitleme (src/ui/ServerSection.tsx): a vault that is no git repository is not offered the sync switch; GitHub's
-// button is, which makes it one (src/ui/GithubConnect.tsx). Not pressed: nothing reaches GitHub from a run.
+// button is, which makes it one (src/ui/GithubConnect.tsx). Nothing reaches GitHub from a run: CORTEX_TEST_GITHUB answers.
 check(
   'the server section offers no switch for a vault that is no git repository, and offers to connect it to GitHub',
   (await shownSoon(page.locator('[data-github-start]'))) && (await page.locator('[data-server-sync]').count()) === 0 &&
     (await page.locator('[data-server-pyn]').count()) === 1,
 );
-// Its code, as GitHub would give one: pressing the button puts it on the clipboard. It said so and did not, for the page's
-// own clipboard call is one of the permissions the window is refused (until 23 December).
-await setInMain(({ ipcMain, BrowserWindow, clipboard }) => {
-  const asked = ['github:start', 'github:openVerify'];
-  globalThis.cortexGithub = { was: new Map(asked.map((one) => [one, ipcMain._invokeHandlers.get(one)])), text: clipboard.readText(), tell: (state) => BrowserWindow.getAllWindows()[0].webContents.send('github:status', { offered: true, state, login: null, repo: null, detail: null, step: null }) };
-  for (const one of asked) ipcMain.removeHandler(one);
-  ipcMain.handle('github:start', () => (globalThis.cortexGithub.tell('waiting'), { userCode: 'WDJB-MJHT', verifyUrl: 'https://github.com/login/device', expiresIn: 900 }));
-  ipcMain.handle('github:openVerify', () => undefined);
-});
+// Its code: pressing the button puts it on the clipboard. It said so and did not, for the page's own clipboard call is one
+// of the permissions the window is refused (until 23 December). Asked by the app's own code of a stand-in that answers:
+// with the answer made here instead, nobody saw that the app cancelled its own request (1.0.56 to 1.0.77).
+await setInMain(({ clipboard }) => void (globalThis.cortexClipboard = clipboard.readText()));
 await page.locator('[data-github-start]').click();
 const codeShown = await shownSoon(page.locator('[data-github-code]', { hasText: 'WDJB-MJHT' }));
-await page.locator('[data-github-open]').click();
+check('GitHub is asked for a code by the app itself, and the window’s own ban on the network does not stop it', codeShown && githubAsked[0]?.startsWith('POST /login/device/code client_id='), JSON.stringify(githubAsked));
+if (codeShown) await page.locator('[data-github-open]').click();
 await page.waitForTimeout(300);
 check('GitHub’s code is on the screen, and on the clipboard once its button is pressed', codeShown && (await app.evaluate(({ clipboard }) => clipboard.readText())) === 'WDJB-MJHT');
-await setInMain(({ ipcMain, clipboard }) => {
-  const { was, text, tell } = globalThis.cortexGithub;
-  for (const [one, handler] of was) {
-    ipcMain.removeHandler(one);
-    ipcMain.handle(one, handler);
-  }
-  clipboard.writeText(text);
-  tell('off');
-});
+await page.evaluate(() => window.cortex.github.disconnect());
+await setInMain(({ clipboard }) => clipboard.writeText(globalThis.cortexClipboard));
 // "Kodla bağlan" (src/ui/ServerSection.tsx, electron/services/tailnet.ts): nothing paired, the code goes in a field that
 // does not show it; a paste that is not a code is refused in one sentence, before any helper is downloaded or started,
 // and the field is emptied - the code is not kept in the window either.
@@ -1188,6 +1190,81 @@ if ((await page.evaluate(() => window.cortex.setup.status())).python) {
   await page.keyboard.press('Escape');
   await takeAway(vaultNote('beyin.py'));
   fs.rmSync(vaultNote('.beyin-version'));
+}
+
+/*
+  The projects, read by the engine's own code over the test's vault (template/.claude/scripts/beyin_v3_projeler.py); only
+  GitHub is stood in for, and the system's folder window.
+*/
+if ((await page.evaluate(() => window.cortex.setup.status())).python) {
+  console.log('\nProjects');
+  const projectsRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-e2e-projeler-'));
+  const code = path.join(projectsRoot, 'kod');
+  const stock = path.join(code, 'Stok Takip');
+  fs.mkdirSync(path.join(stock, 'dist'), { recursive: true });
+  fs.writeFileSync(path.join(stock, 'dist', 'Stok-Setup-1.3.0.exe'), Buffer.alloc(20_000));
+  fs.writeFileSync(
+    path.join(stock, 'YOL-HARITASI.md'),
+    '# Yol haritası: Stok Takip\n\nHedef: Depoyu telefondan saymak.\n\n## 1. İlk sürüm\n- [x] Giriş\n- [ ] Barkod\n- [ ] Rapor (bekliyor: müşteri)\n\n## Sonra\n- [ ] Web\n\n## Bulunan sorunlar\n- [ ] Sayım eksiye düşüyor (mantık, 2026-12-21)\n',
+  );
+  fs.writeFileSync(
+    vaultNote('beyin.py'),
+    `import sys
+from pathlib import Path
+sys.path.insert(0, ${JSON.stringify(path.resolve('..', 'template', '.claude', 'scripts'))})
+if sys.argv[1] not in ('projeler', 'yol-haritasi'):
+    sys.exit(1)
+import beyin_v3_projeler as projeler, beyin_v3_yolharitasi as yol
+from beyin_v3_sync import SyncEngine
+here, state = Path(__file__).resolve().parent, Path(${JSON.stringify(path.join(projectsRoot, 'durum'))})
+SyncEngine(here, state).sync()
+projeler._get = lambda where: 'yok'
+sys.exit((projeler if sys.argv[1] == 'projeler' else yol).main(sys.argv[2:], vault=here, state=state))
+`,
+  );
+  await app.evaluate(({ dialog, shell }, folder) => {
+    globalThis.cortexPicks = { open: dialog.showOpenDialog, show: shell.showItemInFolder };
+    globalThis.cortexShown = [];
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
+    shell.showItemInFolder = (file) => void globalThis.cortexShown.push(file);
+  }, code);
+  const viewBefore = await page.locator('[data-app-view][aria-pressed="true"]').getAttribute('data-app-view');
+  await page.locator('[data-app-view="projects"]').click();
+  await page.locator('[data-projects-add-folder]').click();
+  const stockRow = page.locator('[data-project="stoktakip"]');
+  const stockFound = await shownSoon(stockRow, 30_000);
+  if (stockFound) await stockRow.click();
+  check(
+    'a folder added in Projects shows what is in it, with the share of its plan that is done',
+    stockFound && (await shownSoon(page.locator('[data-project-open="stoktakip"] [data-project-share="33"]'), 30_000)),
+  );
+  const saysWords = async (selector) => ((await shownSoon(page.locator(selector))) ? ((await page.locator(selector).first().textContent()) ?? '') : '');
+  check(
+    'its open phase is written out, what waits on someone and the problem still open are said',
+    (await shownSoon(page.locator('[data-project-phase="0"][open]'))) &&
+      (await saysWords('[data-project-card="waiting"]')).includes('müşteri') &&
+      (await saysWords('[data-project-problem]')).includes('Sayım eksiye düşüyor'),
+  );
+  const builtHere = '[data-project-file="here:exe"]';
+  const builtSaid = await saysWords(builtHere);
+  if (builtSaid) await page.locator(`${builtHere} button`).click();
+  const revealed = await app.evaluate(() => globalThis.cortexShown);
+  check(
+    'its last installer is there by its version, and is shown in its folder, not run',
+    builtSaid.includes('1.3.0') && revealed.length === 1 && path.basename(revealed[0]) === 'Stok-Setup-1.3.0.exe',
+    `${builtSaid} ${JSON.stringify(revealed)}`,
+  );
+  await shoot('07h-projects.png');
+  await page.locator('[data-projects-remove-folder]').click();
+  check('and the folder taken off the list takes its project with it', await stockRow.waitFor({ state: 'detached', timeout: 20_000 }).then(() => true, () => false));
+  await page.locator(`[data-app-view="${viewBefore}"]`).click();
+  await app.evaluate(({ dialog, shell }) => {
+    dialog.showOpenDialog = globalThis.cortexPicks.open;
+    shell.showItemInFolder = globalThis.cortexPicks.show;
+  });
+  await takeAway(vaultNote('beyin.py'));
+  // Its database may still be let go of by an engine on its way out: Windows does not delete it before that.
+  fs.rmSync(code, { recursive: true, force: true });
 }
 /*
   Pyn's daily work (Settings › Günlük işler, src/chat/MorningCard.tsx): off at first; switched on, the inbox read by
@@ -1814,8 +1891,14 @@ await page.locator('[data-browser-forget]').click();
 await shownSoon(page.locator('[data-note-confirm]'));
 check('a dialog over the pane hides the page while it is up', (await panelSoon((seen) => seen.visible === false)) !== null);
 await page.locator('[data-note-confirm]').click();
-const cookiesLeft = async () =>
-  setInMain(async ({ session }) => (await session.fromPartition('persist:pyn-tarayici').cookies.get({})).length);
+/** Zero once they are gone: the blank page is on the screen while the data behind it is still being deleted. */
+const cookiesLeft = async () => {
+  for (let tries = 0; ; tries += 1) {
+    const left = await setInMain(async ({ session }) => (await session.fromPartition('persist:pyn-tarayici').cookies.get({})).length);
+    if (!left || tries >= 40) return left;
+    await page.waitForTimeout(100);
+  }
+};
 check(
   'Delete browser data forgets the pages, their history and their cookies, and the pane asks for an address again',
   (await shownSoon(page.locator('[data-browser-start]'))) && (await cookiesLeft()) === 0 && !(await page.locator('[data-browser-back]').isEnabled()),

@@ -389,6 +389,13 @@ def main(argv=None):
                     text = text + '\n\n' + extra
             except Exception:
                 pass  # The optional block never costs the startup instructions.
+        try:
+            from beyin_v3_yolharitasi import opening
+            line = opening(cwd)
+            if line and len(text) + len(line) + 2 <= args.context_chars:
+                text = text + '\n\n' + line
+        except Exception:
+            pass  # A plan that cannot be read never costs the startup instructions either.
         # Do not cut a command, path or JSON token in half for a small budget.
         print(json.dumps(output_context(args.harness, event, text)) if len(text) <= args.context_chars else '{}')
         return 0

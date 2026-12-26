@@ -237,6 +237,18 @@ const RULES: Rule[] = [
   { pattern: /^Not something in the bin\.$/, say: () => 'Çöp kutusunda böyle bir şey yok.' },
   { pattern: /^([\s\S]+?) is not in the bin any more\.$/, say: ([name]) => `${name} artık çöp kutusunda değil.` },
   { pattern: /^([\s\S]+?) is not a folder any more\.$/, say: ([path]) => `${path} artık bir klasör değil.` },
+  // The projects (services/projects.ts).
+  { pattern: /^Choose a vault to see its projects\.$/, say: () => 'Önce bir kasa seç.' },
+  { pattern: /^The vault's Cortex is an earlier version: update it in Settings → Cortex\.$/, say: () => 'Kasandaki Cortex önceki bir sürüm: Ayarlar → Cortex bölümünden güncelle.' },
+  { pattern: /^Another vault was opened meanwhile\.$/, say: () => 'Bu sırada başka bir kasa açıldı.' },
+  { pattern: /^That project is no longer there\.$/, say: () => 'Bu proje artık yok.' },
+  { pattern: /^The project could not be read\.$/, say: () => 'Proje okunamadı.' },
+  { pattern: /^No project folder was named\.$/, say: () => 'Klasör yok.' },
+  { pattern: /^Not a status a project can have\.$/, say: () => 'Bilinmeyen durum.' },
+  { pattern: /^This project has no folder on this computer\.$/, say: () => 'Bu projenin bu bilgisayarda klasörü yok.' },
+  { pattern: /^That built file is no longer there\.$/, say: () => 'Bu dosya artık yerinde değil.' },
+  { pattern: /^The project's folder is no longer there\.$/, say: () => 'Projenin klasörü artık yerinde değil.' },
+  { pattern: /^The roadmap is no longer there\.$/, say: () => 'Yol haritası artık yerinde değil.' },
   { pattern: /^Opened in Obsidian or shown in its folder, nothing else\.$/, say: () => 'Yalnız Obsidian’da açılır ya da klasöründe gösterilir.' },
 ];
 
