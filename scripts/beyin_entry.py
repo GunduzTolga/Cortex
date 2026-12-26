@@ -841,6 +841,14 @@ def main(argv=None):
             # A meeting's note from its transcript; the desktop app carries text to a model and back.
             import beyin_v3_toplanti as toplanti
             return toplanti.main(argv[1:] + (['--json'] if force_json and '--json' not in argv else []), vault=vault, state=state)
+        if argv and argv[0] == 'projeler':
+            # The person's projects: how far each is and where its last installer is, from the vault, its folder and GitHub.
+            import beyin_v3_projeler as projeler
+            return projeler.main(argv[1:] + (['--json'] if force_json and '--json' not in argv else []), vault=vault, state=state)
+        if argv and argv[0] == 'yol-haritasi':
+            # A project's one plan file (YOL-HARITASI.md): how far it is, what is next, and the agents' rule about it.
+            import beyin_v3_yolharitasi as yolharitasi
+            return yolharitasi.main(argv[1:] + (['--json'] if force_json and '--json' not in argv else []), vault=vault, state=state)
         if argv and argv[0] == 'anlam':
             # Meaning search: an optional local model beside the word search; its own small CLI.
             import beyin_v3_anlam as anlam

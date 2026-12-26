@@ -5,6 +5,7 @@ import type { RehearsalApi, RehearsalEvent } from './rehearsal';
 import type { VoiceCallApi, VoiceCallEvent } from './voiceCall';
 import type { ChatApi, ChatPush, CliId } from './chat';
 import type { DailyStatus, DailyWorkApi } from './dailyWork';
+import type { ProjectsApi } from './projects';
 import type { GithubApi, GithubStatus } from './github';
 import type { HermesApi } from './hermes';
 import type { TailnetApi, TailnetStatus } from './pairing';
@@ -152,6 +153,8 @@ export interface CortexApi {
   vaultSync: VaultSyncApi;
   /** Pyn's daily work without a server: the inbox, last week's note, the morning summary (shared/dailyWork.ts, Settings › Günlük işler). */
   dailyWork: DailyWorkApi;
+  /** The person's projects: how far each is, its last installer, what waits (shared/projects.ts, the Projects view). */
+  projects: ProjectsApi;
   /** The vault kept on GitHub: signed in with a code, a repository made or picked (shared/github.ts, Settings › Sunucu). */
   github: GithubApi;
   /** A Hermes Agent on another machine as a chat engine: its address, profile and key (shared/hermes.ts). */

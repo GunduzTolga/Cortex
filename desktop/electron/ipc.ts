@@ -23,6 +23,7 @@ import { makeSample, rememberOwn } from './services/sampleVault';
 import * as setup from './services/setup';
 import * as telegram from './services/telegram';
 import * as dailyWork from './services/dailyWork';
+import * as projects from './services/projects';
 import * as undo from './services/undo';
 import * as vaultSync from './services/vaultSync';
 import * as vaultNotes from './services/vaultNotes';
@@ -251,12 +252,15 @@ export function registerIpc(): void {
     return status;
   };
   // The system's dialog, in the main process: the window names no folder, and learns the chosen one's name only.
-  handle('vault:choose', async () => {
+  const pickFolder = async (): Promise<string | null> => {
     // The app's window, not the hidden one that records (services/micWindow.ts).
     const win = BrowserWindow.getAllWindows().find((one) => !isMicWindow(one));
     const options: Electron.OpenDialogOptions = { title: 'Cortex', properties: ['openDirectory', 'createDirectory'] };
     const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
-    const dir = result.canceled ? null : (result.filePaths[0] ?? null);
+    return result.canceled ? null : (result.filePaths[0] ?? null);
+  };
+  handle('vault:choose', async () => {
+    const dir = await pickFolder();
     return dir ? adoptVault(dir) : null;
   });
   // The first run's vault, made in Documents without a dialog (services/vault.ts, defaultVaultDir).
@@ -616,6 +620,18 @@ export function registerIpc(): void {
   handle('dailyWork:set', (patch) => dailyWork.setDailyWork(patch));
   handle('dailyWork:now', () => dailyWork.dailyNow());
   dailyWork.onDailyWork((status) => broadcast('dailyWork:status', status));
+
+  // The person's projects (services/projects.ts, the Projects view): read by the engine; a file or folder only shown.
+  handle('projects:list', () => projects.listProjects());
+  handle('projects:open', (key) => projects.openProject(key));
+  handle('projects:addFolder', () => projects.addProjectFolder(pickFolder));
+  handle('projects:removeFolder', (folder) => projects.removeProjectFolder(folder));
+  handle('projects:say', (key, choice) => projects.sayOfProject(key, choice));
+  handle('projects:beginPlan', (key, goal) => projects.beginPlan(key, goal));
+  handle('projects:reveal', (key, file) => projects.revealOfProject(key, file));
+  handle('projects:revealPlan', (key) => projects.revealPlan(key));
+  handle('projects:rule', () => projects.planRule());
+  handle('projects:setRule', (on) => projects.setPlanRule(on));
 
   // The vault kept in step with its git remote (services/vaultSync.ts, Settings › Eşitleme): a switch, a status, now.
   handle('vaultSync:status', () => vaultSync.vaultSyncStatus());

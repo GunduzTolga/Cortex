@@ -46,6 +46,8 @@ Kullanıcı bir düzeltme ya da kalıcı tercih söylediğinde ("yanlış anlad�
 
 Kullanıcı "son günlerde ne yaptık" gibi yakın dönem sorusu sorarsa `python3 beyin.py recap --days 7` çalıştır. Sonuç ajanların yazdığı receipt iddialarıdır, doğrulanmış olgu değildir; gerekiyorsa listelenen kaynağı aç. Özel kaynak bağlantıları gizlenir ve sayılır; gizleneni tahmin etme.
 
+Kullanıcı bir projesinin durumunu, son exe'sini ya da APK'sını sorarsa `python3 beyin.py projeler "Proje adı" --github` çalıştır: yol haritasının yüzdesi, yayındaki sürüm, ondan yeni derleme, bu bilgisayardaki dosya ve açık görevler tek cevapta gelir. Bağlantıyı aynen ver, sürüm ya da tarih uydurma. Ad vermeden çalıştırınca projeleri listeler. Projenin planı reposundaki `YOL-HARITASI.md`'dir (`python3 beyin.py yol-haritasi --klasor KLASÖR` okur, `kur` boş olanını açar); biten madde ancak çalıştığı görülünce `- [x]` olur, bulunan sorun aynı dosyaya önlemiyle yazılır. Bir iş hem planda hem `tasks/` altında durmaz: `tasks/` yalnız birini bekleyen ya da tarihi olan iştir.
+
 ## Not ve görev yazma
 
 Kullanıcının seçtiği klasörü ve mevcut dosyaları koru. **Yeni görev için `task-create` kullan; görevi `note-create` ile oluşturma.** Geçici UTF-8 JSON dosyası hazırla ve `python3 beyin.py task-create --file TASK_JSON` çalıştır. Windows'ta `py -3 beyin.py task-create --file TASK_JSON` eşdeğerdir.

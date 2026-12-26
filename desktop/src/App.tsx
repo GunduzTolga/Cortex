@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import type { AppUpdate } from '@shared/api';
 import { appLanguage } from '@shared/language';
 import { engineAction } from '@shared/setup';
-import { BookOpen, Building2, FolderOpen, MessageCircle, Network, Settings, Undo2 } from 'lucide-react';
+import { BookOpen, Building2, FolderKanban, FolderOpen, MessageCircle, Network, Settings, Undo2 } from 'lucide-react';
 import logo from '../../tema/ananas/marka/pyn-logo-512.png';
 import smallLogo from '../../tema/ananas/marka/pyn-logo-96.png';
 import { translate, type Key } from './i18n';
@@ -14,6 +14,7 @@ import { MeetingBar } from './meeting/MeetingBar';
 import { MeetingReview } from './meeting/MeetingReview';
 import { MeetingStart } from './meeting/MeetingStart';
 import { NotesView } from './notes/NotesView';
+import { ProjectsView } from './projects/ProjectsView';
 import { GraphView } from './notes/GraphView';
 import { OfficeView } from './office/OfficeView';
 import { Onboarding } from './onboarding/Onboarding';
@@ -315,6 +316,7 @@ function VaultScreen({ name, missing }: { name: string; missing: boolean }) {
 
   const views: Array<[View, React.ReactNode, Key]> = [
     ['pyn', <MessageCircle key="pyn" size={13} />, 'app.view.pyn'],
+    ['projects', <FolderKanban key="projects" size={13} />, 'app.view.projects'],
     ['notes', <BookOpen key="notes" size={13} />, 'app.view.notes'],
     ['graph', <Network key="graph" size={13} />, 'app.view.graph'],
     ['office', <Building2 key="office" size={13} />, 'app.view.office'],
@@ -392,6 +394,11 @@ function VaultScreen({ name, missing }: { name: string; missing: boolean }) {
             {shown.has('pyn') ? (
               <div className="kg-layer absolute inset-0" style={view === 'pyn' ? undefined : { visibility: 'hidden' }} aria-hidden={view !== 'pyn'}>
                 <ChatView visible={view === 'pyn'} />
+              </div>
+            ) : null}
+            {shown.has('projects') ? (
+              <div className="kg-layer absolute inset-0" style={view === 'projects' ? undefined : { visibility: 'hidden' }} aria-hidden={view !== 'projects'}>
+                <ProjectsView visible={view === 'projects'} />
               </div>
             ) : null}
             {shown.has('notes') ? (

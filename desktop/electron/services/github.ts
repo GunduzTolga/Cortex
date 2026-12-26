@@ -33,13 +33,16 @@ import { joinVault, setVaultSync, setVaultSyncCredentials } from './vaultSync';
  * window learns the account's name and the repository, never a token.
  */
 
-let hosts = { web: 'https://github.com', api: 'https://api.github.com' };
+/** The end-to-end run's stand-in (CORTEX_TEST_GITHUB), on this computer alone: a token is sent nowhere else by an environment. */
+const standIn = /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(process.env.CORTEX_TEST_GITHUB ?? '') ? process.env.CORTEX_TEST_GITHUB : null;
+const HOSTS = standIn ? { web: standIn, api: `${standIn}/api` } : { web: 'https://github.com', api: 'https://api.github.com' };
+let hosts = HOSTS;
 let clientId = GITHUB_APP.clientId;
 const githubUrl = (fullName: string) => `https://github.com/${fullName}.git`;
 let gitUrl = githubUrl;
 /** The tests stand a local server in for GitHub, a folder for a repository's git address, and set an app. */
 export function setGithubForTests(next: { web: string; api: string; clientId: string; gitUrl: (fullName: string) => string } | null): void {
-  hosts = next ? { web: next.web, api: next.api } : { web: 'https://github.com', api: 'https://api.github.com' };
+  hosts = next ? { web: next.web, api: next.api } : HOSTS;
   clientId = next ? next.clientId : GITHUB_APP.clientId;
   gitUrl = next ? next.gitUrl : githubUrl;
   pending = null;

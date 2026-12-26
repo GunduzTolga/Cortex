@@ -111,6 +111,11 @@ function fakeSession(name) {
     async clearStorageData() { this.cleared.push('storage'); },
     async clearCache() { this.cleared.push('cache'); },
     async clearAuthCache() { this.cleared.push('auth'); },
+    /** The main process's own requests (electron/services/netFetch.ts), kept for a test to read: [url, init, the session]. */
+    fetch(url, init) {
+      netCalls.push([url, init, name]);
+      return globalThis.fetch(url, init);
+    },
   };
 }
 export const session = {
@@ -224,12 +229,8 @@ export class WebContentsView {
 }
 /** Chromium's fetch, as Node's here: the tests' fake servers are on this machine. */
 export const netCalls = [];
-export const net = {
-  fetch: (url, init) => {
-    netCalls.push([url, init]);
-    return globalThis.fetch(url, init);
-  },
-};
+/** In the real app it goes through the window's session, which cancels it (electron/main.ts, holdSession). */
+export const net = { fetch: async () => Promise.reject(new Error('net::ERR_BLOCKED_BY_CLIENT')) };
 export const contextBridge = { exposeInMainWorld: noop };
 export const powerSaveBlocker = { start: () => 1, stop: noop };
 export const ipcRenderer = { invoke: async () => undefined, on: noop, removeListener: noop };

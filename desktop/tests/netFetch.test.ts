@@ -15,7 +15,8 @@ test('a request goes through Chromium, asked of the server every time, with what
     const { port } = server.address() as { port: number };
     const answer = await netFetch(`http://127.0.0.1:${port}/x`, { headers: { Accept: 'application/json' }, cache: 'force-cache' } as RequestInit);
     assert.deepEqual(await answer.json(), { ok: true });
-    const [url, init] = netCalls.at(-1) as [string, RequestInit];
+    const [url, init, through] = netCalls.at(-1) as [string, RequestInit, string];
+    assert.equal(through, 'cortex-own-requests', 'not the window’s session, which lets nothing out');
     assert.equal(url, `http://127.0.0.1:${port}/x`);
     assert.equal(init.cache, 'no-store', 'never from the cache, whatever the caller asked');
     assert.deepEqual(init.headers, { Accept: 'application/json' });
