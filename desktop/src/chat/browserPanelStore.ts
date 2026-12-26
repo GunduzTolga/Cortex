@@ -42,7 +42,8 @@ export const useBrowserPanel = create<BrowserPanelStore>((set, get) => ({
     // Pyn starting to work in the browser brings it beside the chat: its steps are taken in front of the person.
     window.cortex.on.browserPanel((state) => set(state.agent.driving && !get().state.agent.driving && !get().shown ? { state, shown: true } : { state }));
     void window.cortex.browserPanel.state().then(
-      (state) => set({ state }),
+      // Already at work in it as this window begins to listen: shown too.
+      (state) => set(state.agent.driving && !get().state.agent.driving ? { state, shown: true } : { state }),
       () => undefined,
     );
   },

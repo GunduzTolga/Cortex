@@ -54,6 +54,7 @@ function ChipSelect({
   const t = useT();
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState('');
+  const [toRight, setToRight] = useState(true);
   const box = useRef<HTMLDivElement>(null);
   useEscapeLayer(open, () => setOpen(false));
   useEffect(() => {
@@ -69,22 +70,26 @@ function ChipSelect({
   const query = filter.trim().toLocaleLowerCase();
   const shown = query ? choices.filter((one) => `${one.name} ${one.value}`.toLocaleLowerCase().includes(query)) : choices;
   return (
-    <div ref={box} className="relative">
+    <div ref={box} className="relative min-w-0">
       <button
         type="button"
         disabled={disabled}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          // The list opens to the side with room for it: w-72, from the chip's left edge or up to its right one.
+          setToRight((box.current?.getBoundingClientRect().left ?? 0) + 300 < window.innerWidth);
+          setOpen(!open);
+        }}
         title={label}
         aria-haspopup="listbox"
         aria-expanded={open}
         data-chat-chip={data}
-        className="flex max-w-[14rem] items-center gap-1 rounded-md px-2 py-1 text-[11.5px] text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-darkDelegation disabled:pointer-events-none disabled:opacity-60"
+        className="flex w-full max-w-[14rem] items-center gap-1 rounded-md px-2 py-1 text-[11.5px] text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-darkDelegation disabled:pointer-events-none disabled:opacity-60"
       >
         <span className="truncate">{current?.name ?? toolName(value, t) ?? value}</span>
         {disabled ? null : <ChevronDown size={11} className="shrink-0" />}
       </button>
       {open ? (
-        <div className="absolute bottom-full left-0 z-30 mb-1.5 w-72 overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-[0_16px_40px_-16px_rgba(27,23,18,0.45)]" role="listbox" aria-label={label}>
+        <div className={`absolute bottom-full z-30 mb-1.5 w-72 overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-[0_16px_40px_-16px_rgba(27,23,18,0.45)] ${toRight ? 'left-0' : 'right-0'}`} role="listbox" aria-label={label}>
           <p className="border-b border-zinc-100 px-3 pb-1.5 pt-2 text-[10px] font-semibold uppercase tracking-widest text-zinc-400">{label}</p>
           {choices.length > 10 ? (
             <input
@@ -492,7 +497,8 @@ export function Composer({
           className={`block w-full resize-none bg-transparent px-4 pt-3 text-[14px] leading-relaxed text-darkDelegation outline-none placeholder:text-zinc-400 ${big ? 'min-h-[5.5rem]' : 'min-h-[2.75rem]'}`}
           data-chat-input
         />
-        <div className="flex items-center gap-0.5 px-2 pb-2">
+        {/* Beside the browser the chat is narrow: what does not fit goes to a second line, where the send button was past the window's edge (26 December). */}
+        <div className="flex flex-wrap items-center gap-x-0.5 gap-y-1 px-2 pb-2" data-chat-bar>
           <ChipSelect
             label={t('chat.chip.cli')}
             value={cli ?? ''}

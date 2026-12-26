@@ -10,6 +10,11 @@
 // is written to FAKE_AGENT_LOG, when set, as one JSON line. With FAKE_AGENT_GATE
 // set, "kapı" holds the leave it asks until a file is at that path (and takes
 // it away): the end-to-end run asks while the person is in another view.
+//
+// With FAKE_ACP_HTTP set it takes MCP servers at an address, as OpenCode, Gemini CLI and Qwen Code do: "aç <address>"
+// opens the page with Pyn's browser. "komut" takes a step of its own, a shell command, unasked - after OpenCode's
+// plugins, loaded as OpenCode loads them from OPENCODE_CONFIG_CONTENT, were told of it, when there are any; "kural" has
+// the person's own rule ask for it too. FAKE_ACP_NO_PLUGIN: an OpenCode whose plugin does not load.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -29,6 +34,34 @@ const ask = (method, params) =>
     waiting.set(id, resolve);
     send({ jsonrpc: '2.0', id, method, params });
   });
+
+const config = process.env.OPENCODE_CONFIG_CONTENT ? JSON.parse(process.env.OPENCODE_CONFIG_CONTENT) : {};
+const hooks = [];
+const plugins = (async () => {
+  if (process.env.FAKE_ACP_NO_PLUGIN) return;
+  for (const file of config.plugin ?? []) for (const made of Object.values(await import(file))) hooks.push(await made({}));
+})();
+/** A step of the tool's own, its plugins told of it first, as OpenCode does: one that throws refuses it. */
+const step = async (tool, sessionID, callID, args) => {
+  const output = { args };
+  for (const hook of hooks) await hook['tool.execute.before']?.({ tool, sessionID, callID }, output);
+  return output.args;
+};
+/** One call of the browser's MCP server, at the address the session or the settings gave. */
+async function browse(session, callID, name, args) {
+  const named = config.mcp?.['pyn-browser'];
+  const given = session.servers.find((one) => one.name === 'pyn-browser');
+  if (!named && !given) return 'no browser';
+  const [url, headers] = named ? [named.url, named.headers] : [given.url, Object.fromEntries(given.headers.map((one) => [one.name, one.value]))];
+  const sent = await step(`pyn-browser_${name}`, session.id, callID, args);
+  const answer = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },
+    body: JSON.stringify({ jsonrpc: '2.0', id: nextId++, method: 'tools/call', params: { name, arguments: sent, _meta: { progressToken: 1 } } }),
+  });
+  const lines = (await answer.text()).split('\n').filter((line) => line.startsWith('data: '));
+  return JSON.parse(lines.at(-1).slice(6)).result.content.map((one) => one.text ?? '').join('');
+}
 
 const optionsFor = (session) => [
   { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: session.model, options: [{ value: 'fake/a', name: 'Fake A' }, { group: 'more', name: 'More', options: [{ value: 'fake/b', name: 'Fake B' }] }] },
@@ -74,6 +107,22 @@ async function prompt(id, params) {
   const outside = path.join(path.parse(cwdAtStart).root, 'Windows', 'win.ini');
   update(sessionId, { sessionUpdate: 'tool_call', toolCallId: 'call-1', name: 'read', title: 'read', kind: 'read', status: 'pending', locations: [], rawInput: {} });
   update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: 'call-1', status: 'completed', locations: [{ path: note }, { path: outside }], content: [{ type: 'content', content: { type: 'text', text: `Read file ${note}` } }] });
+  const words = (said) => update(sessionId, { sessionUpdate: 'agent_message_chunk', messageId: 'msg-1', content: { type: 'text', text: said } });
+  const address = /aç (http\S+)/.exec(text)?.[1];
+  if (address) words(`tarayıcı: ${await browse(sessions.get(sessionId), 'call-b', 'browser_open', { url: address })}. `);
+  if (text.includes('komut')) {
+    let allowed = true;
+    try {
+      await step('bash', sessionId, 'call-k', { command: 'echo merhaba' });
+      if (text.includes('kural')) {
+        const answer = await ask('session/request_permission', { sessionId, toolCall: { toolCallId: 'call-k', title: 'echo merhaba', kind: 'execute' }, options: [{ optionId: 'once', name: 'Allow once', kind: 'allow_once' }, { optionId: 'reject', name: 'Reject', kind: 'reject_once' }] });
+        allowed = answer.outcome.optionId === 'once';
+      }
+      words(allowed ? 'komut çalıştı. ' : 'komut reddedildi. ');
+    } catch (err) {
+      words(`komut durdu: ${err.message} `);
+    }
+  }
   if (text.includes('izin')) {
     const gate = process.env.FAKE_AGENT_GATE;
     if (gate && text.includes('kapı')) {
@@ -131,9 +180,10 @@ process.stdin.on('data', (chunk) => {
       send({ jsonrpc: '2.0', id, error: { code: -32603, message: 'Internal error: could not read its settings' } });
       continue;
     }
-    if (method === 'initialize') send({ jsonrpc: '2.0', id, result: { protocolVersion: 1, agentCapabilities: { loadSession: false, sessionCapabilities: { resume: {} } }, agentInfo: { name: 'Fake', version: '1' } } });
+    // OpenCode loads its plugins before it answers.
+    if (method === 'initialize') void plugins.then(() => send({ jsonrpc: '2.0', id, result: { protocolVersion: 1, agentCapabilities: { loadSession: false, sessionCapabilities: { resume: {} }, ...(process.env.FAKE_ACP_HTTP ? { mcpCapabilities: { http: true, sse: true } } : {}) }, agentInfo: { name: 'Fake', version: '1' } } }));
     else if (method === 'session/new') {
-      const session = { id: `ses_${sessions.size + 1}`, model: 'fake/a', mode: 'build' };
+      const session = { id: `ses_${sessions.size + 1}`, model: 'fake/a', mode: 'build', servers: params.mcpServers ?? [] };
       sessions.set(session.id, session);
       send({ jsonrpc: '2.0', id, result: { sessionId: session.id, configOptions: optionsFor(session) } });
     } else if (method === 'session/resume') {
