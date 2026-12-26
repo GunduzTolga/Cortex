@@ -8,6 +8,7 @@
 
 After AvenoxBeyin 3.34.0, 3.35.0 and 3.36.0 (#2137), MIT License, Copyright (c) 2026 Avenox.
 """
+from contextlib import closing
 from pathlib import Path
 import os
 import sqlite3
@@ -76,7 +77,8 @@ class SmallGuardsTest(unittest.TestCase):
         self.assertTrue(os.path.exists(str(engine.store.database) + '-journal'))
         store = MemoryStore(self.state, self.vault, read_only=True)
         self.assertEqual([record['source'] for record in store.retrieve('zirkon planı')['records']], ['not.md'])
-        with sqlite3.connect(engine.store.database) as db:
+        # Closed, not only committed: left to the garbage collector, Windows will not delete the open file.
+        with closing(sqlite3.connect(engine.store.database)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM metadata WHERE key LIKE 'k%' AND LENGTH(value) = 4000").fetchone()[0], 0)
 
 
