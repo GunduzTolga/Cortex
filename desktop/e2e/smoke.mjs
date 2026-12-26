@@ -561,7 +561,7 @@ const windowAlone = await page.evaluate(async () => {
   });
   return { node: typeof require + typeof process, bridge: Object.keys(window.cortex).sort(), fetched, image, opened: window.open('https://example.com/') === null };
 });
-check('the page has no node in it, and only the bridge', windowAlone.node === 'undefinedundefined' && windowAlone.bridge.join(',') === 'bootstrap,browserLink,browserPanel,chat,dailyWork,github,hermes,mcp,meeting,notes,office,on,settings,setup,tailnet,telegram,update,vault,vaultSync,voiceCall');
+check('the page has no node in it, and only the bridge', windowAlone.node === 'undefinedundefined' && windowAlone.bridge.join(',') === 'bootstrap,browserLink,browserPanel,chat,dailyWork,github,hermes,mcp,meeting,notes,office,on,rehearsal,settings,setup,tailnet,telegram,update,vault,vaultSync,voiceCall');
 check('it reaches nothing on the network: no request, no image', windowAlone.fetched === 'blocked' && windowAlone.image === 'blocked');
 check('and opens no window of its own', windowAlone.opened && app.windows().length === 1);
 
@@ -838,6 +838,22 @@ const clearToasts = async () => {
 };
 const draft = (name) => vaultNote(`Drafts/${name}`);
 const keptAside = (title) => fs.readdirSync(vaultNote('Drafts')).find((name) => new RegExp(`^${title} \\((conflict|çakışma) \\d{4}-\\d\\d-\\d\\d \\d\\d\\.\\d\\d\\)\\.md$`).test(name));
+
+// The list drawn under a pointer that rests does not take the choice from the best match; the pointer moved does.
+await page.keyboard.press('Control+o');
+const secondRow = await notesView.locator('[data-switch-at="1"]').boundingBox();
+await page.keyboard.press('Escape');
+await page.mouse.move(secondRow.x + 60, secondRow.y + secondRow.height / 2);
+await page.keyboard.press('Control+o');
+await notesView.locator('[data-switch-at="1"]').waitFor();
+await page.waitForTimeout(400);
+const chosenRow = () => notesView.locator('[data-switch-chosen]').first().getAttribute('data-switch-at');
+const restingChose = await chosenRow();
+await page.mouse.move(secondRow.x + 64, secondRow.y + secondRow.height / 2, { steps: 2 });
+const movedChose = await chosenRow();
+await page.keyboard.press('Escape');
+await page.mouse.move(4, 4);
+check('in the quick switcher Enter is the best match’s while the pointer rests over the list, and the pointer’s once it is moved', restingChose === '0' && movedChose === '1', `${restingChose}, ${movedChose}`);
 
 // Typed just after a save, while the index is still built again with the time before it (desktop-ui-1).
 await openNote('E2E Race', 'Drafts/E2E Race.md');

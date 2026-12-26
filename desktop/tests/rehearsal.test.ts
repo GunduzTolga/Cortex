@@ -94,7 +94,8 @@ test('the microphone is held as soon as the helper runs, its sound given, what i
     while (!events.some((one) => one.type === type)) await new Promise<void>((done) => (told = done));
   };
   try {
-    const one = new Rehearsal({ command: process.execPath, args: [HELPER], cwd: dir, env: { ...process.env, REHEARSAL_LOG: log } }, mic.microphone, (event) => {
+    // Not started in the folder: Windows keeps a running program's folder, and rmSync does not wait for one in use.
+    const one = new Rehearsal({ command: process.execPath, args: [HELPER], cwd: process.cwd(), env: { ...process.env, REHEARSAL_LOG: log } }, mic.microphone, (event) => {
       events.push(event);
       told();
     });

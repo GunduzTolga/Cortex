@@ -195,9 +195,10 @@ function helperRun(env: Record<string, string> = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-sesli-'));
   const log = path.join(dir, 'helper.log');
   const events: VoiceCallEvent[] = [];
-  const launch = { command: process.execPath, args: [HELPER], cwd: dir, env: { ...process.env, FAKE_VOICE_LOG: log, ...env } };
+  const launch = { command: process.execPath, args: [HELPER], cwd: process.cwd(), env: { ...process.env, FAKE_VOICE_LOG: log, ...env } };
   const logged = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : []);
-  // On Windows the folder cannot go while the helper, started in it, is still on its way out (EBUSY): tried again.
+  // The helper is not started in the folder: Windows keeps a running program's folder, and rmSync throws at once for one
+  // in use (EBUSY), its retries being for a folder that is not empty yet.
   return { dir, events, launch, logged, cleanup: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }) };
 }
 
