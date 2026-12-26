@@ -55,29 +55,39 @@ def _read_only(path):
         return False
 
 
-def _safe_replace(source, destination):
+# Seconds between the attempts at a file another program holds; under one second in all.
+WAITS = (0.015, 0.03, 0.06, 0.12, 0.24, 0.48)
+
+
+def _can_be_held():
+    return os.name == 'nt'
+
+
+def _safe_replace(source, destination, recheck=None):
     """os.replace with the retries of _retry_sharing."""
-    _retry_sharing(os.replace, source, destination)
+    _retry_sharing(os.replace, source, destination, recheck)
 
 
-def _retry_sharing(operation, source, destination):
-    """A rename, retried briefly only for a Windows sharing violation.
+def _retry_sharing(operation, source, destination, recheck=None):
+    """A rename, retried for up to a second only for a Windows sharing violation.
 
-    An antivirus scan, the search indexer or an editor can hold the target open for a few
-    milliseconds there (WinError 5/32/33): four retries, 225 ms in all. A POSIX
-    PermissionError is a real EACCES/EPERM and is raised at once, as is any other error and
-    WinError 5 for a read-only target, which no wait will lift (#230).
+    An antivirus scan, OneDrive, the search indexer or an editor can hold the target open for a
+    moment there (WinError 5/32/33). A POSIX PermissionError is a real EACCES/EPERM and is raised at
+    once, as is any other error and WinError 5 for a read-only target, which no wait will lift (#230).
+    A caller that looked at the file before it asked passes `recheck`, which looks again after each
+    wait and raises when somebody saved meanwhile.
+    The longer wait and recheck after AvenoxBeyin 3.37.0, MIT License, Copyright (c) 2026 Avenox.
     """
-    attempts = 5 if os.name == 'nt' else 1
-    for attempt in range(attempts):
+    for wait in (*WAITS, None) if _can_be_held() else (None,):
         try:
             operation(source, destination)
             return
         except PermissionError as exc:
-            if (attempt == attempts - 1 or getattr(exc, 'winerror', None) not in (5, 32, 33)
-                    or _read_only(destination)):
+            if wait is None or getattr(exc, 'winerror', None) not in (5, 32, 33) or _read_only(destination):
                 raise
-            time.sleep(0.015 * (2 ** attempt))
+        time.sleep(wait)
+        if recheck is not None:
+            recheck()
 
 
 def as_on_disk(root, source, names=os.listdir, same=os.path.samefile):
@@ -133,9 +143,9 @@ def publish_new(staged, path):
             pass  # published; the caller's cleanup tries this name again
 
 
-def atomic(path, text, *, new=False):
+def atomic(path, text, *, new=False, recheck=None):
     """Write text through a temporary file. With new, a file that appeared under the name since the
-    caller's check is kept and the write raises FileExistsError."""
+    caller's check is kept and the write raises FileExistsError. recheck: see _retry_sharing."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(prefix='.beyin-', dir=path.parent)
@@ -144,7 +154,7 @@ def atomic(path, text, *, new=False):
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        (publish_new if new else _safe_replace)(name, path)
+        publish_new(name, path) if new else _safe_replace(name, path, recheck)
         try:
             directory = os.open(path.parent, os.O_RDONLY)
             try:
@@ -1744,11 +1754,14 @@ class SyncEngine:
             intent['event'] = event
         atomic(entry, _json(intent))
         try:
-            # Checked again with the entry in place: an editor that saved in between keeps its bytes.
-            if current() != old_hash:
-                raise RevisionConflict('source changed before replace')
+            # Checked again with the entry in place, and after every wait for a held file: an editor
+            # that saved in between keeps its bytes.
+            def unchanged():
+                if current() != old_hash:
+                    raise RevisionConflict('source changed before replace')
+            unchanged()
             try:
-                atomic(path, content, new=old_hash is None)
+                atomic(path, content, new=old_hash is None, recheck=unchanged)
             except FileExistsError as exc:
                 raise RevisionConflict('source changed before replace') from exc
         except Exception:

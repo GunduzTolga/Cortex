@@ -504,8 +504,10 @@ def _apply(engine, request, committed):
                 os.fsync(out.fileno())
             path = source_path(engine, source)
             _refuse_tracked_view(engine, path.relative_to(engine.root).as_posix())
-            if _bytes(path) != raw:
-                raise NoteConflict('external edit detected before replace; source preserved')
+            def unchanged():
+                if _bytes(path) != raw:
+                    raise NoteConflict('external edit detected before replace; source preserved')
+            unchanged()
             details = {'source': source, 'written_sha256': _hash(updated),
                        'backup': backup.relative_to(engine.root).as_posix() if backup else None}
             if raw is None:
@@ -514,7 +516,7 @@ def _apply(engine, request, committed):
                 except FileExistsError as exc:
                     raise NoteConflict('external edit detected before replace; source preserved') from exc
             else:
-                _safe_replace(temporary, path)
+                _safe_replace(temporary, path, unchanged)  # looks again after a wait for a held file
             committed.update(details)
         finally:
             if os.path.exists(temporary):

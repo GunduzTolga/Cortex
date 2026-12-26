@@ -293,7 +293,8 @@ def _atomic_text(path, text, prefix='.yakala-'):
         stream = os.fdopen(fd, 'w', encoding='utf-8', newline='\n')
         with stream:
             stream.write(text)
-        os.replace(temporary, path)
+        from beyin_v3_sync import _safe_replace  # waits for a file OneDrive or a scanner holds
+        _safe_replace(temporary, path)
     finally:
         if stream is None:
             os.close(fd)
