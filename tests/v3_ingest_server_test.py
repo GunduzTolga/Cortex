@@ -177,6 +177,13 @@ class IngestServerTest(unittest.TestCase):
     def test_non_loopback_requires_auth_and_scalars_are_strings(self):
         with self.assertRaises(ValueError):
             ingest_server.create_server(self.vault, host='0.0.0.0', port=0)
+
+    def test_opening_it_does_not_look_the_computers_name_up_on_the_network(self):
+        # From AvenoxBeyin 3.37.0, MIT License, Copyright (c) 2026 Avenox: some networks answer after 30 s.
+        from unittest.mock import patch
+        with patch('socket.getfqdn', side_effect=AssertionError('name lookup')):
+            server = ingest_server.create_server(self.vault, port=0)
+        server.server_close()
         from beyin_v3_sync import parse
         target, _ = ingest_server.save_capture(self.vault, {'text': 'capture', 'source': r'\evil: true', 'url': 'false'})
         fields, _ = parse(target.read_text())
