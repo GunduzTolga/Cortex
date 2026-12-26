@@ -18,7 +18,8 @@ import unicodedata
 # the bare word, so those endings are listed too; the name must still end there (SECRET_KEY_ID stays).
 # From AvenoxBeyin 3.19.0 (#1019) and 3.20.0 (#1023, #1025), MIT License, Copyright (c) 2026 Avenox.
 # clientSecret, ENCRYPTION_KEY, SIGNING_KEY, masterKey and the Turkish parola, parolası, şifre and
-# şifrem follow the same value rules; a longer word (şifreniz, parolalar) is not the name. Azure
+# şifrem follow the same value rules; a longer word (şifreler, parolasız) is not the name, and the other
+# possessives (şifresi, şifreniz) have the rules of _OTHER_NAME below. Azure
 # connection strings hold AccountKey= and SharedAccessKey=; SharedAccessKeyName, which names the
 # policy, stays text. A camelCase prefix needs no underscore: an upper-case letter marks the seam
 # (authToken, dbPassword, stripeSecretKey). The seam is case-sensitive, so tokenizer, maxTokens and
@@ -150,8 +151,9 @@ _LITERAL_VALUE = (r'(?P<value>(?!\[REDACTED\])(?:'
 # when what follows is one word: in lower case and under 16 letters, or with a Turkish letter in it, as
 # no generated token has one. A digit, mixed case, a longer run, a quoted label or value ("token": "..."),
 # an assignment (token=), TOKEN: and every other name (access_token, GITHUB_TOKEN) mask as before.
+# A count grouped with dots as Turkish writes it ("Toplam token: 12.500.000") is no token either (3.37.0).
 _PROSE_TOKEN = (r"""(?!\\{0,8}["\']?(?-i:[Tt]oken)[ \t]*:(?:\s|\\{1,8}[nrt])*"""
-                r"""(?-i:[a-z]{1,15}|(?=[a-zA-Z]{0,60}[çğıöşüÇĞİÖŞÜ])[^\W\d_]{1,60}|\{[^\W\d][^{}\s\d]{0,60}\})"""
+                r"""(?-i:[0-9]{1,3}(?:\.[0-9]{3})+|[a-z]{1,15}|(?=[a-zA-Z]{0,60}[çğıöşüÇĞİÖŞÜ])[^\W\d_]{1,60}|\{[^\W\d][^{}\s\d]{0,60}\})"""
                 + _EMPTY_END + ")")
 
 # The left boundary is case-sensitive ASCII: under (?i) the class would also match İ, ı and the
@@ -184,18 +186,49 @@ _LABEL_MARKS = r"(?:[*_~\x60]{1,6}(?:==(?!=))?|==(?!=)[*_~\x60]{0,6})"
 # After = a backtick opens or closes code ("`API_KEY=` gerekli"), so only emphasis closes a label there;
 # after : it closes one that a backtick opened.
 _EMPHASIS_MARKS = r"(?:[*_~]{1,3}(?:==(?!=))?|==(?!=)[*_~]{0,3})"
+# The other labels people write in notes: a Turkish possessive (Wi-Fi şifresi, şifreniz, parolamız), API
+# anahtarı and its kin, token'ı, passphrase. They describe a field as often as they fill it, so their
+# value goes through the check of a marked label. A plural (şifreler) introduces a list and stays text.
+# From AvenoxBeyin 3.19.0, MIT License, Copyright (c) 2026 Avenox.
+_POSSESSIVE = r"(?:lar[ıi]|[ıi](?:m[ıi]z|n[ıi]z|m|n)?)"
+_OTHER_NAME = (r"(?:(?:parola|şifre|sifre)(?:s[ıi]|m[ıi]z|n[ıi]z|n)|(?:api|erişim|erisim|gizli|özel|ozel)[ _-]?anahtar(?:"
+               + _POSSESSIVE + r")?|token['\u2019]?" + _POSSESSIVE + r"|pass[_ -]?phrase)(?![^\W_])")
+_LABEL_NAME = "(?:" + _SECRET_NAME + "|" + _OTHER_NAME + ")"
 _SEPARATOR_MARKS = (r"(?:(?(tick):" + _LABEL_MARKS + "|:" + _EMPHASIS_MARKS + ")|=(?!=)" + _EMPHASIS_MARKS
                     + r")(?=\s|(?-i:\\{1,8}[nrt]))")
 _MARKED_ASSIGNMENT = re.compile(
-    r"""(?i)(?-i:(?<![a-zA-Z0-9_]))(?P<tick>(?<=\x60))?(?=\w)""" + _SECRET_NAME
+    r"""(?i)(?-i:(?<![a-zA-Z0-9_]))(?P<tick>(?<=\x60))?(?=\w)""" + _LABEL_NAME
     + r"""(?:(?![*~]=)""" + _LABEL_MARKS + _BLANK + r"""*(?:""" + _SEPARATOR_MARKS + r"""|:=|=>|[:=])|"""
     + _BLANK + "*" + _SEPARATOR_MARKS + ")" + _MARKED_GAP + r"""(?P<value>""" + _SECRET_VALUE + r""")""")
-# A Markdown table row: a cell that is only a label, then a cell that is only a value (| api_key | V |,
-# | **şifre** | `V` |). The label needs its leading pipe. A table often explains its fields instead of
+_OTHER_ASSIGNMENT = re.compile(
+    r"""(?i)(?-i:(?<![a-zA-Z0-9_]))(?=[aegöopsşt])""" + _OTHER_NAME + r"""(?:\\{0,8}["'])?""" + _BLANK + r"""*(?::=|=>|[:=])"""
+    + _MARKED_GAP + r"""(?P<value>""" + _SECRET_VALUE + r""")""")
+# A short qualifier may stand between the label and the separator ("Şifre (misafir): V", "Şifre 2: V"),
+# and an Obsidian Dataview field has two colons ("şifre:: V"). name(args): and Token::Name are code, so a
+# space stands before the qualifier and after the two colons. Such a label describes its field more often
+# (_qualified_value_is_not_secret).
+# From AvenoxBeyin 3.38.0, MIT License, Copyright (c) 2026 Avenox.
+_FIELD_COLONS = "::(?=" + _BLANK + ")"
+_QUALIFIER = _BLANK + r"+(?:\([^()\r\n]{1,40}\)|\[[^\[\]\r\n]{1,40}\]|#?[0-9]{1,2})"
+_QUALIFIED_ASSIGNMENT = re.compile(
+    r"""(?i)(?-i:(?<![a-zA-Z0-9_]))(?=\w)""" + _LABEL_NAME + "(?:" + _LABEL_MARKS + ")?(?:" + _FIELD_COLONS + "|" + _QUALIFIER
+    + r"[*_~\x60]{0,6}" + _BLANK + r"*(?::=|=>|" + _FIELD_COLONS + r"|[:=][*_~\x60]{0,6}(?=\s|(?-i:\\{1,8}[nrt]))|[:=]))" + _MARKED_GAP
+    + r"""(?P<value>""" + _SECRET_VALUE + r""")""")
+# One label for a user name and a password ("Kullanıcı adı / şifre: ahmet / V", "username and password:
+# ahmet V"): the rules above take the first word behind it. Only the password is masked here.
+_LOGIN_PAIR = re.compile(
+    r"""(?i)(?-i:(?<![a-zA-Z0-9_]))(?:kullan[ıi]c[ıi]|user[ _-]?name|user|login|e-?(?:posta|mail)|mail|hesap)"""
+    r"""(?:[ ]ad(?:[ıi]|res[ıi]))?(?:""" + _BLANK + "*[/&+,|\u2013-]" + _BLANK + "*|" + _BLANK + "+(?:ve|and|ile)" + _BLANK + "+)"
+    r"""(?:(?:şifre|sifre|parola)(?:s[ıi]|n[ıi]z|m|n)?|pass(?:word|wd)?|pwd)[*_~\x60"'\\]{0,6}(?:""" + _QUALIFIER + r""")?"""
+    r"""[*_~\x60"'\\]{0,6}""" + _BLANK + r"""*(?:::|:=|=>|:|=(?!=))[*_~]{0,3}""" + _BLANK + r"""*(?:(?:\r\n?|\n)""" + _BLANK
+    + r"""*)?["'\x60*]{0,4}[^\s"'\x60,;|]{1,80}["'\x60*]{0,4}(?:""" + _BLANK + "*[,;|]" + _BLANK + "*|" + _BLANK
+    + r"+(?:(?:[/&\u2013\u2014-]|ve|and|ile)" + _BLANK + "+|/)?|/" + _BLANK + "+)" + r"""(?P<value>""" + _SECRET_VALUE + r""")""")
+# A Markdown table row: a cell that ends in a label, then a cell that is only a value (| api_key | V |,
+# | **şifre** | `V` |, | Wi-Fi şifresi | V |). The label needs its leading pipe. A table often explains its fields instead of
 # filling them, so the value cell has to look like a credential (_table_value_is_not_secret). A pipe
 # inside the cell is escaped.
 _TABLE_ROW = re.compile(
-    r"""(?i)(?<!\\)\|""" + _BLANK + r"""*[*_~\x60]{0,6}(?-i:(?<![a-zA-Z0-9_]))(?=\w)""" + _SECRET_NAME
+    r"""(?i)(?<!\\)\|""" + _BLANK + r"""*[*_~\x60]{0,6}(?:[^|\r\n\\]{1,40}[ ])?(?-i:(?<![a-zA-Z0-9_]))(?=\w)""" + _LABEL_NAME
     + r"""[*_~\x60]{0,6}:?[*_~\x60]{0,6}""" + _BLANK + r"""*\|""" + _BLANK
     + r"""*(?P<value>(?:\\{1,8}\||(?!\\{1,8}(?-i:[nrt]))[^|\s]){8,512})(?=""" + _BLANK
     + r"""*(?:\||\r|\n|\Z|(?-i:\\{1,8}[nr])))""")
@@ -289,6 +322,7 @@ BUILTIN_PATTERNS = (
     # An Azure SAS URL carries its HMAC as sig=; a signature is at least 16 characters, so sig=short
     # stays text. The mask stops at the end of the encoded signature, so a fragment or markup stays.
     re.compile(r"""(?i)(?<=[?&])sig=[^&\s#<>"'\x60)]{16,}"""),
+    _LOGIN_PAIR,  # before the next one, which would take the user name and break the pair
     _ASSIGNMENT,
     _XML_SECRET,
     _CURL_USER,
@@ -421,6 +455,8 @@ BUILTIN_PATTERNS = (
     _prefixed(r"sb_secret_", r"[A-Za-z0-9_-]{20,100}(?![A-Za-z0-9_-])"),
     # Last: a value taken here must not hide the first word of a form above ("**secret**: x/Bearer ...").
     _MARKED_ASSIGNMENT,
+    _OTHER_ASSIGNMENT,
+    _QUALIFIED_ASSIGNMENT,
     _TABLE_ROW,
 )
 
@@ -635,6 +671,18 @@ def _marked_value_is_not_secret(value):
             or _WEB_ADDRESS.match(text) is not None or _is_template(text) or _is_template(line.strip('*_~"\'\x60\\')))
 
 
+_COUNT_OR_DATE = re.compile(r"[0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{1,2}([./-])[0-9]{1,2}\1[0-9]{2,4}|[0-9]{4}-[0-9]{2}-[0-9]{2}(?:T[0-9:]+)?")
+
+
+def _qualified_value_is_not_secret(value):
+    """True when what follows a label with a qualifier, or a login label, is not a credential: beside the
+    check above it needs a digit, or is a run of 16 or more lower-case letters. "Şifre (en az 8 karakter):
+    kullanıcı/yönetici belirler", a date and a count stay text."""
+    text = re.split(r"\\{1,8}[nrt]", value, maxsplit=1)[0].strip(' .,;:!?()[]}*_~"\'\x60\\')
+    return (_marked_value_is_not_secret(value) or _COUNT_OR_DATE.fullmatch(text) is not None
+            or not any(map(str.isdigit, text)) and re.fullmatch("[a-z]{16,}", text) is None)
+
+
 def _table_value_is_not_secret(value):
     """True when a table cell beside a label explains the field instead of holding its value.
 
@@ -660,7 +708,9 @@ def _table_value_is_not_secret(value):
 
 # Patterns that mask only their value group pass it through a check first.
 _VALUE_CHECKS = {_XML_SECRET: _xml_value_is_not_secret, _CURL_USER: _curl_value_is_not_secret,
-                 _MARKED_ASSIGNMENT: _marked_value_is_not_secret, _TABLE_ROW: _table_value_is_not_secret}
+                 _MARKED_ASSIGNMENT: _marked_value_is_not_secret, _OTHER_ASSIGNMENT: _marked_value_is_not_secret,
+                 _QUALIFIED_ASSIGNMENT: _qualified_value_is_not_secret, _LOGIN_PAIR: _qualified_value_is_not_secret,
+                 _TABLE_ROW: _table_value_is_not_secret}
 
 # From AvenoxBeyin 3.19.0 (#1019, #1171), MIT License, Copyright (c) 2026 Avenox.
 # A note line such as "Şifre: değiştirilmedi." reports the state of a password; it holds none. A
