@@ -271,6 +271,25 @@ def _mapping_value(sub_key, value):
     return parsed
 
 
+def _nested_remote_no(metadata):
+    """Whether a key below another one keeps the note here: `meta:` then `Remote-Allowed: false`.
+
+    Unlike a repository's `private: true`, that name can only speak of this note. The exact
+    lowercase key is refused above in YAML (#179); any other spelling was ignored without a word.
+    From AvenoxBeyin 3.34.0, MIT License, Copyright (c) 2026 Avenox.
+    """
+    waiting = [value for value in metadata.values() if isinstance(value, (dict, list))]
+    while waiting:
+        item = waiting.pop()
+        if isinstance(item, dict):
+            if any(_remote_key(key) == 'remote_allowed' and value is not None and value is not True
+                   for key, value in item.items()):
+                return True
+            item = item.values()
+        waiting.extend(value for value in item if isinstance(value, (dict, list)))
+    return False
+
+
 # A top-level property name. Python's Unicode-aware word class lets localized Obsidian property
 # names start with a letter while still rejecting digits/punctuation. Obsidian also allows
 # spaces inside a name ("Due date", "Date created"), and other tools quote the name.
@@ -289,7 +308,7 @@ def _frontmatter(text):
 
 
 # From AvenoxBeyin 3.19.0 (#963), MIT License, Copyright (c) 2026 Avenox.
-from beyin_v3 import header_lines_wish, header_marks_private, normalize_privacy_metadata, unread_privacy_wish  # noqa: E402
+from beyin_v3 import _remote_key, header_lines_wish, header_marks_private, normalize_privacy_metadata, unread_privacy_wish  # noqa: E402
 
 
 def parse(text):
@@ -304,6 +323,9 @@ def parse(text):
     """
     pairs = []
     metadata, body = _parse_frontmatter(text, pairs)
+    if _nested_remote_no(metadata):
+        metadata['remote_allowed'] = False
+        pairs = [*pairs, ('remote_allowed', False)] if pairs else pairs
     return normalize_privacy_metadata(metadata, pairs or None, keep_unknown=True)[0], body
 
 
@@ -407,6 +429,11 @@ def render(metadata, body):
 # project scopes a note without its project field joins every other project's scope.
 _GATE_LIKE = re.compile(r'''(?<![\w-])["']?(?:visibility|trust|trusted|remote_allowed|status|kind|generated|project)["']?[ \t]*:''',
                         re.IGNORECASE)
+
+
+# The keys of normalize_remote_flags that _GATE_LIKE does not hold, whatever their value: a note whose
+# header could not be read stays in memory on this computer and is not sent to the remote advisor.
+_REMOTE_LIKE = re.compile(r'''(?<![\w-])["']?(?:remote[ \t_-]*allowed|sens[iıİ]t[iıİ]v[iıİ]ty)["']?[ \t]*:''', re.IGNORECASE)
 
 
 def body_without_metadata(text):
@@ -1098,7 +1125,9 @@ class SyncEngine:
                         body = body_without_metadata(text)
                         if body is None:
                             raise
-                        metadata, ignored = {}, True
+                        # The rest of the header is lost; a word on remote sending in it is not.
+                        metadata = {'remote_allowed': False} if _REMOTE_LIKE.search(''.join(_frontmatter(text)[0])) else {}
+                        ignored = True
                         wish = header_lines_wish(_frontmatter(text)[0])
                     else:
                         wish = unread_privacy_wish(metadata)

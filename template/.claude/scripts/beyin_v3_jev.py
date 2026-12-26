@@ -6,7 +6,7 @@ import time
 
 import beyin_v3_jev_client as client
 from beyin_v3_secrets import redact
-from beyin_v3 import effective_visibility, pack_context
+from beyin_v3 import effective_visibility, normalize_remote_flags, pack_context
 
 
 def _strings(value):
@@ -49,8 +49,11 @@ def _clear(advice, code):
 def remote_allowed(record):
     """Local-only is a data policy, not a lower ranking or permission to send a title."""
     # `private: true`, a private tag or an unknown visibility keep a note home too (#963).
-    return (effective_visibility(record) in ('public', 'internal') and record.get('remote_allowed', True) is True
-            and record.get('sensitivity', 'internal') in ('public', 'internal', 'normal'))
+    if not isinstance(record, dict):
+        return False
+    flags = normalize_remote_flags(record)  # a row indexed by an earlier version can hold `Remote-Allowed`
+    return (effective_visibility(record) in ('public', 'internal') and flags.get('remote_allowed', True) is True
+            and flags.get('sensitivity', 'internal') in ('public', 'internal', 'normal'))
 
 
 def _signature(records):

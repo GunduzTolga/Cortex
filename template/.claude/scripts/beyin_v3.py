@@ -81,6 +81,48 @@ def _privacy_name(key):
     return re.sub(r"[\s_-]+", "", _fold_privacy_token(key))
 
 
+# The values that leave a note open to the remote advisor; anything else under the key restricts.
+_REMOTE_OPEN = {"remote_allowed": (True,), "sensitivity": ("public", "internal", "normal")}
+
+
+@functools.lru_cache(maxsize=4096)
+def _remote_key(key):
+    """'remote_allowed' or 'sensitivity' as the key names it, else ''.
+
+    `remote_allowed` counts in any letter case with any word separator (`Remote-Allowed`,
+    `remoteAllowed`); `sensitivity` is one word, so `sensi-tivity` stays a property of its own.
+    """
+    return ("remote_allowed" if _privacy_name(key) == "remoteallowed" else
+            "sensitivity" if _fold_privacy_token(key) == "sensitivity" else "")
+
+
+def normalize_remote_flags(metadata, pairs=None):
+    """The metadata with one lowercase `remote_allowed` / `sensitivity`; a restricting value wins.
+
+    A header without another spelling of the two, or one written twice, comes back as the same
+    object. Only the key folds: a value means what it means under the lowercase key.
+    From AvenoxBeyin 3.33.0 and 3.34.0 (#1784), MIT License, Copyright (c) 2026 Avenox.
+    """
+    entries = list(metadata.items()) if pairs is None else pairs
+    for field, allowed in _REMOTE_OPEN.items():
+        found = [(key, value) for key, value in entries if _remote_key(key) == field]
+        if not found or (len(found) == 1 and found[0][0] == field):
+            continue
+        # The type too: 1 == True, but `remote_allowed: 1` does not open a note.
+        closed = [value for _, value in found if type(value) is not type(allowed[0]) or value not in allowed]
+        value = closed[0] if closed else found[0][1]
+        if closed and field == "remote_allowed" and (len(found) > 1 or value is None):
+            value = False  # two answers that differ, or none, are a plain no
+        result = {}
+        for key, old in metadata.items():
+            if _remote_key(key) != field:
+                result[key] = old
+            else:
+                result.setdefault(field, value)
+        metadata = result
+    return metadata
+
+
 def _visibility_word(value):
     """public, internal or private as `visibility` names it (`Private`, `gizli`, `özel`), else None."""
     folded = _fold_privacy_token(value)
@@ -181,8 +223,9 @@ def normalize_privacy_metadata(metadata, pairs=None, keep_unknown=False):
     """(metadata, problem): frontmatter with one lowercase `visibility` the rule above decided.
 
     `pairs` are the header's own (key, value) pairs when it may repeat a key (JSON keeps the
-    last one), so `{"private": true, "private": false}` still counts. Metadata without a
-    visibility key in another spelling, a flag or a private tag comes back as the same object,
+    last one), so `{"private": true, "private": false}` still counts. The remote-sending keys
+    settle here too (normalize_remote_flags). Metadata without a visibility or remote key in
+    another spelling, a flag or a private tag comes back as the same object,
     so a note that never used them reads and renders exactly as before. Otherwise the first
     visibility key becomes the lowercase one in its place, or one is added at the end; every
     other key stays. The problem ('unknown' or 'conflict') is for writers that refuse it. With
@@ -192,6 +235,7 @@ def normalize_privacy_metadata(metadata, pairs=None, keep_unknown=False):
     if not isinstance(metadata, dict):
         return metadata, None
     entries = list(pairs) if pairs is not None else list(metadata.items())
+    metadata = normalize_remote_flags(metadata, entries)
     visibility, problem, marked = _privacy_scan(entries)
     if marked:
         visibility = "private"
