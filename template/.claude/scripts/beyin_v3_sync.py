@@ -323,10 +323,35 @@ def parse(text):
     """
     pairs = []
     metadata, body = _parse_frontmatter(text, pairs)
+    metadata = _typed_fields(metadata)
     if _nested_remote_no(metadata):
         metadata['remote_allowed'] = False
         pairs = [*pairs, ('remote_allowed', False)] if pairs else pairs
     return normalize_privacy_metadata(metadata, pairs or None, keep_unknown=True)[0], body
+
+
+# Text fields Obsidian may hold as a list property: `status: [aktif]` says `aktif`, `project: []` nothing.
+_ONE_VALUE_FIELDS = ('project', 'kind', 'status', 'updated_at')
+
+
+def _typed_fields(metadata):
+    """The metadata with ids and plain fields as text, or the same object when they already are.
+
+    `id: 202300005` is a number to YAML and JSON and a name to the person who numbers notes, and so is
+    `project: 2026`. They are read as their digits, in `supersedes` too, so the number and its quoted
+    form name one note. A one-item list in a text field is its item.
+    From AvenoxBeyin 3.37.0, MIT License, Copyright (c) 2026 Avenox.
+    """
+    changes = {}
+    for field in ('id', 'supersedes', *_ONE_VALUE_FIELDS):
+        value = metadata.get(field)
+        if field in _ONE_VALUE_FIELDS and isinstance(value, list) and len(value) < 2:
+            value = changes[field] = value[0] if value else None
+        if type(value) is int:
+            changes[field] = str(value)
+        elif field == 'supersedes' and isinstance(value, list) and any(type(item) is int for item in value):
+            changes[field] = [str(item) if type(item) is int else item for item in value]
+    return dict(metadata, **changes) if changes else metadata
 
 
 def _top_level_pairs(found):
@@ -1136,8 +1161,10 @@ class SyncEngine:
                     if metadata.get('kind') == 'receipt' or metadata.get('generated') is True:
                         continue
                     record = dict(metadata, source=relative, text=body)
-                    record.setdefault('id', 'md-' + _hash(relative)[:24])
-                    record.setdefault('kind', 'note')
+                    if record.get('id') is None:  # missing, or a property nobody filled in
+                        record['id'] = 'md-' + _hash(relative)[:24]
+                    if record.get('kind') is None:
+                        record['kind'] = 'note'
                     if ignored:
                         # Kept in the record, so a warm sync that does not reread the source still lists it.
                         record['metadata_ignored'] = True

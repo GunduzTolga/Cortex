@@ -848,8 +848,9 @@ class SourceSyncTest(unittest.TestCase):
         source = self.vault / 'invalid.md'
         for field in ('id', 'kind', 'status', 'project', 'updated_at', 'revision', 'visibility', 'facts', 'supersedes'):
             for value in ('', '[public, internal]', '\n  - public\n  - internal'):
-                # Supersedes explicitly accepts a sequence of record IDs.
-                if field == 'supersedes' and value:
+                # Supersedes explicitly accepts a sequence of record IDs. A property left empty is not
+                # there (v3_property_values_test); an empty visibility alone still keeps the note out.
+                if (field == 'supersedes' and value) or (field != 'visibility' and not value):
                     continue
                 with self.subTest(field=field, value=value):
                     source.write_text('---\n' + field + ': ' + value +

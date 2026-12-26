@@ -29,6 +29,32 @@ REJECTED_AT = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::
 # Frontmatter keys other tools write instead of updated_at, in precedence order.
 RECENCY_ALIASES = ("updated", "modified", "last_modified", "date_modified")
 
+
+
+def iso_date_text(value):
+    """A written date as text that starts YYYY-MM-DD, or None.
+
+    Also reads YYYY/MM/DD, YYYYMMDD and day-first DD.MM.YYYY / DD-MM-YYYY / DD/MM/YYYY as Turkish
+    templates write it. A converted value must be a real date: month-first text such as 12/31/2026
+    is None instead of becoming 2026-31-12.
+    """
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    match = re.match(r"^(\d{4})(/?)(\d{2})\2(\d{2})(?!\d)(.*)$", text)
+    parts = (match[1], match[3], match[4], match[5]) if match else None
+    if parts is None:
+        match = re.match(r"^(\d{2})([-/.])(\d{2})\2(\d{4})(?!\d)(.*)$", text)
+        parts = (match[4], match[3], match[1], match[5]) if match else None
+    if parts is not None:
+        try:
+            datetime(int(parts[0]), int(parts[1]), int(parts[2]))
+        except ValueError:
+            return None
+        text = f"{parts[0]}-{parts[1]}-{parts[2]}{parts[3]}"
+    return text if re.match(r"^\d{4}-\d{2}-\d{2}", text) else None
+
+
 # From AvenoxBeyin 3.19.0 (#963), MIT License, Copyright (c) 2026 Avenox.
 # Who may see a note, read the way the phone app reads it (mobile/src/lib/frontmatter.ts
 # isPrivate), and fail closed: Obsidian users write `Visibility: Private`, `private: true`,
@@ -1428,26 +1454,18 @@ class MemoryStore:
             # recency tie-break is empty for every note. Non-ISO text would sort as ancient,
             # and file mtime is not a date: synced vaults rewrite it.
             for alias in RECENCY_ALIASES:
-                value = record.get(alias)
-                if isinstance(value, str):
-                    v = value.strip()
-                    # YYYY/MM/DD, or day-first DD.MM.YYYY / DD-MM-YYYY / DD/MM/YYYY as Turkish
-                    # templates write it. A converted value must be a real date: month-first text such
-                    # as 12/31/2026 stays unset instead of becoming 2026-31-12.
-                    m = re.match(r"^(\d{4})/(\d{2})/(\d{2})(.*)$", v)
-                    parts = (m[1], m[2], m[3], m[4]) if m else None
-                    if parts is None:
-                        m = re.match(r"^(\d{2})([-/.])(\d{2})\2(\d{4})(.*)$", v)
-                        parts = (m[4], m[3], m[1], m[5]) if m else None
-                    if parts is not None:
-                        try:
-                            datetime(int(parts[0]), int(parts[1]), int(parts[2]))
-                        except ValueError:
-                            continue
-                        v = f"{parts[0]}-{parts[1]}-{parts[2]}{parts[3]}"
-                    if re.match(r"^\d{4}-\d{2}-\d{2}", v):
-                        record["updated_at"] = v
-                        break
+                if (written := iso_date_text(record.get(alias))) is not None:
+                    record["updated_at"] = written
+                    break
+        elif (written := iso_date_text(current)) is not None:
+            record["updated_at"] = written  # `20.12.2026` as text sorts before every ISO date
+        if (due := iso_date_text(record.get("due_at"))) is not None:
+            record["due_at"] = due  # every reader of the index compares ISO text; the note keeps its own
+        # Obsidian writes a property nobody filled in as "project:": unset, not a wrong type.
+        # From AvenoxBeyin 3.33.0 (#1799), MIT License, Copyright (c) 2026 Avenox.
+        for field in ("project", "kind", "status", "updated_at", "facts", "revision", "supersedes"):
+            if field in record and record[field] is None:
+                del record[field]
         for field in ("project", "kind", "status", "updated_at"):
             if field in record and not isinstance(record[field], str):
                 raise ValueError(field + " must be a string")
