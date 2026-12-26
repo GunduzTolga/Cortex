@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="Sürüm 1.0.80" src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-1.0.80-FEC104">
+  <img alt="Sürüm 1.0.81" src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-1.0.81-FEC104">
   <img alt="Windows uygulaması" src="https://img.shields.io/badge/uygulama-Windows-1B1712">
   <img alt="Motor: Windows, macOS, Linux" src="https://img.shields.io/badge/motor-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-1B1712">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-1B1712">
@@ -168,7 +168,7 @@ Sen bir özelliği açmadıkça Cortex notlarını kendi başına hiçbir yere g
 
 - **Kendiliğinden yapılan ağ istekleri yalnız güncelleme içindir;** not ya da hesap bilgisi taşımaz ve ikisi de kapatılır:
   - **Hafıza motoru** asistan oturumu açılırken GitHub'a "yeni sürüm var mı?" diye sorar (günde en çok bir kez); bir şey indirmez. `beyin.py preferences --update-notifications off` kapatır.
-  - **Windows masaüstü uygulaması** açıldıktan yarım dakika sonra ve çalıştığı sürece 6 saatte bir GitHub'a sorar; yeni sürüm varsa kurulum dosyasını (yaklaşık 160 MB) sormadan arka planda indirir, hazır olunca haber verir. **Ayarlar › Hakkında › Güncellemeleri kendiliğinden indir** kapalıyken ne sorar ne indirir; yeni sürümü sürümler sayfasından kendin kurarsın.
+  - **Windows masaüstü uygulaması** açıldıktan yarım dakika sonra ve çalıştığı sürece 6 saatte bir GitHub'a sorar; yeni sürüm varsa kurulum dosyasını (yaklaşık 160 MB) sormadan arka planda indirir, hazır olunca haber verir. **Ayarlar › Hakkında › Güncellemeleri kendiliğinden indir** kapalıyken yalnız sen yanındaki **Güncellemeyi denetle**'ye basınca sorar ve indirir.
 
   Geri kalan her istek senin başlattığın ya da açtığın bir işten gelir (Yakala, sesle yazma kurulumu, terminalden güncelleme, Telegram, kasa eşitleme, günlük işler).
 - **Asıl akış:** mesajınla eşleşen notlar asistanın bağlamına eklenir ve böylece kullandığın yapay zeka sağlayıcısına gider. Yerel bir model kullanırsan hiçbir şey bilgisayardan çıkmaz.
@@ -198,6 +198,7 @@ Tam açıklama: [Gizlilik ve güvenlik](docs/KULLANIM.md#gizlilik-ve-güvenlik).
 
 | Sürüm | Öne çıkan |
 | --- | --- |
+| [1.0.81](docs/v3/releases/1.0.81.md) | Uygulamanın içinde güncelleme tuşu; sağ alttaki simgeye tıklayınca Cortex açılıyor. |
 | [1.0.80](docs/v3/releases/1.0.80.md) | Kurulum tek ekranda: bir kez seçiyorsun, hepsi arka planda kuruluyor. Sesli sohbet daha çabuk cevap veriyor, "Hey Pyn" yanında konuşulurken kendiliğinden açılmıyor. |
 | [1.0.79](docs/v3/releases/1.0.79.md) | Projeler sekmesi: ne kadarı bitti, son exe ve APK nerede, seni ne bekliyor. Her projede aynı biçimde yol haritası; Claude onu işin içinde güncel tutuyor. |
 | [1.0.78](docs/v3/releases/1.0.78.md) | Hafıza motorunda düzeltmeler: `özel: true` yazılan not da gizli, kalın ya da tabloda yazılan şifre de maskeleniyor, "kiranın", "18500" gibi sorular notunu buluyor, büyük kasada cevap daha çabuk başlıyor. |

@@ -30,7 +30,7 @@ import * as projects from './services/projects';
 import * as undo from './services/undo';
 import * as vaultSync from './services/vaultSync';
 import * as vaultNotes from './services/vaultNotes';
-import { installUpdate, onUpdateTrouble, pendingUpdate, quietFile, startUpdates, updatesSwitchedOn, updatesWanted } from './services/updater';
+import { checkForUpdatesNow, installUpdate, onUpdateState, onUpdateTrouble, pendingUpdate, quietFile, startUpdates, updatesSwitchedOn, updateState, updatesWanted } from './services/updater';
 import * as meeting from './services/meeting';
 import { callMicrophone, isMicWindow, meetingSound } from './services/micWindow';
 import * as rehearsal from './services/rehearsal';
@@ -196,6 +196,9 @@ export function registerIpc(): void {
   // The app's own update: the one waiting, and installing it now - not while a setup runs, which quitting would cut short.
   handle('update:ready', () => pendingUpdate());
   handle('update:install', () => installUpdate(setup.setupBusy() !== null));
+  onUpdateState((state) => broadcast('app:updateState', state));
+  handle('update:check', () => checkForUpdatesNow());
+  handle('update:state', () => updateState());
 
   onSettingsUnsaved(sayUnsaved);
   handle('app:bootstrap', async (): Promise<BootstrapPayload> => {

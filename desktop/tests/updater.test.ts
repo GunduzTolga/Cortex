@@ -4,10 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { forgetSettings, updateSettings } from '../electron/services/settings';
-import { RELEASES_PAGE } from '../shared/api';
+import { RELEASES_PAGE, type UpdateState } from '../shared/api';
 import { en } from '../src/i18n/en';
 import { tr } from '../src/i18n/tr';
-import { CHECK_EVERY, FIRST_CHECK, RETRY_AFTER, TROUBLE_AFTER, forgetUpdates, installUpdate, onUpdateTrouble, pendingUpdate, quietAttempt, startUpdates, startedByQuietInstall, updatesSwitchedOn, updatesWanted, type UpdateTrouble, type Updater } from '../electron/services/updater';
+import { translate } from '../src/i18n';
+import { updateWords } from '../src/ui/AppUpdate';
+import { CHECK_EVERY, checkForUpdatesNow, FIRST_CHECK, RETRY_AFTER, TROUBLE_AFTER, forgetUpdates, installUpdate, onUpdateState, onUpdateTrouble, pendingUpdate, quietAttempt, startUpdates, startedByQuietInstall, updatesSwitchedOn, updatesWanted, updateState, type UpdateTrouble, type Updater } from '../electron/services/updater';
 
 /**
  * The app keeping itself up to date from the releases (electron/services/updater.ts): only an installed app on
@@ -169,6 +171,82 @@ test('a failure between two downloads that went wrong is counted from the start 
   emit('error', new Error('net::ERR_CONNECTION_RESET'));
   assert.deepEqual(said, [], 'one failure each is not two running');
   forgetUpdates();
+});
+
+test('the person asks for an update themselves, the switch off too, and is told how it goes: fetched how far, ready, or nothing newer', async () => {
+  // 26 December: "uygulama içine güncelleme tuşu koymak çok mu zor". Each version was fetched and installed by hand.
+  forgetUpdates();
+  forgetSettings();
+  const heard: UpdateState[] = [];
+  onUpdateState((state) => heard.push(state));
+  assert.deepEqual(checkForUpdatesNow(), { kind: 'none' }, 'a build that follows no release has nothing to ask');
+  try {
+    const { updater, calls, emit } = fakeUpdater();
+    const clock = fakeClock();
+    updateSettings((settings) => void (settings.autoUpdate = false));
+    await startUpdates(() => undefined, null, async () => updater, clock.schedule);
+    assert.deepEqual(updateState(), { kind: 'idle' });
+    clock.timers[0].run();
+    assert.equal(calls.checks, 0, 'by itself it asks nothing while the switch is off');
+    assert.deepEqual(checkForUpdatesNow(), { kind: 'checking' });
+    assert.equal(calls.checks, 1);
+    emit('update-not-available', { version: '1.0.68' });
+    assert.deepEqual(updateState(), { kind: 'current', latest: '1.0.68' });
+    checkForUpdatesNow();
+    emit('update-available', { version: '1.0.81' });
+    emit('download-progress', { percent: 40.7 });
+    emit('download-progress', { percent: 40.9 });
+    emit('error', new Error('net::ERR_CONNECTION_RESET'));
+    checkForUpdatesNow();
+    emit('update-available', { version: '1.0.81' });
+    emit('update-downloaded', { version: '1.0.81' });
+    emit('error', new Error('late'));
+    assert.deepEqual(checkForUpdatesNow(), { kind: 'ready', version: '1.0.81' }, 'one waits: nothing more is asked');
+    assert.equal(calls.checks, 3);
+    assert.deepEqual(heard, [
+      { kind: 'idle' },
+      { kind: 'checking' },
+      { kind: 'current', latest: '1.0.68' },
+      { kind: 'checking' },
+      { kind: 'downloading', version: '1.0.81', percent: null },
+      { kind: 'downloading', version: '1.0.81', percent: 40 },
+      { kind: 'failed', version: '1.0.81' },
+      { kind: 'checking' },
+      { kind: 'downloading', version: '1.0.81', percent: null },
+      { kind: 'ready', version: '1.0.81' },
+    ]);
+  } finally {
+    updateSettings((settings) => void (settings.autoUpdate = true));
+    forgetUpdates();
+  }
+});
+
+test('GitHub out of reach is said where the person asked; a check that ends without a word is over', async () => {
+  forgetUpdates();
+  const { updater } = fakeUpdater();
+  let fails = true;
+  updater.checkForUpdates = async () => {
+    if (fails) throw new Error('getaddrinfo ENOTFOUND github.com');
+    return null;
+  };
+  await startUpdates(() => undefined, null, async () => updater, fakeClock().schedule);
+  checkForUpdatesNow();
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual(updateState(), { kind: 'failed', version: null });
+  fails = false;
+  checkForUpdatesNow();
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual(updateState(), { kind: 'idle' });
+  forgetUpdates();
+});
+
+test('what is said of it: up to date, ahead of what is published, or what did not go', () => {
+  const t = ((key: never, values: never) => translate('tr', key, values)) as never;
+  assert.match(updateWords(t, { kind: 'current', latest: '1.0.80' }, '1.0.80') ?? '', /Güncelsin.*1\.0\.80/);
+  assert.match(updateWords(t, { kind: 'current', latest: '1.0.68' }, '1.0.80') ?? '', /yayındakinden yeni.*1\.0\.68/, 'installed by hand, newer than any release');
+  assert.match(updateWords(t, { kind: 'failed', version: null }, '1.0.80') ?? '', /GitHub/);
+  assert.match(updateWords(t, { kind: 'failed', version: '1.0.81' }, '1.0.80') ?? '', /1\.0\.81 indirilemedi/);
+  assert.equal(updateWords(t, { kind: 'idle' }, '1.0.80'), null);
 });
 
 test('installing it now is refused while a setup runs, and with none waiting; otherwise the app quits into the installer', async () => {

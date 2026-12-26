@@ -244,6 +244,8 @@ const api: CortexApi = {
   update: {
     ready: () => invoke('update:ready'),
     install: () => invoke('update:install'),
+    check: () => invoke('update:check'),
+    state: () => invoke('update:state'),
   },
   on: {
     notesChanged: (handler) => subscribe('notes:changed', handler),
@@ -265,6 +267,7 @@ const api: CortexApi = {
     voiceStatus: (handler) => listen('setup:voice', handler),
     voiceHelper: (handler) => listen('setup:helper', handler),
     update: (handler) => listen('app:update', handler),
+    updateState: (handler) => listen('app:updateState', handler),
     notice: (handler) => listen('app:notice', handler),
     openSettings: (handler) => {
       settingsHeard.add(handler);

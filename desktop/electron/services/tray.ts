@@ -531,17 +531,25 @@ async function act(action: TrayAction | undefined): Promise<void> {
   }
 }
 
+/**
+ * What the icon answers to: the left click, single or double, opens Cortex, and the right one shows the menu. The left
+ * one showed the menu too, which took the second click of a double one: double-clicking the icon opened nothing
+ * (26 December). On a Mac a menu bar icon's click is its menu.
+ */
+export function trayClicks(icon: Pick<Tray, 'on'>, popUp: () => void, open: () => void, platform: NodeJS.Platform = process.platform): void {
+  icon.on('right-click', popUp);
+  icon.on('click', platform === 'darwin' ? popUp : open);
+  icon.on('double-click', open);
+}
+
 /** The icon put in the notification area, told of every voice status the app reads from then on. */
 export function startTray(given: { open(): void; settings(): void; askWake(): void; quit(): void }): void {
   if (tray) return;
   handlers = given;
   tray = new Tray(trayPicture(false));
-  // Either click shows the menu, built anew so it says how things are now - and draws its icons for the theme the
-  // menu has now: a theme changed while Cortex runs (nativeTheme 'updated') needs no menu kept up to date.
-  const popUp = () => tray?.popUpContextMenu(menu());
-  tray.on('click', popUp);
-  tray.on('right-click', popUp);
-  tray.on('double-click', () => handlers?.open());
+  // The menu is built anew so it says how things are now - and draws its icons for the theme the menu has now: a theme
+  // changed while Cortex runs (nativeTheme 'updated') needs no menu kept up to date.
+  trayClicks(tray, () => tray?.popUpContextMenu(menu()), () => handlers?.open());
   onVoiceStatus((next) => {
     voice = next;
     show();

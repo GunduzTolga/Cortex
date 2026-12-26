@@ -69,6 +69,19 @@ export interface AppUpdate {
   version: string;
 }
 
+/**
+ * How the app stands against the releases, for the button that asks now (Settings › Hakkında) and the window's bar:
+ * `none`, a build that follows no release (run from the source, or not on Windows); `idle`, not asked yet; `current`,
+ * nothing newer is published, `latest` the newest that is, which may be older than this one; `failed`, not asked or not
+ * fetched, `version` where a newer one is known.
+ */
+export type UpdateState =
+  | { kind: 'none' | 'idle' | 'checking' }
+  | { kind: 'current'; latest: string | null }
+  | { kind: 'downloading'; version: string; percent: number | null }
+  | { kind: 'ready'; version: string }
+  | { kind: 'failed'; version: string | null };
+
 /** What asking to install it now came to: installed (the app quits), or not now because a setup runs, or none waiting. */
 export interface UpdateInstall {
   installed: boolean;
@@ -179,6 +192,9 @@ export interface CortexApi {
     ready(): Promise<AppUpdate | null>;
     /** Installed now: the app quits and opens again on the new version. */
     install(): Promise<UpdateInstall>;
+    /** Asked now, whatever the switch says: the person pressed for it. A newer one is fetched at once; how it goes is told by `on.updateState`. */
+    check(): Promise<UpdateState>;
+    state(): Promise<UpdateState>;
   };
   on: {
     /** The vault changed on disk, or another vault was chosen: read the index again. */
@@ -216,6 +232,8 @@ export interface CortexApi {
     voiceHelper(handler: (seen: ListenerSeen) => void): () => void;
     /** A newer Cortex is downloaded and waiting to be installed. */
     update(handler: (update: AppUpdate) => void): () => void;
+    /** Asking, fetching (how far), ready, nothing newer, or it did not go. */
+    updateState(handler: (state: UpdateState) => void): () => void;
     /** Something done in the background, said once (shared/api.ts, AppNotice). */
     notice(handler: (word: AppNotice) => void): () => void;
     /** The notification-area icon's "Ayarlar": open the settings. */
