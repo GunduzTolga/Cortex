@@ -12,7 +12,6 @@ import json
 import os
 from pathlib import Path
 import re
-import stat
 import tempfile
 import threading
 import time
@@ -156,11 +155,12 @@ def _require_request_text(request):
 
 def _unlinked(path):
     """Also reject junctions on Python 3.11, which has no Path.is_junction()."""
+    from beyin_v3 import is_link
     try:
-        info = path.lstat()
+        info = os.lstat(path)
     except FileNotFoundError:
         return
-    if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_reparse_tag', 0):
+    if is_link(info):
         raise ValueError('symlink or junction path rejected')
 
 
@@ -226,7 +226,7 @@ def _checked_source(engine, source):
     engine._refuse_excluded(source)
     path = engine._path(source)
     # Sync follows a junction that stays inside the vault; a cooperative writer is stricter
-    # and never writes through any link or reparse point between the vault and the note.
+    # and never writes through any link or junction between the vault and the note.
     cursor = path
     while cursor != engine.root and cursor != cursor.parent:
         _unlinked(cursor)

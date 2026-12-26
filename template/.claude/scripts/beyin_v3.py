@@ -1420,14 +1420,25 @@ def _named_day_hits(topic, ranked):
                      or mentions(str(r.get("text", "")), 2048))
 
 
+def is_link(info):
+    """Whether an lstat result is a symlink, a junction or another name for a different place.
+
+    OneDrive, Dropbox and Google Drive also mark the files they manage with a reparse point on Windows,
+    and those lead nowhere: only a tag with Windows' name-surrogate bit does. os.lstat drops the other
+    tags itself while the service runs, but an os.scandir entry never does.
+    After AvenoxBeyin 3.37.0, MIT License, Copyright (c) 2026 Avenox.
+    """
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_reparse_tag", 0) & 0x20000000)
+
+
 def _path_redirected(path):
-    """Symlinks and Windows reparse points require a fresh realpath check."""
+    """Symlinks and junctions require a fresh realpath check."""
     try:
         info = os.lstat(path)
     except OSError:
         # Let the original resolver/type check decide missing or inaccessible paths.
         return True
-    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_reparse_tag", 0))
+    return is_link(info)
 
 
 def bound_elsewhere(bound):
