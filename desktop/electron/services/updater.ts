@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
-import type { AppUpdate, UpdateInstall } from '../../shared/api';
+import type { AppUpdate, UpdateInstall, UpdateState } from '../../shared/api';
 import { writeWhole } from './fileWrite';
 import { readSettings } from './settings';
 
@@ -49,7 +49,8 @@ export interface Updater {
   autoDownload: boolean;
   autoInstallOnAppQuit: boolean;
   logger: unknown;
-  on(event: 'update-available', listener: (info: { version: string }) => void): unknown;
+  on(event: 'update-available' | 'update-not-available', listener: (info: { version: string }) => void): unknown;
+  on(event: 'download-progress', listener: (info: { percent: number }) => void): unknown;
   on(event: 'update-downloaded', listener: (info: { version: string }) => void): unknown;
   on(event: 'error', listener: (err: Error) => void): unknown;
   checkForUpdates(): Promise<unknown>;
@@ -115,7 +116,31 @@ export function startedByQuietInstall(argv: readonly string[] = process.argv, ve
 
 let updater: Updater | null = null;
 let ready: AppUpdate | null = null;
-let checkNow: () => void = () => undefined;
+let checkNow: (asked?: boolean) => void = () => undefined;
+let state: UpdateState = { kind: 'none' };
+let heardState: (state: UpdateState) => void = () => undefined;
+
+/** Who is told every change of how the app stands against the releases (electron/ipc.ts). */
+export function onUpdateState(listener: (state: UpdateState) => void): void {
+  heardState = listener;
+}
+
+export const updateState = (): UpdateState => state;
+
+function stands(next: UpdateState): void {
+  if (JSON.stringify(next) === JSON.stringify(state)) return;
+  state = next;
+  heardState(next);
+}
+
+/**
+ * "Güncellemeyi denetle": asked of GitHub now, the switch off too - the person pressed for it (26 December: every version
+ * was fetched and installed by hand, and nothing in the app said whether there was a newer one).
+ */
+export function checkForUpdatesNow(): UpdateState {
+  checkNow(true);
+  return state;
+}
 let trouble: (word: UpdateTrouble) => void = () => undefined;
 
 /** Where a version that would not come down, or would not install, is heard: once for each (electron/ipc.ts says it). */
@@ -168,11 +193,21 @@ export async function startUpdates(
   updater.autoInstallOnAppQuit = true;
   // Its own log goes to the console: a person never sees a failed check, the developer can.
   updater.logger = { info: () => undefined, warn: console.warn, error: console.warn, debug: () => undefined };
-  const check = (): void => {
-    // Once one is waiting there is nothing more to fetch until it is installed. Turned off, nothing is asked at all.
-    if (ready || !updater || !allowed()) return;
-    void updater.checkForUpdates().catch((err: unknown) => console.warn('[updates]', err instanceof Error ? err.message : err));
+  const check = (asked = false): void => {
+    // Once one is waiting there is nothing more to fetch until it is installed. Turned off, nothing is asked at all,
+    // but by the person's own press.
+    if (ready || !updater || !(asked || allowed())) return;
+    if (state.kind !== 'downloading') stands({ kind: 'checking' });
+    const settled = () => {
+      if (state.kind === 'checking') stands({ kind: 'idle' }); // it ended and said nothing: asked again next time
+    };
+    void updater.checkForUpdates().then(settled, (err: unknown) => {
+      console.warn('[updates]', err instanceof Error ? err.message : err);
+      // Its `error` event says it too, where it was one of its own; said once.
+      if (state.kind === 'checking') stands({ kind: 'failed', version: null });
+    });
   };
+  stands({ kind: 'idle' });
   checkNow = check;
   // The newer version GitHub named, and how many times running it then failed to come down; said once for a version.
   let found: string | null = null;
@@ -183,10 +218,16 @@ export async function startUpdates(
     const version = String(info.version);
     if (version !== found) failures = 0;
     found = version;
+    stands({ kind: 'downloading', version, percent: null });
+  });
+  updater.on('update-not-available', (info) => stands({ kind: 'current', latest: info?.version ? String(info.version) : null }));
+  updater.on('download-progress', (info) => {
+    if (found && Number.isFinite(info.percent)) stands({ kind: 'downloading', version: found, percent: Math.min(100, Math.max(0, Math.floor(info.percent))) });
   });
   updater.on('update-downloaded', (info) => {
     ready = { version: String(info.version) };
     failures = 0;
+    stands({ kind: 'ready', version: ready.version });
     if (quiet && installQuietly(quiet, ready.version)) return;
     // Begun unasked at an earlier start and Cortex is still the older one (startedByQuietInstall wrote it down): said.
     if (quiet && readQuiet(quiet.file)?.version === ready.version) trouble({ kind: 'install', version: ready.version });
@@ -194,19 +235,20 @@ export async function startUpdates(
   });
   updater.on('error', (err) => {
     console.warn('[updates]', err.message);
+    if (!ready) stands({ kind: 'failed', version: state.kind === 'downloading' ? state.version : null });
     // With no newer version known, a check that failed stays quiet: there may be nothing to fetch.
     if (!found || ready) return;
     failures += 1;
     if (retriedFor !== found) {
       retriedFor = found;
-      schedule.after(check, RETRY_AFTER);
+      schedule.after(() => check(), RETRY_AFTER);
     }
     if (failures < TROUBLE_AFTER || saidFor === found) return;
     saidFor = found;
     trouble({ kind: 'download', version: found });
   });
-  schedule.after(check, FIRST_CHECK);
-  schedule.every(check, CHECK_EVERY);
+  schedule.after(() => check(), FIRST_CHECK);
+  schedule.every(() => check(), CHECK_EVERY);
 }
 
 /** The switch turned on (Settings › Hakkında): asked now, not at the next round hours away. */
@@ -237,4 +279,6 @@ export function forgetUpdates(): void {
   ready = null;
   checkNow = () => undefined;
   trouble = () => undefined;
+  state = { kind: 'none' };
+  heardState = () => undefined;
 }

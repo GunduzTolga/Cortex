@@ -5,7 +5,7 @@ import test from 'node:test';
 import { app } from 'electron';
 import type { VoiceStatus } from '../shared/setup';
 import type { ListenerWord } from '../shared/setup';
-import { keepStartWithWindows, listensAlways, menuIconStem, startWithWindows, trayItems, trayTooltip, type TrayIcon } from '../electron/services/tray';
+import { keepStartWithWindows, listensAlways, menuIconStem, startWithWindows, trayClicks, trayItems, trayTooltip, type TrayIcon } from '../electron/services/tray';
 
 const voice = (change: Partial<VoiceStatus>): VoiceStatus => ({
   installed: true,
@@ -127,4 +127,18 @@ test('a dark menu takes the bright gold icons, a light menu the middle gold ones
         assert.ok(fs.existsSync(file), `${dark ? 'dark' : 'light'} menu: ${path.basename(file)} is drawn`);
       }
   assert.notDeepEqual(fs.readFileSync(path.join(folder, 'menu-not-koyu-16.png')), fs.readFileSync(path.join(folder, 'menu-not-16.png')), 'the dark set is its own picture');
+});
+
+test('the icon’s left click, single or double, opens Cortex and the right one its menu; on a Mac a click is the menu', () => {
+  // 26 December: the menu came at the first click and took the second, so a double click opened nothing.
+  const clicked = (platform: NodeJS.Platform) => {
+    const heard = new Map<string, () => void>();
+    const did: string[] = [];
+    trayClicks({ on: (event: string, listener: () => void) => heard.set(event, listener) } as never, () => did.push('menü'), () => did.push('aç'), platform);
+    for (const event of ['click', 'double-click', 'right-click']) heard.get(event)?.();
+    return did;
+  };
+  assert.deepEqual(clicked('win32'), ['aç', 'aç', 'menü']);
+  assert.deepEqual(clicked('linux'), ['aç', 'aç', 'menü']);
+  assert.deepEqual(clicked('darwin'), ['menü', 'aç', 'menü']);
 });

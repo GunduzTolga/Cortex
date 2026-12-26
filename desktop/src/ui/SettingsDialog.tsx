@@ -13,6 +13,7 @@ import { LanguageSwitch } from './LanguageSwitch';
 import { McpSection } from './McpSection';
 import { OfficeTalkSection } from './OfficeTalkSection';
 import { ReportProblem } from './ReportProblem';
+import { UpdateRow } from './AppUpdate';
 import { MissingSection } from './SetupParts';
 import { CortexSetup, useSetupStatus, VoiceSetup } from './SetupSections';
 import { ServerSection } from './ServerSection';
@@ -208,6 +209,7 @@ export function SettingsDialog() {
           </Section>
           <Section title={t('settings.about')} data="about">
             <p className="px-3 font-mono text-[12px] text-zinc-500">{t('settings.version', { version })}</p>
+            <UpdateRow version={version} />
             {/* The app's own update (electron/services/updater.ts): off, nothing is asked of GitHub; the installers' page is always a click away. */}
             <Switch checked={settings.autoUpdate} onChange={(on) => void set({ autoUpdate: on })} label={t('settings.autoUpdate')} hint={t('settings.autoUpdate.hint')} data-settings-auto-update />
             <p className="px-3 pt-1 text-[11.5px]">

@@ -31,6 +31,7 @@ import { BrowserLinkAsk } from './ui/BrowserLinkAsk';
 import { MicConsent } from './ui/MicConsent';
 import { RenderGuard } from './ui/RenderGuard';
 import { escapeLayers } from './ui/escapeLayers';
+import { UpdatePill, installUpdateNow } from './ui/AppUpdate';
 import { PlanPill } from './ui/SetupParts';
 import { Toasts } from './ui/Toasts';
 import { Button, Spinner } from './ui/ui';
@@ -113,10 +114,7 @@ function AppWindow() {
         sticky: true,
         action: {
           label: tr('app.update.restart'),
-          run: () =>
-            void window.cortex.update.install().then((answer) => {
-              if (answer.reason === 'busy') void useApp.getState().toast({ tone: 'info', title: 'Cortex', detail: tr('app.update.busy') });
-            }),
+          run: installUpdateNow,
         },
       });
     };
@@ -346,6 +344,7 @@ function VaultScreen({ name, missing }: { name: string; missing: boolean }) {
           </button>
         ))}
         <div className="ml-auto flex min-w-0 items-center gap-3">
+          <UpdatePill />
           <PlanPill />
           {sample ? (
             <button type="button" onClick={() => void useApp.getState().sampleVault(false, t('app.vault.failed'))} className="flex shrink-0 items-center gap-1.5 rounded-full border border-darkDelegation/25 bg-gold/20 px-2.5 py-0.5 text-[11px] font-semibold text-darkDelegation hover:border-darkDelegation" data-sample-leave>

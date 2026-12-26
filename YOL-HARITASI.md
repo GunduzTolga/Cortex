@@ -27,7 +27,7 @@ Durum: sürüyor
 - [ ] Özel repolar için yalnız okuyan GitHub izni
 
 ## 4. Yayın
-- [ ] 1.0.68'den sonraki sürümleri yayımla (bekliyor: yayın düğmesi)
+- [ ] 1.0.68'den sonraki sürümleri yayımla: 1.0.81 birleşince kendiliğinden
 - [ ] Windows kurulum dosyasının imzası (bekliyor: sertifika kararı)
 - [ ] Telefon uygulamasının imza sırları (bekliyor: GitHub'a eklenmesi)
 
@@ -37,6 +37,11 @@ Durum: sürüyor
 - [x] Sesli sohbetin daha çabuk cevap vermesi: araç çağrıyla açılıyor, kasada kişinin sözü aranıyor (2026-12-26)
 - [ ] Kalan beklemenin kullanıcının bilgisayarında ölçülmesi (bekliyor: Windows'ta deneme)
 - [x] Sarı küre: konuşurken içinde duman, düşünürken renk değişimi (2026-12-26)
+
+## 6. Kolay güncelleme, 1.0.81
+- [x] Uygulamanın içinde güncelleme tuşu (2026-12-26)
+- [x] Birleşen sürümün kendiliğinden yayınlanması (2026-12-26)
+- [ ] Kurulu uygulamanın yayınlanan sürüme kendisinin geçmesi (bekliyor: Windows'ta deneme)
 
 ## Sonra
 - [ ] Toplantı başlayınca kendiliğinden önermek
@@ -56,6 +61,7 @@ Durum: sürüyor
 - [x] Sesli sohbette kişinin sözü yerine uygulamanın eklediği not kasada aranıyor (hata, 2026-12-26) → önlem: uygulamanın notlarını kaynağından okuyup motorla sınayan test
 - [x] Hız karşılaştırmasında iki kopya da aynı motoru çalıştırdı, fark yok göründü (mantık, 2026-12-26) → önlem: ölçümden önce her kopyanın kendi motorunu çalıştırdığına bakıldı
 - [x] "Hey Pyn" konuşurken kendiliğinden açılıyor, sesini öğretende 5-10 dakikada bir (hata, 2026-12-26) → önlem: sınav artık saatlerce gerçek karşılıklı konuşma; öğretmenin sınırını deneyen test
+- [x] Sağ alttaki simgeye çift tıklayınca uygulama açılmıyor: ilk tıkta açılan menü ikincisini yutuyor (hata, 2026-12-26) → önlem: simgenin tıklarını deneyen test
 
 ## Yapmayacaklarımız
 - Jira gibi pano, sprint ve Gantt: tek kişi için doldurması yük olur.
