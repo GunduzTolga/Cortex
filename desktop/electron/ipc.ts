@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'electron';
 import { ASKED_AS, type RehearsalAsk } from '../shared/rehearsal';
 import type { AppNotice, AppUpdate, BootstrapPayload, WindowSettings } from '../shared/api';
+import type { SetupJob, SetupStatus } from '../shared/setup';
 import { onSettingsUnsaved, readSettings, settingsUnreadable, settingsUnsaved, tidyName, updateSettings } from './services/settings';
 import { applyTheme } from './services/theme';
 import { callHoldsMicrophone, restartingListener, sayMicrophone } from './services/microphone';
@@ -24,6 +25,7 @@ import * as setup from './services/setup';
 import * as telegram from './services/telegram';
 import * as dailyWork from './services/dailyWork';
 import { callTimes, recordCall } from './services/timings';
+import * as setupPlan from './services/setupPlan';
 import * as projects from './services/projects';
 import * as undo from './services/undo';
 import * as vaultSync from './services/vaultSync';
@@ -179,6 +181,15 @@ function sayUnsaved(): void {
       `Nothing can be written into ${folder}; check that the folder can be written to and the disk has room, or your choices are lost when Cortex closes.`,
     ),
   });
+}
+
+/** The wake phrase listened for after it was turned on: the listener starts again and loads its models, a minute on a slow processor. */
+const WAKE_WAIT = 3 * 60_000;
+let resumeSetup: () => boolean = () => false;
+
+/** What was chosen to be set up and was not when Cortex closed, gone on with (services/setupPlan.ts); at the app's start, once its vault is settled. */
+export function goOnSettingUp(): boolean {
+  return resumeSetup();
 }
 
 export function registerIpc(): void {
@@ -535,44 +546,67 @@ export function registerIpc(): void {
   handle('setup:settle', () => setup.settleVault());
   // What was set up is taken up now, not at the next start: the Telegram listener starts (or starts
   // again on the new engine), and the chats' CLIs take the engine's new hooks at their next message.
-  handle('setup:installPython', async () => {
-    const status = await setup.installPython();
-    // The vault opened while there was no Python is bound to where it is now with this one (services/setup.ts,
-    // settleVault), its failure said once as at its opening; the Telegram listener starts in it after.
-    void setup.settleVault().then((failure) => {
-      const say = (tr: string, en: string) => (readSettings().language === 'en' ? en : tr);
-      if (failure) notice({ tone: 'error', title: say('Pyn\'in hafızası bu kasaya bağlanamadı', 'Pyn’s memory could not be tied to this vault'), detail: failure });
-      return telegram.restartTelegram();
-    });
-    return status;
-  });
-  handle('setup:installEngine', async () => {
-    // Yakala's listener runs from the engine's files and starts itself again once they change: given the time to come
-    // up that every restart the app causes is given, not said "not running" meanwhile on a slow laptop.
-    const status = await restartingListener(() => setup.installEngine());
-    chat.restartIdleChats();
-    void telegram.restartTelegram();
-    // A vault chosen before it had an engine: yakala moves to it now (yakala-3).
-    moveYakala();
-    return status;
-  });
-  handle('setup:installVoice', () => {
-    // The voice getting ready is said in the notification area: asked for now.
-    expectVoiceTurn();
-    return setup.installVoice();
-  });
+  const installs: Record<SetupJob, () => Promise<SetupStatus>> = {
+    async python() {
+      const status = await setup.installPython();
+      // The vault opened while there was no Python is bound to where it is now with this one (services/setup.ts,
+      // settleVault), its failure said once as at its opening; the Telegram listener starts in it after.
+      void setup.settleVault().then((failure) => {
+        const say = (tr: string, en: string) => (readSettings().language === 'en' ? en : tr);
+        if (failure) notice({ tone: 'error', title: say('Pyn\'in hafızası bu kasaya bağlanamadı', 'Pyn’s memory could not be tied to this vault'), detail: failure });
+        return telegram.restartTelegram();
+      });
+      return status;
+    },
+    async engine() {
+      // Yakala's listener runs from the engine's files and starts itself again once they change: given the time to come
+      // up that every restart the app causes is given, not said "not running" meanwhile on a slow laptop.
+      const status = await restartingListener(() => setup.installEngine());
+      chat.restartIdleChats();
+      void telegram.restartTelegram();
+      // A vault chosen before it had an engine: yakala moves to it now (yakala-3).
+      moveYakala();
+      return status;
+    },
+    voice() {
+      // The voice getting ready is said in the notification area: asked for now.
+      expectVoiceTurn();
+      return setup.installVoice();
+    },
+    // Pyn's own voice in the voice call: yakala's listener is stopped and started again around it, as for voice typing.
+    naturalVoice() {
+      expectVoiceTurn();
+      return setup.installNaturalVoice();
+    },
+    meaning: () => setup.installMeaning(),
+  };
+  handle('setup:installPython', () => installs.python());
+  handle('setup:installEngine', () => installs.engine());
+  handle('setup:installVoice', () => installs.voice());
+  handle('setup:installNaturalVoice', () => installs.naturalVoice());
+  handle('setup:installMeaning', () => installs.meaning());
   handle('setup:voice', (patch) => {
     expectVoiceTurn();
     return setup.setVoice(patch);
   });
-  // Pyn's own voice in the voice call: yakala's listener is stopped and started again around it, as for voice typing.
-  handle('setup:installNaturalVoice', () => {
-    expectVoiceTurn();
-    return setup.installNaturalVoice();
-  });
+  // Everything chosen at once, set up in a row (services/setupPlan.ts); what a closed Cortex left is gone on with.
+  const hands: setupPlan.PlanHands = {
+    idle: () => setup.whenSetupIdle(),
+    status: () => setup.setupStatus(),
+    install: (job) => installs[job](),
+    async wake() {
+      expectVoiceTurn();
+      await setup.setVoice({ on: true, wake: true });
+      return setupPlan.heardListening(currentListener, onHelperChange, WAKE_WAIT);
+    },
+    holds: (job) => setup.holdSetup(job),
+  };
+  setupPlan.onPlan((plan) => broadcast('setup:plan', plan));
+  handle('setup:startPlan', (parts) => setupPlan.startPlan(parts, hands));
+  handle('setup:plan', () => setupPlan.planNow());
+  resumeSetup = () => setupPlan.resumePlan(hands);
   handle('setup:removeNaturalVoice', () => setup.removeNaturalVoice());
   handle('setup:meaning', () => setup.meaningStatus());
-  handle('setup:installMeaning', () => setup.installMeaning());
   handle('setup:removeMeaning', () => setup.removeMeaning());
 
   // The vault connected to the person's AI tools through its MCP gate (services/mcp.ts, Settings): the lines to copy,

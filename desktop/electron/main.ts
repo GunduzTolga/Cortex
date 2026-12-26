@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell 
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { moveYakala, registerIpc, startAppUpdates, stopWatching, trustPagesWhere } from './ipc';
+import { goOnSettingUp, moveYakala, registerIpc, startAppUpdates, stopWatching, trustPagesWhere } from './ipc';
 import { learnSystemProxy } from './services/acp';
 import { isPanelContents, panelHost } from './services/browserPanel';
 import { onBrowsersThere, onPairingAsked, openBrowserLinkForBrowser, startBrowserLink, stopBrowserLink } from './services/browserLink';
@@ -10,6 +10,7 @@ import { chatsRunning } from './services/chat';
 import { asksForBrowserLink, leaveWatch, secondLaunchShows, startedHidden } from './services/quietStart';
 import { readSettings } from './services/settings';
 import { settleVault, setupBusy, whenSetupIdle } from './services/setup';
+import { holdPlan } from './services/setupPlan';
 import { startTelegram } from './services/telegram';
 import { onDailyNotice, startDailyWork } from './services/dailyWork';
 import { warmUndo } from './services/undo';
@@ -490,6 +491,7 @@ async function quitWhenSetupAllows(): Promise<void> {
     if (response === 2) return;
     if (response === 0) {
       window?.hide();
+      holdPlan(); // the job going on is finished; what is left of the choice waits for the next start
       await whenSetupIdle();
     }
   }
@@ -654,6 +656,7 @@ if (!app.requestSingleInstanceLock()) {
     void startBrowserLink({ asked: asksForBrowserLink(process.argv) });
     if (!HIDDEN) {
       void settled.then(() => {
+        goOnSettingUp();
         startTelegram();
         moveYakala(true);
         // Kept in step with its git remote, where the switch is on (services/vaultSync.ts).

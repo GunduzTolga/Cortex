@@ -238,6 +238,8 @@ const api: CortexApi = {
     helper: () => invoke('setup:helper'),
     restartListener: () => invoke('setup:restartListener'),
     hotkey: (spec) => invoke('setup:hotkey', spec),
+    startPlan: (parts) => invoke('setup:startPlan', parts),
+    plan: () => invoke('setup:plan'),
   },
   update: {
     ready: () => invoke('update:ready'),
@@ -259,6 +261,7 @@ const api: CortexApi = {
     authChanged: (handler) => listen<CliId | null>('chat:authChanged', (cli) => handler(typeof cli === 'string' ? cli : null)),
     toolsFound: (handler) => subscribe('chat:toolsFound', handler),
     setup: (handler) => listen('setup:event', handler),
+    setupPlan: (handler) => listen('setup:plan', handler),
     voiceStatus: (handler) => listen('setup:voice', handler),
     voiceHelper: (handler) => listen('setup:helper', handler),
     update: (handler) => listen('app:update', handler),

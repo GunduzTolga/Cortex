@@ -31,10 +31,16 @@ Masaüstü uygulaması ilk açılışta Pyn'in ilk kurulum ekranıyla açılır.
 
 1. **Hitap:** sana nasıl seslenmesini istediğini sorar (atlanabilir).
 2. **Kasa:** notlarının duracağı klasörü seçersin; mevcut bir Obsidian kasası da olabilir. Zorunlu tek adım budur.
-3. **Python:** yalnız bilgisayarında Python yoksa görünür. Uygulamayla gelen Python 3.12, yalnız senin kullanıcın için kurulur.
-4. **Pyn'in hafızası:** hafıza motoru kasaya kurulur; notlarına dokunulmaz.
-5. **Yapay zeka aracın:** bilgisayarında kurulu araçları (Claude Code, Codex, OpenCode, Gemini CLI, Qwen Code) listeler; her birinin yanında giriş düğmesi, ayrıca API anahtarı girme düğmesi vardır. Claude Code'u Anthropic'in kendi kurucusu bir pencerede kurar. OpenCode, Codex, Gemini CLI ve Qwen Code'u Cortex kendisi kurar: aracı yapanın paketini indirir, denetler ve kendi klasörüne açar. Node.js, npm ya da yönetici izni gerekmez. Sohbette yalnız burada eklediğin araçlar görünür. **Yapay zeka araçları** penceresinde eklenmemiş her aracın yanında **Ekle** düğmesi var: araç kurulu değilse Cortex indirip kurar, sonra girişi açılır (Gemini CLI ve Qwen Code'da API anahtarı istenir). Eklenen araç girişliyse yeşil **Giriş yapıldı** der; yanında her zaman **Giriş yap** / **Yeniden giriş yap** ve **Sil** düğmeleri durur. **Sil**, aracın girişini bu bilgisayardan siler (aracın kendi çıkış komutuyla), aracı sohbetten kaldırır ve Cortex'in indirdiği programı siler. Claude Code ya da kendi kurduğun bir araç bilgisayarda kalır. Terminalde de kullandığın bir aracı silersen orada da yeniden giriş yapman gerekir. Bir araç sorun çıkarırsa **Sil**, sonra **Ekle** ile sıfırdan kurulur. Claude Code, Claude Pro ya da Max aboneliği ister. Uygulamayı yeniden açman gerekmez; sonradan kurduğun bir araç da pencereye döndüğünde görünür.
-6. **Sesle yazma:** isteğe bağlıdır, tek düğmeyle kurulur (bilgisayara göre yaklaşık 1–3 GB indirme). Kurulumdan önce mikrofon izni sorulur. Kurulunca **Sürekli dinle** ve **Pencere açılınca dinle** anahtarları görünür; **Sürekli dinle** açılırken izin ayrıca sorulur.
+3. **Kurulum:** kurulabilecek her şey tek listede, işaretli gelir. İstemediğinin işaretini kaldırıp **Seçilenleri kur**'a basarsın; mikrofon izni o an bir kez sorulur.
+   - **Pyn'in hafızası:** hafıza motoru kasaya kurulur; notlarına dokunulmaz. Bilgisayarında uygun Python yoksa uygulamayla gelen Python 3.12 de kurulur, yalnız senin kullanıcın için.
+   - **Sesle yazma ve sesli sohbet:** bilgisayara göre yaklaşık 1–3 GB iner.
+   - **Pyn'in doğal sesi:** yaklaşık 415 MB.
+   - **"Hey Pyn" deyince açılsın:** Cortex açıkken mikrofon bu sözü bekler.
+   - **Anlamına göre arama:** yaklaşık 250 MB.
+
+   Hepsi arka planda sırayla kurulur, sen sonraki adıma geçersin. Üst çubukta kaçıncısında olduğu, Ayarlar → Genel'de ayrıntısı görünür. Cortex ya da bilgisayar kapanırsa bir sonraki açılışta kaldığı yerden sürer. Biri kurulamazsa nedeni ve **Yeniden dene** düğmesi çıkar; ona bağlı olmayanlar kurulmaya devam eder.
+4. **Yapay zeka aracın:** bilgisayarında kurulu araçları (Claude Code, Codex, OpenCode, Gemini CLI, Qwen Code) listeler; her birinin yanında giriş düğmesi, ayrıca API anahtarı girme düğmesi vardır. Claude Code'u Anthropic'in kendi kurucusu bir pencerede kurar. OpenCode, Codex, Gemini CLI ve Qwen Code'u Cortex kendisi kurar: aracı yapanın paketini indirir, denetler ve kendi klasörüne açar. Node.js, npm ya da yönetici izni gerekmez. Sohbette yalnız burada eklediğin araçlar görünür. **Yapay zeka araçları** penceresinde eklenmemiş her aracın yanında **Ekle** düğmesi var: araç kurulu değilse Cortex indirip kurar, sonra girişi açılır (Gemini CLI ve Qwen Code'da API anahtarı istenir). Eklenen araç girişliyse yeşil **Giriş yapıldı** der; yanında her zaman **Giriş yap** / **Yeniden giriş yap** ve **Sil** düğmeleri durur. **Sil**, aracın girişini bu bilgisayardan siler (aracın kendi çıkış komutuyla), aracı sohbetten kaldırır ve Cortex'in indirdiği programı siler. Claude Code ya da kendi kurduğun bir araç bilgisayarda kalır. Terminalde de kullandığın bir aracı silersen orada da yeniden giriş yapman gerekir. Bir araç sorun çıkarırsa **Sil**, sonra **Ekle** ile sıfırdan kurulur. Claude Code, Claude Pro ya da Max aboneliği ister. Uygulamayı yeniden açman gerekmez; sonradan kurduğun bir araç da pencereye döndüğünde görünür.
+5. **Yedek:** istersen kasanı GitHub'da yalnız senin görebileceğin özel bir repoya yedeklersin.
 
 Her adım ne yaptığını söyler; isteğe bağlı adımlar **Atla** ile geçilir ve sonra Ayarlar'dan yapılır. İlk kurulum ekranı Ayarlar'dan yeniden açılabilir.
 
@@ -79,7 +85,7 @@ Her adım ne yaptığını söyler; isteğe bağlı adımlar **Atla** ile geçil
 
 | Bölüm | İçerik |
 | --- | --- |
-| Genel | Dil (Türkçe/İngilizce), hitap, sağ altta çalışma, kasa |
+| Genel | Kurulu olmayanları seçip topluca kurma, dil (Türkçe/İngilizce), hitap, sağ altta çalışma, kasa |
 | Notlar | Tüm dosya türlerini göster, adlardaki emojileri göster |
 | Yapay zeka araçları | Araçların giriş durumu, giriş düğmeleri, API anahtarları |
 | Ofis | Canlı konuşmalar: araç, model, sıklık |
@@ -202,7 +208,7 @@ Durum: sürüyor
 
 **Not al** penceresi her uygulamanın üstünde açılır: `Ctrl+Alt+C` (macOS'ta `Control+Option+C`) ya da Windows'ta sağ alttaki simgenin menüsünden **Not al**. Yaz ya da konuş; `Enter` kaydeder, `Esc` vazgeçer. Not kasanın `📥 000-Inbox/Yakala/` klasörüne düşer. Kısayol `beyin.py yakala kisayol` ile değişir.
 
-**Sesle yazma (yalnız Windows, isteğe bağlı).** İlk kurulum ekranından ya da Ayarlar → Sesle yazma'dan tek düğmeyle kurulur.
+**Sesle yazma (yalnız Windows, isteğe bağlı).** İlk kurulum ekranından ya da Ayarlar → Genel → **Kurulu olmayanlar**'dan diğerleriyle birlikte, istersen Ayarlar → Sesle yazma'dan tek başına kurulur.
 
 - **Yaz ve kaydet.** Pencere açılınca dinlemeye başlar (Ayarlar → *Pencere açılınca dinle*). Konuş, ara verebilirsin; cümleler alana yazılır. Bitince **"kaydet"** ya da **"Pyn, kaydet"** de. Pyn'in adından sonra **"gönder"**, **"tamam"**, **"bitti"** ve **"bitir"** de kaydeder. Klavyeden yazmaya başlarsan mikrofon kapanır; `Ctrl+Alt+C`'ye yeniden basmak dinlemeyi bitirir; uzun süre kimse konuşmazsa mikrofon kendiliğinden kapanır.
 - **Sesle açma.** **Sürekli dinle** açıkken (varsayılan kapalı; sağ alttaki menüden ya da Ayarlar'dan açılır, açarken mikrofon izni sorulur; yalnız Cortex çalışırken dinler) uyandırma sözü pencereyi açar. Söz seçilebilir: **"Pyn, not al"**, **"Hey Pyn"** ya da **ikisi de** (varsayılan; Ayarlar → Sesle yazma → Uyandırma sözü). "Hey Pyn" yazılışından değil sesinden tanınır (1.0.76'dan beri): "Hey Payn" de, "Hey Pin" de tutar. "Pyn, not al"ı önce küçük bir yerel model (Vosk) yakalar, Pyn'in adını ardından yerel Whisper doğrular; sohbetteki bir "hey" ya da "not al" pencere açmaz.

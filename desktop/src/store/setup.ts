@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { messageOf } from '@shared/ipcError';
-import type { Hotkey, ListenerSeen, SetupJob, SetupPush, SetupStatus, VoicePatch } from '@shared/setup';
+import { wakePhraseLabel } from '@shared/setup';
+import type { Hotkey, ListenerSeen, SetupJob, SetupPart, SetupPlan, SetupPush, SetupStatus, VoicePatch } from '@shared/setup';
 import { translate } from '../i18n';
 import { useApp } from './app';
 import { useConsent } from './consent';
@@ -21,10 +22,14 @@ interface SetupState {
   listener: ListenerSeen;
   /** The listener being started again, or moved to another key: once at a time. */
   listenerBusy: boolean;
+  /** Everything chosen being set up in a row, or the last such of this run (electron/services/setupPlan.ts). */
+  plan: SetupPlan | null;
   /** The first-run screen opened again from Settings: it begins at its start, not where a first run was left. */
   again: boolean;
   refresh(): Promise<void>;
   run(job: SetupJob): Promise<void>;
+  /** What was chosen set up in a row, the microphone asked for first; false where it was not allowed, or did not begin. */
+  startPlan(parts: SetupPart[]): Promise<boolean>;
   /** Pyn's own voice taken away; voice typing stays. */
   removeNatural(): Promise<void>;
   /** Meaning search taken away: its model, and what it kept of the notes. */
@@ -54,6 +59,13 @@ export const useSetup = create<SetupState>((set, get) => {
     listening = true;
     window.cortex.on.voiceStatus((voice) => set((state) => (state.status ? { status: { ...state.status, voice } } : {})));
     window.cortex.on.voiceHelper((listener) => set({ listener }));
+    window.cortex.on.setupPlan((plan) => {
+      const going = get().plan?.now;
+      set({ plan });
+      if (plan.now || !going) return;
+      void get().refresh();
+      planEnded(plan);
+    });
     window.cortex.on.setup((push: SetupPush) => {
       if ('step' in push) {
         const before = get().steps;
@@ -68,6 +80,8 @@ export const useSetup = create<SetupState>((set, get) => {
       // it was going on (29 October).
       if (get().steps?.job === push.job) set({ steps: null });
       void get().refresh();
+      // One of several: their end is told once, by the plan.
+      if (push.planned && !(push.ok && push.warning)) return;
       if (push.ok && push.warning) {
         // Set up, but not as wished (voice typing's listener did not start): said, with what mends it, until closed.
         useApp.getState().toast({
@@ -92,12 +106,13 @@ export const useSetup = create<SetupState>((set, get) => {
     listener: NO_LISTENER,
     listenerBusy: false,
     again: false,
+    plan: null,
 
     async refresh() {
       listen();
       try {
-        const [status, listener] = await Promise.all([window.cortex.setup.status(), window.cortex.setup.helper()]);
-        set({ status, listener });
+        const [status, listener, plan] = await Promise.all([window.cortex.setup.status(), window.cortex.setup.helper(), window.cortex.setup.plan()]);
+        set({ status, listener, plan });
       } catch (err) {
         set({ error: { job: 'engine', text: messageOf(err) } });
       }
@@ -121,6 +136,21 @@ export const useSetup = create<SetupState>((set, get) => {
         set({ error: { job, text: messageOf(err) }, steps: null });
         await get().refresh();
       }
+    },
+
+    async startPlan(parts) {
+      // One question for the whole of it: listening all the time says more than voice typing does, and covers it.
+      const { voiceConsent, wakeConsent } = useApp.getState().settings;
+      if (parts.includes('wake') && !wakeConsent) {
+        if (!(await useConsent.getState().ask('wake'))) return false;
+        await useApp.getState().setSettings({ voiceConsent: true, wakeConsent: true });
+      } else if (parts.includes('voice') && !voiceConsent) {
+        if (!(await useConsent.getState().ask('voice'))) return false;
+        await useApp.getState().setSettings({ voiceConsent: true });
+      }
+      listen();
+      set({ error: null });
+      return window.cortex.setup.startPlan(parts).catch(() => false);
     },
 
     async removeNatural() {
@@ -169,6 +199,26 @@ export const useSetup = create<SetupState>((set, get) => {
       await listenerWork(() => window.cortex.setup.hotkey(spec));
     },
   };
+
+  /** The whole of it over: said once, with what may be said now, or with what did not go and the button for it. */
+  function planEnded(plan: SetupPlan): void {
+    // Cortex quitting, or another vault chosen: neither all done nor failed.
+    if (plan.done.length + plan.failed.length < plan.parts.length) return;
+    const language = useApp.getState().settings.language ?? 'tr';
+    if (!plan.failed.length) {
+      const phrase = wakePhraseLabel(get().status?.voice?.wakePhrase, language === 'en');
+      useApp.getState().toast({ tone: 'success', title: translate(language, 'plan.done'), detail: translate(language, plan.done.includes('wake') ? 'plan.done.wake' : 'plan.done.all', { phrase }), sticky: true });
+      return;
+    }
+    const name = (part: SetupPart) => translate(language, `plan.part.${part}`, { phrase: wakePhraseLabel(get().status?.voice?.wakePhrase, language === 'en') });
+    useApp.getState().toast({
+      tone: 'error',
+      title: translate(language, 'plan.failed'),
+      detail: plan.failed.map(({ part, error }) => (error ? `${name(part)}: ${error}` : name(part))).join('\n'),
+      sticky: true,
+      action: { label: translate(language, 'plan.again'), run: () => void get().startPlan(plan.failed.map(({ part }) => part)) },
+    });
+  }
 
   /** Work on the listener, one at a time; its failure said in a toast, its end read back (the listener says how it is in a moment). */
   async function listenerWork(work: () => Promise<void>): Promise<void> {

@@ -213,16 +213,22 @@ try {
 
   if (options.engine && vaultMade) {
     await page.locator('[data-onboarding-next]').click();
-    await page.waitForFunction(() => ['python', 'engine'].includes(document.querySelector('[data-onboarding]')?.getAttribute('data-onboarding-step') ?? ''), null, { timeout: 15_000 }).catch(() => undefined);
-    const install = page.locator('[data-onboarding-step="engine"] [data-onboarding-engine="install"]');
+    await shownSoon(page.locator('[data-onboarding-step="setup"]'), 15_000);
+    const install = page.locator('[data-onboarding-step="setup"] [data-setup-part="memory"]');
     const offered = await shownSoon(install, 60_000);
     check('with the system’s Python, Pyn’s memory is offered to be set up from the package the app carries', offered, offered ? '' : await pageNow());
     if (offered) {
-      await install.click();
+      // Pyn's memory alone: what needs a download is unticked, as a person would, and what needs that goes with it.
+      for (const part of ['voice', 'meaning']) {
+        const box = page.locator(`[data-setup-part="${part}"]`);
+        if (await box.count()) await box.uncheck();
+      }
+      await page.locator('[data-setup-plan-start]').click();
       const timeout = 6 * 60_000;
       const ended = await Promise.race([
-        page.locator('[data-onboarding-step="engine"] [data-onboarding-ready]').waitFor({ timeout }).then(() => 'done', () => 'not done in six minutes'),
-        page.locator('[data-onboarding-error]').waitFor({ timeout }).then(() => 'failed', () => 'not done in six minutes'),
+        // It goes on to the next step by itself: the list beside it says when the setup is done, a toast that it failed.
+        page.locator('[data-onboarding-nav="setup"][data-onboarding-mark="done"]').waitFor({ timeout }).then(() => 'done', () => 'not done in six minutes'),
+        page.locator('[data-toast="error"]').waitFor({ timeout }).then(() => 'failed', () => 'not done in six minutes'),
       ]);
       const written = fs.existsSync(path.join(vault, '.beyin-version')) ? fs.readFileSync(path.join(vault, '.beyin-version'), 'utf8').trim() : null;
       try {

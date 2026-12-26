@@ -13,7 +13,7 @@ import type { AppLanguage } from './language';
 import type { McpApi } from './mcp';
 import type { NoteBacklinks, NoteRead, NoteSaved, SearchHit, TextRead, TrashItem, VaultIndex } from './notes';
 import type { OfficeApi } from './office';
-import type { ListenerSeen, SetupApi, SetupPush, VoiceStatus } from './setup';
+import type { ListenerSeen, SetupApi, SetupPlan, SetupPush, VoiceStatus } from './setup';
 import type { TelegramApi } from './telegram';
 import type { SyncStatus, VaultSyncApi } from './vaultSync';
 
@@ -208,6 +208,8 @@ export interface CortexApi {
     toolsFound(handler: () => void): () => void;
     /** A setup job going on: a step, or its end. */
     setup(handler: (push: SetupPush) => void): () => void;
+    /** Everything chosen being set up in a row: which one, which are done, which failed (electron/services/setupPlan.ts). */
+    setupPlan(handler: (plan: SetupPlan) => void): () => void;
     /** The voice status read anew (the notification-area icon switched it): the settings show it as it is. */
     voiceStatus(handler: (voice: VoiceStatus | null) => void): () => void;
     /** The listener's word changed - its voice helper fetching a model (how far), loading, ready, failed; the wake phrase heard or not; its key - or it was found not running. */

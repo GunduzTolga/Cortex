@@ -31,6 +31,7 @@ import { BrowserLinkAsk } from './ui/BrowserLinkAsk';
 import { MicConsent } from './ui/MicConsent';
 import { RenderGuard } from './ui/RenderGuard';
 import { escapeLayers } from './ui/escapeLayers';
+import { PlanPill } from './ui/SetupParts';
 import { Toasts } from './ui/Toasts';
 import { Button, Spinner } from './ui/ui';
 import { retryKeptAside } from './notes/NotePane';
@@ -345,6 +346,7 @@ function VaultScreen({ name, missing }: { name: string; missing: boolean }) {
           </button>
         ))}
         <div className="ml-auto flex min-w-0 items-center gap-3">
+          <PlanPill />
           {sample ? (
             <button type="button" onClick={() => void useApp.getState().sampleVault(false, t('app.vault.failed'))} className="flex shrink-0 items-center gap-1.5 rounded-full border border-darkDelegation/25 bg-gold/20 px-2.5 py-0.5 text-[11px] font-semibold text-darkDelegation hover:border-darkDelegation" data-sample-leave>
               <Undo2 size={12} />

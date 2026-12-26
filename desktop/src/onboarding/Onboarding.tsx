@@ -1,22 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Download, FolderOpen, Mic, RefreshCw, SkipForward } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, FolderOpen, SkipForward } from 'lucide-react';
 import pineapple from '../../../tema/ananas/marka/pyn-ananas-512.png';
 import logo from '../../../tema/ananas/marka/pyn-logo-96.png';
 import sitting from '../../../tema/ananas/marka/pyn-oturan-512.png';
 import type { CliAuth, CliId } from '@shared/chat';
 import type { GithubStatus } from '@shared/github';
 import { messageOf } from '@shared/ipcError';
-import { engineAction, type SetupStatus, wakePhraseLabel } from '@shared/setup';
+import { engineAction, partsMissing, type SetupStatus } from '@shared/setup';
 import { AuthDialog } from '../chat/AuthDialog';
 import { useChat } from '../chat/chatStore';
 import type { Key } from '../i18n';
-import { useLanguage, useT } from '../i18n/useT';
+import { useT } from '../i18n/useT';
 import { refusal, useApp } from '../store/app';
 import { useSetup } from '../store/setup';
 import { LanguageSwitch } from '../ui/LanguageSwitch';
-import { HotkeyBusy, Progress, VoiceHelperBar, engineButtonText, pythonWantingText } from '../ui/SetupSections';
+import { PartsChooser, PlanProgress } from '../ui/SetupParts';
+import { HotkeyBusy, VoiceHelperBar, pythonWantingText } from '../ui/SetupSections';
 import { GithubConnect } from '../ui/GithubConnect';
-import { Button, Spinner, Switch, inputClass } from '../ui/ui';
+import { Button, Spinner, inputClass } from '../ui/ui';
 import { atMostEvery } from './focusRefresh';
 import { Heading } from './Heading';
 import { type Installing, ToolsStep, serving } from './ToolsStep';
@@ -24,21 +25,19 @@ import { type Installing, ToolsStep, serving } from './ToolsStep';
 /**
  * The first thing the app shows, until it has been gone through once: Pyn
  * asks how to address the person, then each thing there is to set up comes
- * in turn - the vault, Python where the machine has none, Pyn's memory in the
- * vault, the AI tools, voice typing - each said in a sentence or two, each
- * done here with one button, the optional ones skippable. Nobody has to find
- * any of it in the settings, or type a command. The settings keep all of it
+ * in turn - the vault, then everything that is installed, ticked once and set
+ * up in the background (src/ui/SetupParts.tsx; Python, Pyn's memory and voice
+ * typing were a step each, each waited for), the AI tools - the optional ones
+ * skippable. Nobody has to find any of it in the settings, or type a command. The settings keep all of it
  * for later (src/ui/SettingsDialog.tsx), and can open this again.
  */
 
-type StepId = 'name' | 'vault' | 'python' | 'engine' | 'tools' | 'voice' | 'backup' | 'done';
+type StepId = 'name' | 'vault' | 'setup' | 'tools' | 'backup' | 'done';
 const TITLE: Record<StepId, Key> = {
   name: 'onboarding.step.name',
   vault: 'onboarding.step.vault',
-  python: 'onboarding.step.python',
-  engine: 'onboarding.step.engine',
+  setup: 'onboarding.step.setup',
   tools: 'onboarding.step.tools',
-  voice: 'onboarding.step.voice',
   backup: 'onboarding.step.backup',
   done: 'onboarding.step.done',
 };
@@ -47,7 +46,7 @@ const TITLE: Record<StepId, Key> = {
 const FOCUS_REFRESH_EVERY = 10_000;
 
 /** The vault and the name are the person's to give; the rest can wait for the settings. */
-const OPTIONAL = new Set<StepId>(['name', 'python', 'engine', 'tools', 'voice', 'backup']);
+const OPTIONAL = new Set<StepId>(['name', 'setup', 'tools', 'backup']);
 
 export function Onboarding() {
   const t = useT();
@@ -57,8 +56,7 @@ export function Onboarding() {
   // "not where it was" screen (29 October).
   const vault = kept.missing ? null : kept.vault;
   const status = useSetup((s) => s.status);
-  const steps = useSetup((s) => s.steps);
-  const error = useSetup((s) => s.error);
+  const plan = useSetup((s) => s.plan);
   const auth = useChat((s) => s.auth);
   // The vault backed up on GitHub (Faz 1): offered as a last, optional step where Cortex can sign in to GitHub.
   const [github, setGithub] = useState<GithubStatus | null>(null);
@@ -68,8 +66,6 @@ export function Onboarding() {
   }, []);
   const [at, setAt] = useState<StepId>('name');
   const [skipped, setSkipped] = useState<Set<StepId>>(new Set());
-  // Python's step stays in the list once it was needed, so it can be seen done.
-  const [neededPython, setNeededPython] = useState(false);
   // The tools signed in to from here: a sign-in opened for them, from its button or after its install, that ended signed in.
   const [fresh, setFresh] = useState<Set<CliId>>(new Set());
   const trying = useRef<Set<CliId>>(new Set());
@@ -184,32 +180,23 @@ export function Onboarding() {
     void useSetup.getState().refresh();
     void useChat.getState().loadAuth();
   }, [vault]);
-  useEffect(() => {
-    if (status && !status.python) setNeededPython(true);
-  }, [status]);
 
   const order = useMemo<StepId[]>(() => {
-    const list: StepId[] = ['name', 'vault'];
-    if (neededPython || (status && !status.python)) list.push('python');
-    // Voice before the tools (3 November, from Hex's setup order): its model downloads in the background once begun, and
-    // signing in to the tools is the longest step, so the download is done by the end instead of starting there.
-    list.push('engine');
-    if (status?.voiceSupported) list.push('voice');
-    list.push('tools');
+    // What is installed before the tools: its downloads go on in the background while the person signs in to them, the
+    // longest step (3 November, from Hex's setup order).
+    const list: StepId[] = ['name', 'vault', 'setup', 'tools'];
     // Last before the end: the vault and Pyn's memory are there by then, and it is the one step nobody needs to start.
     if (github?.offered) list.push('backup');
     list.push('done');
     return list;
-  }, [neededPython, status, github?.offered]);
+  }, [github?.offered]);
 
   const done: Record<StepId, boolean> = {
     name: Boolean(settings.userName),
     vault: Boolean(vault),
-    python: Boolean(status?.python),
-    // Installed and nothing to do: not an older one, nor the predecessor's, nor stale against the app's (shared/setup.ts).
-    engine: Boolean(status?.engine.installed) && !engineAction(status?.engine),
+    // Pyn's memory there and nothing to do about it: the rest is a choice, in Settings for later.
+    setup: Boolean(status?.engine.installed) && !engineAction(status?.engine) && !plan?.now,
     tools: fresh.size > 0 || Boolean(auth?.some(serving)),
-    voice: Boolean(status?.voice?.installed),
     backup: Boolean(github?.repo),
     done: false,
   };
@@ -240,7 +227,6 @@ export function Onboarding() {
     setSkipped((before) => new Set(before).add(at));
     next();
   };
-  const busy = status?.job ?? null;
 
   return (
     <div
@@ -260,7 +246,7 @@ export function Onboarding() {
         </div>
         <ol className="space-y-1">
           {order.map((step, i) => {
-            const mark = done[step] ? 'done' : skipped.has(step) ? 'skipped' : step === at ? 'here' : 'todo';
+            const mark = done[step] ? 'done' : step === 'setup' && plan?.now ? 'going' : skipped.has(step) ? 'skipped' : step === at ? 'here' : 'todo';
             return (
               <li key={step}>
                 <button
@@ -273,7 +259,7 @@ export function Onboarding() {
                   <span
                     className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.5px] text-[10px] font-black ${mark === 'done' ? 'border-darkDelegation bg-gold text-onGold' : 'border-darkDelegation/30 text-zinc-500'}`}
                   >
-                    {mark === 'done' ? <Check size={11} strokeWidth={3} /> : mark === 'skipped' ? <SkipForward size={10} /> : i + 1}
+                    {mark === 'done' ? <Check size={11} strokeWidth={3} /> : mark === 'going' ? <Spinner size={11} /> : mark === 'skipped' ? <SkipForward size={10} /> : i + 1}
                   </span>
                   {t(TITLE[step])}
                 </button>
@@ -289,19 +275,10 @@ export function Onboarding() {
         <div className="m-auto w-full max-w-xl">
           {at === 'name' ? <NameStep onNext={next} onSkip={skip} /> : null}
           {at === 'vault' ? <VaultStep name={vault?.name ?? null} missing={kept.missing ? (kept.vault?.name ?? null) : null} /> : null}
-          {at === 'python' ? <PythonStep status={status} /> : null}
-          {at === 'engine' ? <EngineStep status={status} /> : null}
+          {at === 'setup' ? <SetupStep status={status} onStarted={next} /> : null}
           {at === 'tools' ? <ToolsStep auth={auth} fresh={fresh} signingIn={signingIn} unfinished={unfinished} installing={installing} onLogin={login} onCancel={cancel} onInstall={install} /> : null}
-          {at === 'voice' ? <VoiceStep status={status} onStarted={next} /> : null}
           {at === 'backup' ? <BackupStep status={status} /> : null}
           {at === 'done' ? <DoneStep order={order} done={done} skipped={skipped} canFinish={Boolean(vault)} /> : null}
-
-          {steps && at === steps.job ? <Progress job={steps.job} lines={steps.lines} /> : busy && at === busy ? <Progress job={busy} lines={[]} /> : null}
-          {error && at === error.job ? (
-            <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-[12px] text-red-700" data-onboarding-error>
-              {error.text}
-            </p>
-          ) : null}
 
           {at !== 'done' && at !== 'name' ? (
             <div className="mt-8 flex items-center gap-2">
@@ -310,12 +287,13 @@ export function Onboarding() {
                 {t('onboarding.back')}
               </Button>
               <span className="flex-1" />
-              {OPTIONAL.has(at) && !done[at] ? (
+              {OPTIONAL.has(at) && !done[at] && !(at === 'setup' && plan?.now) ? (
                 <Button tone="quiet" onClick={skip} data-onboarding-skip>
                   {t('onboarding.skip')}
                 </Button>
               ) : null}
-              <Button tone="primary" onClick={next} disabled={at === 'vault' && !vault} data-onboarding-next>
+              {/* Beside "Seçilenleri kur" it would be a second gold button that sets nothing up: going on without is "Atla". */}
+              <Button tone={at === 'setup' && !done.setup && !plan?.now ? 'ghost' : 'primary'} onClick={next} disabled={at === 'vault' && !vault} data-onboarding-next>
                 {t('onboarding.next')}
                 <ArrowRight size={13} />
               </Button>
@@ -484,64 +462,48 @@ function VaultStep({ name, missing }: { name: string | null; missing: string | n
   );
 }
 
-function PythonStep({ status }: { status: SetupStatus | null }) {
+/** Everything there is to install, ticked once and set up in the background; then how it goes, and what listens. */
+function SetupStep({ status, onStarted }: { status: SetupStatus | null; onStarted: () => void }) {
   const t = useT();
-  const run = useSetup((s) => s.run);
-  // A Python found but not fit - too old, or a launcher with nothing behind it - is said, so the step is not a riddle (desktop-shell-1).
+  const plan = useSetup((s) => s.plan);
+  const wakeConsent = useApp((s) => s.settings.wakeConsent);
+  const missing = partsMissing(status, wakeConsent);
+  // What failed is shown until it is there: set up again from here, or by its own button in Settings since.
+  const telling = Boolean(plan?.now) || Boolean(plan?.failed.some(({ part }) => missing.includes(part)));
   const wanting = status && !status.python ? pythonWantingText(t, status.pythonWanting) : null;
   return (
     <div>
-      <Heading title={t('onboarding.python.title')}>
-        <p>{t(wanting ? 'onboarding.python.bodyWanting' : 'onboarding.python.body')}</p>
-        {wanting ? (
-          <p className="text-[12.5px] font-semibold text-darkDelegation" data-onboarding-python-wanting>
-            {wanting}
+      <Heading title={t('plan.title')}>
+        <p>{t('plan.body')}</p>
+      </Heading>
+      <div className="mt-5">
+        {!status ? (
+          <Spinner size={14} label={t('app.loading')} />
+        ) : telling ? (
+          <PlanProgress />
+        ) : missing.length ? (
+          <PartsChooser status={status} onStarted={onStarted} />
+        ) : !status.python ? (
+          // None that comes with the app, off Windows: it is the person's to install.
+          <p className="text-[13px] text-zinc-600" data-onboarding-python-wanting>
+            {wanting ?? t('setup.python.missing')}{' '}
+            <a className="font-semibold underline" href="https://www.python.org/downloads/" target="_blank" rel="noreferrer">
+              python.org
+            </a>
           </p>
+        ) : !status.engine.installed ? (
+          <p className="text-[13px] text-zinc-600">{t('setup.engine.noneNoPackage')}</p>
+        ) : (
+          <Done>{t('plan.ready')}</Done>
+        )}
+        {status?.voice?.installed && !plan?.now ? (
+          <>
+            {/* Set up is not ready: its model loads while the app is already open. */}
+            <VoiceHelperBar />
+            <HotkeyBusy />
+          </>
         ) : null}
-      </Heading>
-      {status?.python ? (
-        <Done>{t('onboarding.python.ready')}</Done>
-      ) : status?.pythonBundled ? (
-        <Button tone="primary" className="mt-5" disabled={Boolean(status.job)} onClick={() => void run('python')} data-onboarding-python>
-          <Download size={14} />
-          {t('onboarding.python.install', { version: status.pythonBundled })}
-        </Button>
-      ) : (
-        <p className="mt-5 text-[13px] text-zinc-600">
-          {t('setup.python.missing')}{' '}
-          <a className="font-semibold underline" href="https://www.python.org/downloads/windows/" target="_blank" rel="noreferrer">
-            python.org
-          </a>
-        </p>
-      )}
-    </div>
-  );
-}
-
-function EngineStep({ status }: { status: SetupStatus | null }) {
-  const t = useT();
-  const run = useSetup((s) => s.run);
-  const installed = status?.engine.installed ?? null;
-  const action = engineAction(status?.engine);
-  return (
-    <div>
-      <Heading title={t('onboarding.engine.title')}>
-        <p>{t('onboarding.engine.body')}</p>
-        <p className="text-[12.5px] text-zinc-500">{t('onboarding.engine.touch')}</p>
-        {status && action === 'migrate' ? <p className="text-[12.5px] text-zinc-500">{t('setup.engine.legacy', { installed: installed ?? '', bundled: status.engine.bundled ?? '' })}</p> : null}
-      </Heading>
-      {!status ? null : !status.python ? (
-        <p className="mt-5 text-[13px] text-zinc-600">{t('onboarding.needsPython')}</p>
-      ) : installed && !action ? (
-        <Done>{t('setup.engine.current', { installed })}</Done>
-      ) : action ? (
-        <Button tone="primary" className="mt-5" disabled={Boolean(status.job)} onClick={() => void run('engine')} data-onboarding-engine={action}>
-          {installed ? <RefreshCw size={14} /> : <Download size={14} />}
-          {engineButtonText(t, status.engine)}
-        </Button>
-      ) : (
-        <p className="mt-5 text-[13px] text-zinc-600">{t('setup.engine.noneNoPackage')}</p>
-      )}
+      </div>
     </div>
   );
 }
@@ -558,76 +520,6 @@ function BackupStep({ status }: { status: SetupStatus | null }) {
       <div className="mt-5 -mx-3" data-onboarding-backup>
         {status?.engine.installed ? <GithubConnect /> : <p className="px-3 text-[13px] text-zinc-600">{t('onboarding.backup.needsEngine')}</p>}
       </div>
-    </div>
-  );
-}
-
-function VoiceStep({ status, onStarted }: { status: SetupStatus | null; onStarted: () => void }) {
-  const t = useT();
-  const english = useLanguage() === 'en';
-  const wakeConsent = useApp((s) => s.settings.wakeConsent);
-  const run = useSetup((s) => s.run);
-  const voice = status?.voice ?? null;
-  // Its install goes on in the background (the main process): once it has begun - after the microphone question - the
-  // next step comes, rather than its progress watched here for minutes (1 November). The end is told by a toast.
-  const started = useRef(false);
-  useEffect(() => {
-    if (started.current && status?.job === 'voice') {
-      started.current = false;
-      onStarted();
-    }
-  }, [status?.job, onStarted]);
-  return (
-    <div>
-      <Heading title={t('onboarding.voice.title')}>
-        <p>{t('setup.voice.intro')}</p>
-        <p className="text-[12.5px] text-zinc-500">{t('onboarding.voice.later')}</p>
-      </Heading>
-      {!status ? null : !status.engine.installed ? (
-        <p className="mt-5 text-[13px] text-zinc-600">{t('setup.voice.needsEngine')}</p>
-      ) : voice?.installed ? (
-        <>
-          <Done>{t('onboarding.voice.ready')}</Done>
-          {/* Set up is not ready: its model loads, the first time downloads, while the app is already open. */}
-          <VoiceHelperBar />
-          <HotkeyBusy />
-          {/* The always-listening mode chosen here, where it is explained: not found later in the settings. */}
-          <div className="mt-4 rounded-xl border border-darkDelegation/15 bg-white py-1">
-            {/* The phrase as it is set: the words were shown with a "{phrase}" hole in them, and the hint named "Hey Pyn" while it was "Pyn, not al" (windows-e2e-4). */}
-            <Switch
-              checked={voice.wake && wakeConsent}
-              onChange={(wake) => void useSetup.getState().voice({ wake })}
-              label={t('setup.voice.wake', { phrase: wakePhraseLabel(voice.wakePhrase, english) })}
-              hint={t('setup.voice.wake.hint', { phrase: wakePhraseLabel(voice.wakePhrase, english) })}
-              data-onboarding-voice-wake
-            />
-            <Switch checked={voice.auto} onChange={(auto) => void useSetup.getState().voice({ auto })} label={t('setup.voice.auto')} hint={t('setup.voice.auto.hint')} data-onboarding-voice-auto />
-          </div>
-        </>
-      ) : voice || status.job === 'voice' ? (
-        <>
-          <Button
-            tone="primary"
-            className="mt-5"
-            disabled={Boolean(status.job)}
-            onClick={() => {
-              started.current = true;
-              void run('voice');
-            }}
-            data-onboarding-voice
-          >
-            <Mic size={14} />
-            {t('setup.voice.install')}
-          </Button>
-          {status.job === 'voice' ? (
-            <p className="mt-2 text-[12.5px] text-zinc-500" data-onboarding-voice-background>
-              {t('onboarding.voice.background')}
-            </p>
-          ) : null}
-        </>
-      ) : (
-        <p className="mt-5 text-[13px] text-zinc-600">{t('setup.voice.oldEngine')}</p>
-      )}
     </div>
   );
 }

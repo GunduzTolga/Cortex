@@ -610,15 +610,21 @@ await page.locator('[data-onboarding-vault-change]').click();
 check('a vault chosen there is said by its name', await page.waitForFunction(async (name) => (await window.cortex.vault.status()).vault?.name === name, path.basename(vaultDir), { timeout: 10_000 }).then(() => true, () => false));
 await shoot('01b-onboarding-vault.png');
 await page.locator('[data-onboarding-next]').click();
-if (await page.locator('[data-onboarding-step="python"]').count()) await onward();
-check('Pyn’s memory comes next, each step said before it is done', await shownSoon(page.locator('[data-onboarding-step="engine"] [data-onboarding] h1, [data-onboarding-step="engine"] h1')));
-await shoot('01c-onboarding-engine.png');
-await onward();
-// Voice comes before the tools (3 November): its download runs in the background while the tools are signed in to.
-if (process.platform === 'win32') {
-  check('then voice typing', await shownSoon(page.locator('[data-onboarding-step="voice"]')));
-  await onward();
+// Everything there is to install, ticked once (26 December: a step and a button each before, each waited for).
+{
+  const boxes = page.locator('[data-onboarding-step="setup"] [data-setup-part]');
+  const offered = await shownSoon(boxes.first(), 60_000);
+  const ticked = await boxes.evaluateAll((all) => all.map((box) => `${box.getAttribute('data-setup-part')}:${box.checked}`).join(' '));
+  const expected = process.platform === 'win32' ? 'memory:true voice:true naturalVoice:true wake:true meaning:true' : 'memory:true meaning:true';
+  check('then what there is to set up, all of it ticked in one list', offered && ticked === expected, ticked);
+  await shoot('01c-onboarding-setup.png');
+  await page.locator('[data-setup-part="memory"]').uncheck();
+  check(
+    'what needs the one unticked goes with it, and with nothing chosen there is nothing to start',
+    (await page.locator('[data-setup-part]:checked').count()) === 0 && (await page.locator('[data-setup-plan-start]').isDisabled()),
+  );
 }
+await onward();
 check('then the AI tools', await shownSoon(page.locator('[data-onboarding-step="tools"]')));
 {
   const kept = await shownSoon(page.locator('[data-onboarding-tool="claude"] [data-onboarding-tool-state="onboarding.tools.kept"]'));
@@ -657,7 +663,7 @@ check(
 await onward();
 check(
   'the last step lists what was left, to be set up later from the settings',
-  (await shownSoon(page.locator('[data-onboarding-step="done"]'))) && (await page.locator('[data-onboarding-summary="engine"]').textContent())?.includes('skipped'),
+  (await shownSoon(page.locator('[data-onboarding-step="done"]'))) && (await page.locator('[data-onboarding-summary="setup"]').textContent())?.includes('skipped'),
 );
 // The picture waits for them.
 check('Pyn sits on the first step, the pineapple Pyn on the last, the logo beside the steps', (await drawn('[data-onboarding-pyn="pineapple"]')) && (await drawn('[data-onboarding] nav img')) && seenSitting);

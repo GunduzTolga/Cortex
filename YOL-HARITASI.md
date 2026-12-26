@@ -32,10 +32,11 @@ Durum: sürüyor
 - [ ] Telefon uygulamasının imza sırları (bekliyor: GitHub'a eklenmesi)
 
 ## 5. Kurulum ve ses, 1.0.80
-- [ ] Başta bir kez sorup seçilenlerin hepsini kendisi kurması
-- [ ] Uygulama açılınca "Hey Pyn" ve sesli sohbetin hazır olması
-- [ ] Sesli sohbetin daha çabuk cevap vermesi
-- [ ] Sarı küre: konuşurken içinde duman, düşünürken renk değişimi
+- [x] Başta bir kez sorup seçilenlerin hepsini kendisi kurması (2026-12-26)
+- [ ] Uygulama açılınca "Hey Pyn" ve sesli sohbetin hazır olması (bekliyor: Windows'ta deneme)
+- [x] Sesli sohbetin daha çabuk cevap vermesi: araç çağrıyla açılıyor, kasada kişinin sözü aranıyor (2026-12-26)
+- [ ] Kalan beklemenin kullanıcının bilgisayarında ölçülmesi (bekliyor: Windows'ta deneme)
+- [x] Sarı küre: konuşurken içinde duman, düşünürken renk değişimi (2026-12-26)
 
 ## Sonra
 - [ ] Toplantı başlayınca kendiliğinden önermek
@@ -52,6 +53,8 @@ Durum: sürüyor
 - [x] `özel: true` gibi yazımlar notu gizlemiyor (hata, 2026-12-26) → önlem: her okuyucuyu aynı yazımlarla sınayan testler
 - [x] Kurulum sürerken basılan ses seçimi sessizce kayboluyor (hata, 2026-12-26) → önlem: düğme iş bitene kadar basılamıyor, ekran testi seçimi deniyor
 - [x] Uygulama kendi ağ isteklerini engelliyor, "GitHub'a ulaşılamadı" diyor (hata, 2026-12-26) → önlem: ekran testi gerçek uygulamadan gerçekten istek atıyor
+- [x] Sesli sohbette kişinin sözü yerine uygulamanın eklediği not kasada aranıyor (hata, 2026-12-26) → önlem: uygulamanın notlarını kaynağından okuyup motorla sınayan test
+- [x] Hız karşılaştırmasında iki kopya da aynı motoru çalıştırdı, fark yok göründü (mantık, 2026-12-26) → önlem: ölçümden önce her kopyanın kendi motorunu çalıştırdığına bakıldı
 
 ## Yapmayacaklarımız
 - Jira gibi pano, sprint ve Gantt: tek kişi için doldurması yük olur.
