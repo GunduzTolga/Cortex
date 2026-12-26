@@ -149,6 +149,39 @@ def normalize_remote_flags(metadata, pairs=None):
     return metadata
 
 
+def normalize_trust_metadata(metadata, pairs=None):
+    """The metadata with a lowercase `trust: untrusted` when a trust key says no in another spelling:
+    `Trust: Untrusted`, `trust: [untrusted]`, `trusted: no`, `Status: untrusted`.
+
+    A note the gates already read as untrusted, or one that says nothing, comes back as the same object.
+    `untrusted: true` is not a gate here: a capture with it is found, and shown as outside content.
+    From AvenoxBeyin 3.25.1, MIT License, Copyright (c) 2026 Avenox.
+    """
+    if (metadata.get("trust") == "untrusted" or metadata.get("trusted") is False
+            or metadata.get("status") == "untrusted" or metadata.get("kind") == "untrusted"):
+        return metadata
+
+    def denied(key, value):
+        name = _fold_privacy_token(key)
+        if name not in ("trust", "trusted", "status", "kind"):
+            return False
+        items = value if isinstance(value, list) else [value]
+        if name != "trusted" and any(_fold_privacy_token(item) == "untrusted" for item in items):
+            return True
+        return name in ("trust", "trusted") and any(
+            item is not None and item != "" and not _privacy_flag(item) for item in items)
+    if not any(denied(key, value) for key, value in (metadata.items() if pairs is None else pairs)):
+        return metadata
+    result = {}
+    for key, value in metadata.items():
+        if _fold_privacy_token(key) == "trust":
+            result.setdefault("trust", "untrusted")
+        else:
+            result[key] = value
+    result.setdefault("trust", "untrusted")
+    return result
+
+
 def _visibility_word(value):
     """public, internal or private as `visibility` names it (`Private`, `gizli`, `özel`), else None."""
     folded = _fold_privacy_token(value)

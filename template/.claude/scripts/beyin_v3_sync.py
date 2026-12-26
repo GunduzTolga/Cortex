@@ -323,7 +323,7 @@ def _frontmatter(text):
 
 
 # From AvenoxBeyin 3.19.0 (#963), MIT License, Copyright (c) 2026 Avenox.
-from beyin_v3 import _fold, _remote_key, effective_visibility, header_lines_wish, header_marks_private, normalize_privacy_metadata, unread_privacy_wish  # noqa: E402
+from beyin_v3 import _fold, _remote_key, effective_visibility, header_lines_wish, header_marks_private, normalize_privacy_metadata, normalize_trust_metadata, unread_privacy_wish  # noqa: E402
 
 
 def parse(text):
@@ -342,6 +342,7 @@ def parse(text):
     if _nested_remote_no(metadata):
         metadata['remote_allowed'] = False
         pairs = [*pairs, ('remote_allowed', False)] if pairs else pairs
+    metadata = normalize_trust_metadata(metadata, pairs or None)
     return normalize_privacy_metadata(metadata, pairs or None, keep_unknown=True)[0], body
 
 
@@ -1964,6 +1965,16 @@ class SyncEngine:
                 result['hygiene_notice'] = notice
         return result
 
+    def _refuse_id_in_use(self, db, source, record_id):
+        """A new note must not take another record's id: sync quarantines every copy of an id. Only the
+        index is asked; a row whose file is gone does not hold its id.
+        From AvenoxBeyin 3.37.0, MIT License, Copyright (c) 2026 Avenox."""
+        row = db.execute('SELECT m.source FROM records r LEFT JOIN markdown_sources m ON m.id=r.id '
+                         'WHERE r.id=?', (record_id,)).fetchone()
+        if row and (row[0] is None or (row[0] != source and (self.root / row[0]).is_file())):
+            raise ValueError('record id already in use; edit that note or choose another id '
+                             '(run sync first if its id was just changed)')
+
     def note_create(self, source, text, metadata=None):
         if not isinstance(text, str) or not text.strip() or (metadata is not None and not isinstance(metadata, dict)):
             raise ValueError('note text and metadata required')
@@ -2017,6 +2028,8 @@ class SyncEngine:
                 db.execute('BEGIN IMMEDIATE')
                 if path.exists():
                     raise ValueError('source exists; preserve and edit deliberately')
+                if 'id' in metadata:
+                    self._refuse_id_in_use(db, source, metadata['id'])
                 self._intent(source, None, intended, 'note')
             result = self.sync()
             record_id = metadata.get('id', 'md-' + _hash(source)[:24])

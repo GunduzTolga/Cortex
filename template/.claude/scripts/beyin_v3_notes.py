@@ -504,6 +504,15 @@ def _apply(engine, request, committed):
         # reject a secret-bearing result instead of silently rewriting its anchors.
         if engine._protect(text)[1] or _header_secret(engine, decode_utf8(raw or b''), text):
             raise ValueError('secret_filter rejected note-edit content; remove secrets before retrying')
+        if raw is None:
+            from beyin_v3_sync import parse
+            try:
+                record_id = parse(text)[0].get('id')
+            except ValueError:
+                record_id = None  # sync names the unreadable header
+            if isinstance(record_id, str):
+                with engine.store._connect() as db:
+                    engine._refuse_id_in_use(db, source, record_id)
         backup = None
         if raw is not None:
             backups = folder / 'backups'
