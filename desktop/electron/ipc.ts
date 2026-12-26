@@ -23,6 +23,7 @@ import { makeSample, rememberOwn } from './services/sampleVault';
 import * as setup from './services/setup';
 import * as telegram from './services/telegram';
 import * as dailyWork from './services/dailyWork';
+import { callTimes, recordCall } from './services/timings';
 import * as projects from './services/projects';
 import * as undo from './services/undo';
 import * as vaultSync from './services/vaultSync';
@@ -379,6 +380,9 @@ export function registerIpc(): void {
     if (typeof text === 'string' && typeof number === 'number') voiceCall.sayInVoiceCall(text, number, language === 'en' ? 'en' : 'tr');
   });
   handle('voiceCall:hush', () => voiceCall.hushVoiceCall());
+  // How long each part of a spoken turn took (services/timings.ts): numbers, kept here, shown in Settings › Sesle yazma.
+  handle('voiceCall:timed', (times) => void recordCall(times));
+  handle('voiceCall:times', () => callTimes());
   // "Sesi dene" (services/rehearsal.ts, shared/rehearsal.ts): the wake listener rests while it holds the microphone,
   // or "Hey Pyn" said to try it would open yakala's window too.
   handle('rehearsal:start', () => {

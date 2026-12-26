@@ -443,6 +443,7 @@ export const en = {
   'browserLink.ask.failed': 'Your answer could not be taken; try once more.',
   'setup.voice.working': 'Setting up voice typing…',
   'setup.voice.done': 'Voice typing is ready: open yakala with Ctrl+Alt+C and click the microphone.',
+  'setup.voice.times': 'Usually, over the last {turns} turns: waited {pause} s after you stopped, wrote it down in {write} s, the answer came in {answer} s, its sound began in {voice} s.',
   'setup.natural.title': 'Pyn’s voice',
   'setup.natural.none': 'Windows’ voice',
   'setup.natural.installed': 'Natural voice ({languages})',

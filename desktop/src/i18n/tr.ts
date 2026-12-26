@@ -437,6 +437,7 @@ export const tr: Record<keyof typeof en, string> = {
   'browserLink.ask.failed': 'Cevabın alınamadı; bir kez daha dene.',
   'setup.voice.working': 'Sesle yazma kuruluyor…',
   'setup.voice.done': 'Sesle yazma hazır: Ctrl+Alt+C ile yakala\'yı aç, mikrofona tıkla.',
+  'setup.voice.times': 'Son {turns} konuşmada genelde: sözün bitince {pause} sn bekledi, {write} sn yazıya döktü, cevap {answer} sn\'de geldi, ses {voice} sn\'de başladı.',
   'setup.natural.title': 'Pyn’in sesi',
   'setup.natural.none': 'Windows’un sesi',
   'setup.natural.installed': 'Doğal ses ({languages})',

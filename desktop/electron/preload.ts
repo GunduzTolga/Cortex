@@ -150,6 +150,8 @@ const api: CortexApi = {
     end: () => invoke('voiceCall:end'),
     say: (text, number, language) => invoke('voiceCall:say', text, number, language),
     hush: () => invoke('voiceCall:hush'),
+    timed: (times) => invoke('voiceCall:timed', times),
+    times: () => invoke('voiceCall:times'),
   },
   rehearsal: {
     start: () => invoke('rehearsal:start'),

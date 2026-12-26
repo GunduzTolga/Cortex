@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { localMoment, recordOpening, recordTime, resetOpeningForTests, TIMINGS_MAX, timingLine, timingsFile } from '../electron/services/timings';
+import { callTimes, localMoment, recordCall, recordOpening, recordTime, resetOpeningForTests, TIMINGS_MAX, timingLine, timingsFile } from '../electron/services/timings';
 
 /**
  * The app's opening in the steps' times the engine keeps (beyin_v3_ses.TIMES_FILE): on another computer
@@ -65,4 +65,17 @@ test('a file that cannot be written is not the app trouble', () => {
   fs.writeFileSync(blocked, '');
   assert.equal(recordTime('acilis', 10, path.join(blocked, 'sureler.jsonl')), false);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a spoken turn is four times, and what the last ones usually took is read back; anything else is not kept', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sureler-')), 'sureler.jsonl');
+  assert.equal(callTimes(file), null);
+  for (const junk of [null, {}, { pause: 1, write: 2, answer: 3 }, { pause: 1, write: 2, answer: 3, voice: -1 }, { pause: 1, write: 2, answer: NaN, voice: 1 }, { pause: '1', write: 2, answer: 3, voice: 4 }]) assert.equal(recordCall(junk, file), false);
+  assert.equal(fs.existsSync(file), false, 'a turn that is not four times leaves nothing');
+  fs.writeFileSync(file, '{"adim":"acilis","ms":900}\nyarım satır');
+  fs.appendFileSync(file, '\n');
+  for (const answer of [9000, 2400, 2600]) assert.ok(recordCall({ pause: 700, write: 1200.4, answer, voice: 300 }, file));
+  assert.deepEqual(callTimes(file), { turns: 3, pause: 700, write: 1200, answer: 2600, voice: 300 });
+  for (let n = 0; n < 20; n += 1) recordCall({ pause: 700, write: 400, answer: 900, voice: 200 }, file);
+  assert.deepEqual(callTimes(file), { turns: 20, pause: 700, write: 400, answer: 900, voice: 200 }, 'the last twenty alone');
 });

@@ -89,6 +89,10 @@ let call: {
   heldAt: number;
   /** The sound it was held for last ended with Pyn's own voice, and it went on: counted among `noises` then. */
   wentOn: boolean;
+  /** Seconds since the person's voice last sounded, as the helper says it while it listens. */
+  quiet: number;
+  /** This turn's moments, by the window's clock (shared/voiceCall.ts, CallTimes): null once told, or for a turn begun over an answer. */
+  clock: { pause: number; heard: number; said: number; text: number } | null;
   speaker: CallVoice | null;
   /** How a voice tells the call it began and ended (Windows' voice and Pyn's own share them). */
   voiceEvents: { started: () => void; idle: () => void; lost: () => void };
@@ -248,6 +252,7 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
     const now = answerSince(open.events, call.from);
     const fresh = now.text.slice(call.taken);
     call.taken = now.text.length;
+    if (fresh.trim() && call.clock && !call.clock.text) call.clock.text = performance.now();
     const sentences = fresh ? call.answer.push(fresh) : [];
     const ended = now.ended && !open.running;
     if (ended || now.stepped) sentences.push(...call.answer.end());
@@ -297,6 +302,7 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
         return;
       case 'level': {
         const { phase, through, over } = get();
+        if (event.quiet !== undefined) call.quiet = event.quiet;
         if (phase === 'listening') set({ level: event.level, speech: event.speech });
         else if (through && call.hears && (phase === 'thinking' || phase === 'speaking') && (event.speech || over)) {
           // A noisy room (typing, a fan) would hold it again and again: then only words stop it.
@@ -317,6 +323,7 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
       }
       case 'heard':
         if (get().phase !== 'listening') return;
+        call.clock = { pause: call.quiet * 1000, heard: performance.now(), said: 0, text: 0 };
         set({ phase: 'hearing', level: 0, speech: false });
         // Windows' voice: nothing more is heard until the answer is over, it would be Pyn's own.
         if (!get().through) deaf();
@@ -341,6 +348,8 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
           listen(); // a noise Whisper wrote nothing for
           return;
         }
+        if (call.clock && phase === 'hearing') call.clock.said = performance.now();
+        else call.clock = null;
         void sendSaid(text);
         return;
       }
@@ -388,6 +397,11 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
       const voiceEvents = {
         started: () => {
           if (call && get().phase === 'thinking') set({ phase: 'speaking' });
+          const clock = call?.clock;
+          if (!call || !clock?.text) return;
+          call.clock = null;
+          const { pause, heard, said, text } = clock;
+          void window.cortex.voiceCall.timed({ pause, write: said - heard, answer: text - said, voice: performance.now() - text }).catch(() => undefined);
         },
         idle: () => {
           if (!call) return;
@@ -415,6 +429,8 @@ export const useVoiceCall = create<VoiceCallState>((set, get) => {
         noises: 0,
         heldAt: 0,
         wentOn: false,
+        quiet: 0,
+        clock: null,
         speaker,
         voiceEvents,
         stopEvents: window.cortex.on.voiceCall(heard),
