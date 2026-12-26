@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import test, { type TestContext } from 'node:test';
 import type { ChatEvent, ChatOpened, ChatPush } from '../shared/chat';
-import type { VoiceCallEvent } from '../shared/voiceCall';
+import type { CallTimes, VoiceCallEvent } from '../shared/voiceCall';
 
 /**
  * A call in which the person speaks over Pyn (src/chat/voiceCallStore.ts), with the main process, the voice helper and
@@ -11,6 +11,8 @@ import type { VoiceCallEvent } from '../shared/voiceCall';
  */
 
 const asked: string[] = [];
+const timed: CallTimes[] = [];
+let startedWith: Array<string | null> = [];
 const sent: Array<{ text: string; heard: string | undefined }> = [];
 let heardFromHelper: (event: VoiceCallEvent) => void = () => undefined;
 let push: (push: ChatPush) => void = () => undefined;
@@ -41,12 +43,16 @@ Object.assign(globalThis, {
         },
       },
       voiceCall: {
-        start: async () => void asked.push('start'),
+        start: async (into: string | null, cli: string | null) => {
+          asked.push('start');
+          startedWith = [into, cli];
+        },
         listen: async (through?: boolean) => void asked.push(through ? 'listen through' : 'listen'),
         hold: async (release?: boolean) => void asked.push(release ? 'let go' : 'hold'),
         end: async () => void asked.push('end'),
         say: async (text: string, number: number) => void asked.push(`say ${number} ${text}`),
         hush: async () => void asked.push('hush'),
+        timed: async (times: CallTimes) => void timed.push(times),
       },
       chat: {
         clis: async () => [{ id: 'claude', name: 'Claude', available: true }],
@@ -139,6 +145,37 @@ test('it hears on while Pyn answers: told once to listen, through the answer', a
   await settle();
   assert.equal(phase(), 'listening');
   assert.deepEqual(asked.filter((one) => !one.startsWith('say')), ['start', 'listen through'], 'never stopped, never begun again');
+});
+
+test('a turn’s parts are timed from the pause to the sound, once; one begun over an answer is not a turn from silence', async (t) => {
+  const tick = await calling(t);
+  assert.deepEqual(startedWith, [CHAT, 'claude'], 'the tool that will answer is named, to be started meanwhile');
+  timed.length = 0;
+  let clock = 5_000;
+  t.mock.method(performance, 'now', () => clock);
+  heardFromHelper({ type: 'level', level: 0.1, speech: false, quiet: 0.7 });
+  heardFromHelper({ type: 'heard' });
+  clock += 400;
+  heardFromHelper({ type: 'said', text: 'Yarın ne var?', more: false });
+  await settle();
+  clock += 1_500;
+  event({ type: 'text', id: 'a', text: 'Yarın iki toplantın var. İlki dokuzda.' });
+  event({ type: 'done', reason: 'end_turn' });
+  state(false);
+  await settle();
+  clock += 250;
+  voiced(1);
+  assert.deepEqual(timed, [{ pause: 700, write: 400, answer: 1_500, voice: 250 }]);
+  voiced(2);
+  assert.equal(timed.length, 1);
+  tick(1_000);
+  speaks();
+  heardFromHelper({ type: 'said', text: 'Peki ya öbür gün?', more: false });
+  await settle();
+  event({ type: 'text', id: 'b', text: 'Boş.' });
+  await settle();
+  voiced(3);
+  assert.equal(timed.length, 1, 'begun over the answer');
 });
 
 test('the person speaks over it: held at once, and what they say is the next message, with what they heard', async (t) => {

@@ -266,8 +266,13 @@ test('what the run presses and waits for on the first-run screen is still there 
   const run = fs.readFileSync(path.join('e2e', 'kurulu.mjs'), 'utf8');
   const screen = fs.readFileSync(path.join('src', 'onboarding', 'Onboarding.tsx'), 'utf8');
   const used = [...new Set([...run.matchAll(/\[(data-onboarding[a-z-]*)/g)].map((found) => found[1]))].sort();
-  assert.deepEqual(used, ['data-onboarding', 'data-onboarding-engine', 'data-onboarding-error', 'data-onboarding-name', 'data-onboarding-next', 'data-onboarding-pyn', 'data-onboarding-ready', 'data-onboarding-step']);
+  assert.deepEqual(used, ['data-onboarding', 'data-onboarding-mark', 'data-onboarding-name', 'data-onboarding-nav', 'data-onboarding-next', 'data-onboarding-pyn', 'data-onboarding-ready', 'data-onboarding-step']);
   for (const name of used) assert.match(screen, new RegExp(`\\b${name}(=|\\b)`), name);
+  // The one list of what to set up, on its own in src/ui/SetupParts.tsx.
+  const parts = fs.readFileSync(path.join('src', 'ui', 'SetupParts.tsx'), 'utf8');
+  const pressed = [...new Set([...run.matchAll(/\[(data-setup-[a-z-]*)/g)].map((found) => found[1]))].sort();
+  assert.deepEqual(pressed, ['data-setup-part', 'data-setup-plan-start']);
+  for (const name of pressed) assert.match(parts, new RegExp(`\\b${name}(=|\\b)`), name);
   // And what it asks the app through the window's bridge (electron/preload.ts).
   const preload = fs.readFileSync(path.join('electron', 'preload.ts'), 'utf8');
   assert.match(preload, /bootstrap: \(\) => invoke\('app:bootstrap'\)/);

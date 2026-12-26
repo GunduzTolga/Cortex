@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import type { ChatEvent, ChatPush } from '../shared/chat';
 import { childEnv } from '../electron/services/acp';
-import { answerChat, cancelChat, forgetChats, onChatPush, openChat, sendChat, setChatOption, shutdownChats } from '../electron/services/chat';
+import { answerChat, beginChat, cancelChat, forgetChats, onChatPush, openChat, sendChat, setChatOption, shutdownChats, warmChat } from '../electron/services/chat';
 import { STOP_GRACE, cardTextFor } from '../electron/services/chatKit';
 import { askingArgs, cardOf, claudeArgs, claudeOptions, stepOf } from '../electron/services/claudeChat';
 import { attachmentsFolder, heldAttachments, keepAttachment, safeName } from '../electron/services/attachments';
@@ -364,4 +364,43 @@ test('Claude Code is shown an attached picture as an image and told an attached 
   assert.match(String(content[0].text), /^bunlara bak\n\n\[Attached files - read them from these paths\]\n- notlar\.txt: .*notlar\.txt$/);
   assert.deepEqual(content[1], { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG.toString('base64') } });
   assert.deepEqual(eventsOf(id).find((one) => one.type === 'user'), { type: 'user', text: 'bunlara bak', at: (eventsOf(id).find((one) => one.type === 'user') as { at: number }).at, attachments: [{ name: 'grafik.png', kind: 'image' }, { name: 'notlar.txt', kind: 'file' }] });
+});
+
+test('a voice call starts Claude Code before there is a message: a new chat’s first question finds it open, and so does an old one’s', async () => {
+  const { log } = useVault();
+  await warmChat(null, 'test-claude');
+  assert.equal(starts(log).length, 1, 'started, with nothing asked of it');
+  assert.ok(!linesIn(log).some((one) => one.in?.type === 'user'));
+  assert.equal(pushes.filter((one) => one.chatId.startsWith('warm-')).length, 0, 'and the window is told of no chat');
+
+  const { id } = sendChat(null, 'test-claude', 'merhaba', undefined, undefined, undefined, false, true);
+  await doneOf(id);
+  assert.equal(starts(log).length, 1, 'the question went to the program already open');
+  assert.match(textOf(eventsOf(id)), /\S/);
+  assert.ok(openChat(id).options.some((one) => one.id === 'model'), 'with the settings its chips show');
+  const second = eventsOf(id).length;
+  sendChat(id, null, 'devam');
+  await doneOf(id, second);
+  assert.equal(starts(log).length, 1);
+
+  // The settings changed: its program ended, and is started for the next call on this chat, on the same session.
+  await setChatOption(id, 'effort', 'low');
+  await warmChat(id, null);
+  assert.equal(starts(log).length, 2);
+  assert.ok(starts(log)[1].argv?.includes('--resume') && starts(log)[1].argv?.includes('low'));
+  const third = eventsOf(id).length;
+  sendChat(id, null, 'yine');
+  await doneOf(id, third);
+  assert.equal(starts(log).length, 2);
+
+  // One started another way than the new chat would be is not taken over; nothing is started for what cannot be.
+  await warmChat(null, 'test-claude');
+  await beginChat('test-claude', 'effort', 'high');
+  const other = sendChat(null, 'test-claude', 'merhaba').id;
+  await doneOf(other);
+  assert.equal(starts(log).length, 4);
+  assert.ok(starts(log)[3].argv?.includes('high'));
+  await warmChat('yok', null);
+  await warmChat(null, 'constructor');
+  assert.equal(starts(log).length, 4);
 });

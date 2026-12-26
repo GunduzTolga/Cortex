@@ -13,6 +13,7 @@ import { LanguageSwitch } from './LanguageSwitch';
 import { McpSection } from './McpSection';
 import { OfficeTalkSection } from './OfficeTalkSection';
 import { ReportProblem } from './ReportProblem';
+import { MissingSection } from './SetupParts';
 import { CortexSetup, useSetupStatus, VoiceSetup } from './SetupSections';
 import { ServerSection } from './ServerSection';
 import { TelegramSection } from './TelegramSection';
@@ -108,6 +109,7 @@ export function SettingsDialog() {
     <Modal open={open} title={t('settings.title')} onClose={close} width="max-w-3xl" status={<SavedNote />} side={side}>
       <div data-settings ref={box}>
         <Part id="general" shown={part}>
+          <MissingSection status={setup} />
           <Section title={t('settings.general')} data="general">
             <Row label={t('settings.language')}>
               <LanguageSwitch />

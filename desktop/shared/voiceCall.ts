@@ -44,9 +44,30 @@ export type VoiceCallEvent =
   /** The call is over: ended from here, or the helper stopped (`message`, why). */
   | { type: 'ended'; message: string | null };
 
+/**
+ * Where a spoken turn's time goes, in milliseconds, one after the other as the person waits: the pause that says they are
+ * done, their words written, the tool's first word, its sound. Numbers alone, never what was said: a call that felt slow
+ * could not be told from a slow processor, a slow model or a slow voice (26 December).
+ */
+export interface CallTimes {
+  pause: number;
+  write: number;
+  answer: number;
+  voice: number;
+}
+export const CALL_TIMES = ['pause', 'write', 'answer', 'voice'] as const;
+
+/** The usual (median) of the last turns, and how many they were. */
+export interface CallTimesSaid extends CallTimes {
+  turns: number;
+}
+
 export interface VoiceCallApi {
-  /** The helper started and the microphone held for it; refused where there is no voice typing to use. */
-  start(): Promise<void>;
+  /**
+   * The helper started and the microphone held for it; refused where there is no voice typing to use. The chat it talks
+   * in (null, a new one with `cli`) has its tool started meanwhile, so the first answer does not wait for that.
+   */
+  start(chat: string | null, cli: string | null): Promise<void>;
   /** Listen from now: what came before is dropped. `through`: it goes on while Pyn answers, its voice taken out of the microphone's sound. */
   listen(through?: boolean): Promise<void>;
   /** Stop listening: nothing heard is sent. While Pyn answers the microphone stays held; `release` (muted), it is let go. */
@@ -56,6 +77,10 @@ export interface VoiceCallApi {
   say(text: string, number: number, language: CallLanguage): Promise<void>;
   /** Pyn quiet: what it was given and has not said is dropped. */
   hush(): Promise<void>;
+  /** A turn answered aloud, and how long each part of it took: kept on this computer (services/timings.ts). */
+  timed(times: CallTimes): Promise<void>;
+  /** The last turns' usual times; null before there are any. */
+  times(): Promise<CallTimesSaid | null>;
 }
 
 const num = (value: unknown, fallback = 0): number => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);

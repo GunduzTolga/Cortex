@@ -667,7 +667,40 @@ async function startAndSend(turn: Turn, options: ConfigOption[], message: string
   return send(await start(relay, options), relay, message);
 }
 
+/** Started by `warm` for a chat that has no message yet, and how: the settings and the vault it was started with. */
+let spare: { proc: Proc; as: string; options: ConfigOption[] } | null = null;
+const startedAs = (turn: Turn, options: ConfigOption[]) => JSON.stringify([turn.cli, turn.vault, claudeArgs([], options, null)]);
+
+/** The spare program handed to a new chat, where it is what that chat would have started; null where it is not. */
+function takeSpare(turn: Turn, options: ConfigOption[]): Proc | null {
+  if (!spare || turn.sessionId || turn.afterPage || !spare.proc.alive || spare.as !== startedAs(turn, options)) return null;
+  const { proc, options: named } = spare;
+  spare = null;
+  procs.delete(proc.chatId);
+  settings.delete(proc.chatId);
+  proc.chatId = turn.chatId;
+  procs.set(turn.chatId, proc);
+  // With the models Claude Code named as it started, the person's choices as they are.
+  settings.set(turn.chatId, named);
+  turn.setOptions(named);
+  return proc;
+}
+
 export const claudeBackend: Backend = {
+  async warm(turn) {
+    if (procs.get(turn.chatId)?.alive) return;
+    const options = settings.get(turn.chatId) ?? claudeOptions(turn.prefs);
+    if (turn.sessionId) {
+      await start({ ...turn, setOptions: (next) => (settings.set(turn.chatId, next), turn.setOptions(next)) }, options);
+      return;
+    }
+    if (spare) close(spare.proc);
+    spare = null;
+    let named = options;
+    const proc = await start({ ...turn, setOptions: (next) => void (named = next) }, options);
+    spare = { proc, as: startedAs(turn, options), options: named };
+  },
+
   async run(turn, message) {
     let options = settings.get(turn.chatId);
     if (!options) {
@@ -681,6 +714,7 @@ export const claudeBackend: Backend = {
       close(proc);
       proc = undefined;
     }
+    if (!proc?.alive) proc = takeSpare(turn, options) ?? undefined;
     if (proc && proc.alive) return send(proc, turn, message);
     const said = { any: false };
     try {

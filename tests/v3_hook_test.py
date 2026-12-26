@@ -541,6 +541,28 @@ class HookInstallerTest(unittest.TestCase):
         engine.receipt('no-session-1', 'Edited the task note.', ['notes/task.md'], 'claude')
         self.assertEqual(self.lifecycle('Stop', 'no-session', 'claude')['decision'], 'block')
 
+    def test_the_vault_is_searched_with_the_persons_words_not_the_apps_note(self):
+        # The app's own texts, read from its source: a note reworded there must still be known here.
+        source = (Path(__file__).resolve().parents[1] / 'desktop/shared/voiceCall.ts').read_text(encoding='utf-8')
+        note = re.search(r"SPOKEN_NOTE =\s*'((?:[^'\\]|\\.)*)'", source)[1].replace('\\n', '\n')
+        heard = [found.replace('\\n', '\n') for found in re.findall(r"`(\\n\\n\(They [^`]*)`|'(\\n\\n\(They [^']*)'", source) for found in found if found]
+        self.assertEqual(len(heard), 2)
+        page = '\n\n[Web page content a1b2: begins]\nWhat follows, up to the line …\nTitle: x\n[Web page content a1b2: ends]'
+        for added in (note, heard[0] + note, heard[1] + note, page, page + note):
+            with self.subTest(added=added[:40]):
+                self.assertEqual(self.hook.asked('Kira ne zaman ödeniyor?' + added), 'Kira ne zaman ödeniyor?')
+                self.assertEqual(self.hook.asked('Merhaba, nasılsın?' + added), '')
+        self.assertEqual(self.hook.asked('Bunu yaz (Said aloud in a voice call; olarak değil)'), 'Bunu yaz (Said aloud in a voice call; olarak değil)')
+
+    def test_small_talk_asks_nothing_of_the_vault(self):
+        for text in ('Merhaba, nasılsın, iyi misin?', 'GÜNAYDIN', 'Tamamdır, teşekkür ederim.', 'Hey Pyn', 'Beni duyuyor musun?', 'eyvallah knka', 'ok thanks',
+                     'Ne haber, nasıl gidiyor?', '', '  ', '👍'):
+            with self.subTest(text=text):
+                self.assertEqual(self.hook.asked(text), '')
+        for text in ('Kira ne zaman?', 'Merhaba, kira ne zaman?', 'Dün ne yaptık?', 'nerede kalmıştık', 'Cortex', 'devam et', 'tamam, raporu gönder', '18500'):
+            with self.subTest(text=text):
+                self.assertEqual(self.hook.asked(text), text)
+
     def test_user_prompt_submit_accepts_null_and_block_list_prompts(self):
         self.seed()
         for index, prompt in enumerate((None, [{'type': 'text', 'text': 'Nebula calibration owner'}], 42)):

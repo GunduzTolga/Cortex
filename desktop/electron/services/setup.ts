@@ -59,9 +59,15 @@ let current: SetupJob | null = null;
 /** Who waits for the job going on to end: the app, asked to quit when it is done (electron/main.ts). */
 let idleWaiters: Array<() => void> = [];
 
+/** The job a plan of several is on (services/setupPlan.ts): between two of them, asking how things stand, none is `current`. */
+let planned: SetupJob | null = null;
+export function holdSetup(job: SetupJob | null): void {
+  planned = job;
+}
+
 /** The job going on, if one is: quitting now would cut it short (electron/main.ts asks first). */
 export function setupBusy(): SetupJob | null {
-  return current;
+  return current ?? planned;
 }
 
 /** Resolves once no job is going on. */
@@ -716,7 +722,7 @@ export async function setupStatus(): Promise<SetupStatus> {
     voice,
     voiceSupported,
     meaning,
-    job: current,
+    job: setupBusy(),
   };
 }
 
@@ -783,11 +789,11 @@ async function job(kind: SetupJob, work: (vault: string, step: (text: string) =>
   try {
     const warning = await work(vault ?? '', (text) => push({ job: kind, step: text }));
     jobEnded();
-    push({ job: kind, done: true, ok: true, ...(warning ? { warning } : {}) });
+    push({ job: kind, done: true, ok: true, ...(warning ? { warning } : {}), ...(planned ? { planned: true as const } : {}) });
   } catch (err) {
     jobEnded();
     const error = err instanceof Error ? err.message : String(err);
-    push({ job: kind, done: true, ok: false, error });
+    push({ job: kind, done: true, ok: false, error, ...(planned ? { planned: true as const } : {}) });
     throw err instanceof Error ? err : new Error(error);
   }
   return setupStatus();

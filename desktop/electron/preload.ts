@@ -144,12 +144,14 @@ const api: CortexApi = {
     state: () => invoke('browserPanel:state'),
   },
   voiceCall: {
-    start: () => invoke('voiceCall:start'),
+    start: (chat, cli) => invoke('voiceCall:start', chat, cli),
     listen: (through) => invoke('voiceCall:listen', through === true),
     hold: (release) => invoke('voiceCall:hold', release === true),
     end: () => invoke('voiceCall:end'),
     say: (text, number, language) => invoke('voiceCall:say', text, number, language),
     hush: () => invoke('voiceCall:hush'),
+    timed: (times) => invoke('voiceCall:timed', times),
+    times: () => invoke('voiceCall:times'),
   },
   rehearsal: {
     start: () => invoke('rehearsal:start'),
@@ -236,6 +238,8 @@ const api: CortexApi = {
     helper: () => invoke('setup:helper'),
     restartListener: () => invoke('setup:restartListener'),
     hotkey: (spec) => invoke('setup:hotkey', spec),
+    startPlan: (parts) => invoke('setup:startPlan', parts),
+    plan: () => invoke('setup:plan'),
   },
   update: {
     ready: () => invoke('update:ready'),
@@ -257,6 +261,7 @@ const api: CortexApi = {
     authChanged: (handler) => listen<CliId | null>('chat:authChanged', (cli) => handler(typeof cli === 'string' ? cli : null)),
     toolsFound: (handler) => subscribe('chat:toolsFound', handler),
     setup: (handler) => listen('setup:event', handler),
+    setupPlan: (handler) => listen('setup:plan', handler),
     voiceStatus: (handler) => listen('setup:voice', handler),
     voiceHelper: (handler) => listen('setup:helper', handler),
     update: (handler) => listen('app:update', handler),

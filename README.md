@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="Sürüm 1.0.79" src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-1.0.79-FEC104">
+  <img alt="Sürüm 1.0.80" src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-1.0.80-FEC104">
   <img alt="Windows uygulaması" src="https://img.shields.io/badge/uygulama-Windows-1B1712">
   <img alt="Motor: Windows, macOS, Linux" src="https://img.shields.io/badge/motor-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-1B1712">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-1B1712">
@@ -87,10 +87,8 @@ Terminal gerekmez; uygulama gerekeni kendisi kurar.
 3. **İlk kurulum ekranını izle.** Pyn sırayla sorar ve kurar:
    - sana nasıl hitap edeceğini,
    - notlarının duracağı klasörü (kasa; mevcut bir Obsidian kasası da olur),
-   - gerekiyorsa Python'u (uygulamayla gelir),
-   - Pyn'in hafızasını (notlarına dokunulmaz),
-   - yapay zeka aracını ve girişini (Claude Code kurulu değilse uygulamadan kurulur),
-   - isteğe bağlı sesle yazmayı.
+   - neleri kuracağını: Pyn'in hafızası, sesle yazma ve sesli sohbet, Pyn'in doğal sesi, "Hey Pyn", anlamına göre arama. Bir kez seçersin, hepsi arka planda sırayla kurulur,
+   - yapay zeka aracını ve girişini (Claude Code kurulu değilse uygulamadan kurulur).
 
    > **Claude Code ücretli bir Claude planı ister** (Pro, Max vb.). Planın yoksa aynı ekrandan Codex, OpenCode, Gemini CLI ya da Qwen Code'u kurup onunla giriş yapabilirsin (ücretini ve varsa ücretsiz kullanım payını her aracın kendi sağlayıcısı belirler) ya da bilgisayarında çalışan yerel bir modeli seçebilirsin: LM Studio ya da Ollama'yı kendin kurarsın, Cortex onu bulur; ücretsizdir ve hiçbir şey bilgisayardan çıkmaz.
 
@@ -200,6 +198,7 @@ Tam açıklama: [Gizlilik ve güvenlik](docs/KULLANIM.md#gizlilik-ve-güvenlik).
 
 | Sürüm | Öne çıkan |
 | --- | --- |
+| [1.0.80](docs/v3/releases/1.0.80.md) | Kurulum tek ekranda: bir kez seçiyorsun, hepsi arka planda kuruluyor. Sesli sohbet daha çabuk cevap veriyor, "Hey Pyn" yanında konuşulurken kendiliğinden açılmıyor. |
 | [1.0.79](docs/v3/releases/1.0.79.md) | Projeler sekmesi: ne kadarı bitti, son exe ve APK nerede, seni ne bekliyor. Her projede aynı biçimde yol haritası; Claude onu işin içinde güncel tutuyor. |
 | [1.0.78](docs/v3/releases/1.0.78.md) | Hafıza motorunda düzeltmeler: `özel: true` yazılan not da gizli, kalın ya da tabloda yazılan şifre de maskeleniyor, "kiranın", "18500" gibi sorular notunu buluyor, büyük kasada cevap daha çabuk başlıyor. |
 | [1.0.77](docs/v3/releases/1.0.77.md) | Ayarlar'da "Sesi dene": mikrofonun duyuluyor mu, "Hey Pyn" tutuyor mu, söylediğin nasıl yazılıyor, hepsi görünüyor; "Hey Pyn"i kendi sesinle öğretebiliyorsun. |

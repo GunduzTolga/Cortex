@@ -150,6 +150,21 @@ const VOLUME = 0.8;
 const FADE = 0.03;
 
 /** Pyn's voice played through the window's own audio: each piece starts where the one before ends. */
+/** Beside the sound on its way out, never in it: what Pyn's orb moves with (src/chat/VoiceOrb.tsx). */
+let meter: AnalyserNode | null = null;
+let measured: Float32Array<ArrayBuffer> | null = null;
+
+/** How loud Pyn's own voice is right now, 0 to 1; null where the window does not play it (Windows' voice does). */
+export function voiceLoudness(): number | null {
+  if (!meter) return null;
+  if (measured?.length !== meter.fftSize) measured = new Float32Array(meter.fftSize);
+  meter.getFloatTimeDomainData(measured);
+  let sum = 0;
+  for (const one of measured) sum += one * one;
+  // Speech at its usual loudness is about a tenth of full scale: that is most of the way, a stressed word all of it.
+  return Math.min(1, Math.sqrt(sum / measured.length) * 6.5);
+}
+
 export class WebAudioPlayer implements Player {
   private context: AudioContext | null = null;
   private gain: GainNode | null = null;
@@ -218,6 +233,7 @@ export class WebAudioPlayer implements Player {
     if (this.holding) clearTimeout(this.holding);
     this.holding = null;
     void this.context?.close().catch(() => undefined);
+    if (meter?.context === this.context) meter = null;
     this.context = null;
     this.gain = null;
   }
@@ -230,6 +246,9 @@ export class WebAudioPlayer implements Player {
       this.gain = this.context.createGain();
       this.gain.gain.value = VOLUME;
       this.gain.connect(this.context.destination);
+      meter = this.context.createAnalyser();
+      meter.fftSize = 1024;
+      this.gain.connect(meter);
       // A context made without the person's click may start suspended: the call was started by one.
       if (this.held) void this.context.suspend().catch(() => undefined);
       else if (this.context.state === 'suspended') void this.context.resume().catch(() => undefined);

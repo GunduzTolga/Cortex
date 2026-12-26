@@ -85,6 +85,12 @@ export interface Between {
 export interface Backend {
   /** One turn: the message sent, what happens told through the turn; the reason it stopped (`end_turn`, `cancelled`…), or a TurnFailure. */
   run(turn: Turn, message: string): Promise<string>;
+  /**
+   * The CLI started before there is a message for it: a voice call begins, and its first question is not to wait for a
+   * program to open (3 to 4 of the 5 seconds the first answer took, 26 December). Asks no model anything. A new chat
+   * has no id yet: the turn is given one of its own, and the next new chat that would start the same way takes it over.
+   */
+  warm?(turn: Turn): Promise<void>;
   /** Stop the chat's turn: asked of the CLI, and the CLI ended if it does not stop in a few seconds. */
   cancel(chatId: string): void;
   /** A setting chosen: given to the CLI now where it takes it, else at its next session; the chat's settings as they are now. */

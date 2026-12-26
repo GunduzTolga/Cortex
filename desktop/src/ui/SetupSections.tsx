@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AudioLines, Check, Download, Keyboard, Mic, Play, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { COMMAND_WORDS, CPU_MODELS, HOTKEYS, VOICE_COMMANDS, WAKE_PHRASES, engineAction, hotkeyLabel, percentOfStep, wakePhraseLabel } from '@shared/setup';
 import type { CpuModel, Hotkey, ListenerWord, MeaningStatus, NaturalVoiceStatus, PynVoice, SetupJob, SetupStatus, VoiceCommands, VoiceStatus, WakePhrase, WakeTrouble } from '@shared/setup';
+import type { CallTimesSaid } from '@shared/voiceCall';
 import type { Key } from '../i18n';
 import { useLanguage, useT } from '../i18n/useT';
 import { useApp } from '../store/app';
@@ -435,6 +436,7 @@ function NaturalVoiceBlock({ natural, status }: { natural: NaturalVoiceStatus; s
         </span>
       </Row>
       <Note data="natural">{t('setup.natural.hint')}</Note>
+      <CallTimesLine />
       <p className="mt-1 px-3 text-[11.5px] leading-relaxed text-zinc-500" data-setup-natural-license>
         {t('setup.natural.voice', { name: natural.name, source: natural.source })}{' '}
         {natural.licenseUrl ? (
@@ -485,6 +487,17 @@ function NaturalVoiceBlock({ natural, status }: { natural: NaturalVoiceStatus; s
       ) : null}
     </div>
   );
+}
+
+/** Where the last voice calls' time went, once there were any: what is slow on this computer is said, not guessed. */
+function CallTimesLine() {
+  const t = useT();
+  const language = useLanguage();
+  const [times, setTimes] = useState<CallTimesSaid | null>(null);
+  useEffect(() => void window.cortex.voiceCall.times().then(setTimes, () => undefined), []);
+  if (!times) return null;
+  const seconds = (ms: number) => (ms / 1000).toLocaleString(language === 'en' ? 'en' : 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return <Note data="call-times">{t('setup.voice.times', { turns: times.turns, pause: seconds(times.pause), write: seconds(times.write), answer: seconds(times.answer), voice: seconds(times.voice) })}</Note>;
 }
 
 /** "Sesi dene": the window that tries the voice, and whether the phrase was learnt from the person's own (VoiceTest.tsx). */

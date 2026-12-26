@@ -125,6 +125,7 @@ test('no circumflex: the Turkish is written the way the rest of the window write
 /** Speak the window's language themselves (`say(tr, en)`), and have their own tests. */
 const TURKISH_ALREADY = new Set([
   path.join('electron', 'services', 'setup.ts'),
+  path.join('electron', 'services', 'setupPlan.ts'),
   path.join('electron', 'services', 'officeTalk.ts'),
   path.join('electron', 'services', 'askOnce.ts'),
   path.join('electron', 'services', 'askOut.ts'),

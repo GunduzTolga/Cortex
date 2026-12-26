@@ -6,6 +6,7 @@ import type { CliId } from '../../shared/chat';
 import { type DailyPrefs, dailyPrefsOf, NO_DAILY } from '../../shared/dailyWork';
 import { HERMES_PROFILE, hermesAddress } from '../../shared/hermes';
 import type { AppLanguage } from '../../shared/language';
+import { SETUP_PARTS, type SetupPart } from '../../shared/setup';
 import { renameRetrying } from './fileWrite';
 
 /**
@@ -51,6 +52,8 @@ export interface Settings {
   voiceConsent: boolean;
   /** The person let the microphone listen all the time for the wake phrase, while Cortex runs (services/microphone.ts). */
   wakeConsent: boolean;
+  /** What the person chose to have set up and is not yet (services/setupPlan.ts): gone on with at the next start. */
+  setupPlan: SetupPart[];
   /** A Hermes Agent's API server on another machine (`https://host:8642`), for the chat; null until given. Its key is in keys.ts. */
   hermesUrl: string | null;
   /** The Hermes profile served under `/p/<profile>/` on that address; null for the server's own. */
@@ -98,7 +101,7 @@ export function tidyName(value: unknown): string | null {
   return name || null;
 }
 
-const EMPTY: Settings = { theme: 'system', vault: null, language: null, allFiles: false, nameIcons: false, userName: null, onboarded: false, background: true, voiceConsent: false, wakeConsent: false, hermesUrl: null, hermesProfile: null, vaultSync: false, daily: NO_DAILY, sampleFrom: null, chatTools: null, autoUpdate: true, browserLink: null, browserLinkToken: null };
+const EMPTY: Settings = { theme: 'system', vault: null, language: null, allFiles: false, nameIcons: false, userName: null, onboarded: false, background: true, voiceConsent: false, wakeConsent: false, setupPlan: [], hermesUrl: null, hermesProfile: null, vaultSync: false, daily: NO_DAILY, sampleFrom: null, chatTools: null, autoUpdate: true, browserLink: null, browserLinkToken: null };
 
 let cache: Settings | null = null;
 let keepOff = false;
@@ -123,6 +126,7 @@ function hydrate(raw: Record<string, unknown>): Settings {
     background: raw.background !== false,
     voiceConsent: raw.voiceConsent === true,
     wakeConsent: raw.wakeConsent === true,
+    setupPlan: Array.isArray(raw.setupPlan) ? SETUP_PARTS.filter((part) => (raw.setupPlan as unknown[]).includes(part)) : [],
     hermesUrl: typeof raw.hermesUrl === 'string' ? hermesAddress(raw.hermesUrl) : null,
     hermesProfile: typeof raw.hermesProfile === 'string' && HERMES_PROFILE.test(raw.hermesProfile) ? raw.hermesProfile : null,
     vaultSync: raw.vaultSync === true,

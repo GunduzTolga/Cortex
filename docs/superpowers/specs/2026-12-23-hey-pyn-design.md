@@ -20,8 +20,8 @@ Ne zaman bakılır:
 
 | An | Eşik |
 | --- | --- |
-| Vosk "hey" duyduktan 0,3 ve 0,6 sn sonra | 0,70 |
-| Sessizlikten sonra biri konuşmaya başlayınca 0,9 / 1,2 / 1,6 sn sonra | 0,85 |
+| Vosk "hey" duyduktan 0,3 ve 0,6 sn sonra | 0,60 (1.0.79'a kadar 0,70) |
+| Sessizlikten sonra biri konuşmaya başlayınca 0,9 / 1,2 / 1,6 sn sonra | 0,70 (1.0.79'a kadar 0,85) |
 
 İkinci yol, Vosk'un hiç duymadığı sesler için. Bakış dinleyicinin kendi sesi üstünde yapılır: söz değilse kayıt açılmaz,
 simgede bir şey görünmez. "Pyn, not al" eskisi gibi Whisper'ın yazdığıyla doğrulanır. Ağ ya da `base` açılamazsa "Hey
@@ -112,6 +112,38 @@ denendi (103/160, saatte 0,6 yanlış açılma) ve bırakıldı.
 açmamalı. Dosya, ağın özetini de taşır; ağ değişince eskisi kullanılmaz.
 
 Gerçek uygulamada, sanal mikrofonla ve en zor sesle: 5 sözden öğretmeden önce 1'i, öğrettikten sonra 5'i açtı.
+
+## Konuşurken kendiliğinden açılma (1.0.80)
+
+Bir kullanıcıda pencere, yanında konuşulurken 5–10 dakikada bir kendiliğinden açılıyordu. Yukarıdaki "0 yanlış açılma"
+FLEURS'le ölçülmüştü: tek kişinin okuduğu tek cümleler. Karşılıklı konuşmada insanlar susup yeniden başlar ve ağ her
+başlangıçta üç kez bakar (saatte yaklaşık 2.200 bakış). Sınav bunu hiç denememişti.
+
+Yeni sınav: YODAS2'den (CC BY 4.0) 57 ayrı videoda 3,1 saat gerçek Türkçe konuşma, 24'ü uzaktan, fanlı ya da kısık olarak bir
+kez daha (1,3 saat). Motorun kendi dinleyicisiyle:
+
+| Saatte yanlış açılma | 1.0.79 | 1.0.80 |
+| --- | --- | --- |
+| Öğretilmemiş ağ | 1,6 (3,1 saatte) | 0 (4,5 saatte) |
+| Öğretilmiş, zaten iyi tanınan 16 kişi, ortalama | 3,4 | 0 |
+| Öğretilmiş, zor tanınan 16 kişi, ortalama | 5,4 (en çok 18) | 0,5 (en çok 2) |
+
+"Pyn, not al" aynı konuşmada sorun değil: küçük model saatte yaklaşık 300 kez "not al" sandı, Whisper'a sorulan
+147 adayın (29 dakika) hiçbiri pencereyi açmadı.
+
+Ne değişti:
+
+- Ağ, sınavdakilerden ayrı 105 videodan 5,6 saatlik konuşmayla (her bakış bir örnek, ayrıca 50'si gürültülü odada) yeniden eğitildi.
+- Eşikler ona göre 0,60 ve 0,70. Sözü tanıma aynı kaldı: motorun kendi dinleyicisinden geçirilen aynı 192 sözde 161 yerine 163; benzer
+  sözlerde ikisi de 31/384.
+- Öğretmede kaçınılan 64 an artık bu konuşmanın en yanıltıcı anları. Öğrenilen, onları izin verilenden (0,5) çok yaklaştırırsa payı küçültülür.
+- Zor 16 kişide öğretince 73/160 yerine 138/160 tanınıyor.
+
+Denenip bırakılanlar: iki bakış birden istemek, yalnız eşiği yükseltmek (zor sesler kayboluyor), öğretmede 160 ya da 320 an ve
+daha yumuşak öğretme (sonuç aynı).
+
+Sınırı: 4,5 saatte sıfır, gerçek oranın saatte 0,7'nin altında olduğunu gösterir, sıfır olduğunu değil. Eşik de bu sınava
+bakılarak seçildi. Öğretilen kişiler yapay ses.
 
 ## Bilinen sınırlar
 

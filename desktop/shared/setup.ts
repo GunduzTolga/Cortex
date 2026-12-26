@@ -78,8 +78,12 @@ export interface NaturalVoiceStatus {
 export type WakePhrase = 'pyn not al' | 'hey pyn' | 'ikisi';
 export const WAKE_PHRASES: readonly WakePhrase[] = ['pyn not al', 'hey pyn', 'ikisi'];
 
+/** What a new setup listens for, said before there is an engine to ask (beyin_v3_ses.py, DEFAULTS; held to it by tests/setupPlan.test.ts). */
+export const WAKE_DEFAULT: WakePhrase = 'ikisi';
+
 /** A wake phrase as a person says it, in quotes: “Pyn, not al”, “Hey Pyn”, or both. */
-export function wakePhraseLabel(phrase: WakePhrase | null | undefined, english = false): string {
+export function wakePhraseLabel(asked: WakePhrase | null | undefined, english = false): string {
+  const phrase = asked ?? WAKE_DEFAULT;
   if (phrase === 'ikisi') return `“Hey Pyn” ${english ? 'or' : 'ya da'} “Pyn, not al”`;
   return phrase === 'hey pyn' ? '“Hey Pyn”' : '“Pyn, not al”';
 }
@@ -191,7 +195,67 @@ export function engineAction(engine: EngineStatus | null | undefined): 'install'
 }
 
 /** How a job goes: a step as the engine says it, then its end. */
-export type SetupPush = { job: SetupJob; step: string } | { job: SetupJob; done: true; ok: boolean; error?: string; warning?: string };
+export type SetupPush =
+  | { job: SetupJob; step: string }
+  /** `planned`: one of several set up in a row (SetupPlan), whose end is what is told. */
+  | { job: SetupJob; done: true; ok: boolean; error?: string; warning?: string; planned?: true };
+
+/**
+ * What the person chooses to have, in the order it is set up: Pyn's memory in the vault (with Python where there is none),
+ * voice typing, Pyn's own voice, "Hey Pyn", meaning search. Chosen once, set up in a row without them
+ * (electron/services/setupPlan.ts).
+ */
+export const SETUP_PARTS = ['memory', 'voice', 'naturalVoice', 'wake', 'meaning'] as const;
+export type SetupPart = (typeof SETUP_PARTS)[number];
+
+/** What a part cannot do without: chosen with it, and not begun where that one failed. */
+export const PART_NEEDS: Readonly<Partial<Record<SetupPart, SetupPart>>> = { voice: 'memory', naturalVoice: 'voice', wake: 'voice', meaning: 'memory' };
+
+/** The choice after one is ticked or unticked: what it needs comes with it where that is not there yet, what needs it goes. */
+export function withPart(chosen: readonly SetupPart[], part: SetupPart, on: boolean, offered: readonly SetupPart[]): SetupPart[] {
+  const next = new Set(chosen);
+  if (on) for (let one: SetupPart | undefined = part; one; one = PART_NEEDS[one]) next.add(one);
+  else {
+    next.delete(part);
+    for (const other of SETUP_PARTS) {
+      const need = PART_NEEDS[other];
+      if (need && offered.includes(need) && !next.has(need)) next.delete(other);
+    }
+  }
+  return offered.filter((one) => next.has(one));
+}
+
+export interface SetupPlan {
+  parts: SetupPart[];
+  done: SetupPart[];
+  /** Not set up, and why; null where only what it needs failed. */
+  failed: Array<{ part: SetupPart; error: string | null }>;
+  /** The one being set up; null once the plan ended. */
+  now: SetupPart | null;
+}
+
+/**
+ * About how much each fetches, in MB, for the choice made before the engine that knows is there; the engine's own number
+ * once it is. Held to the engine's by tests/setupPlan.test.ts.
+ */
+export const PART_MB: Readonly<Record<SetupPart, number>> = { memory: 0, voice: 2000, naturalVoice: 415, wake: 0, meaning: 250 };
+
+/** What could be set up on this computer and is not: `wakeAllowed`, the person let the microphone listen all the time. */
+export function partsMissing(status: SetupStatus | null, wakeAllowed: boolean): SetupPart[] {
+  if (!status?.vault) return [];
+  const memory = !status.python ? status.pythonBundled !== null : engineAction(status.engine) !== null;
+  // An engine up to date that knows no such part does not get one by being asked; one about to be installed may.
+  const able = status.python || memory;
+  const voice = status.voiceSupported && able && (memory || status.voice !== null);
+  const missing: Record<SetupPart, boolean> = {
+    memory,
+    voice: voice && !status.voice?.installed,
+    naturalVoice: voice && (memory || Boolean(status.voice?.natural)) && !status.voice?.natural?.installed,
+    wake: voice && !(status.voice?.installed && status.voice.wake && wakeAllowed),
+    meaning: able && (memory || status.meaning !== null) && !status.meaning?.installed,
+  };
+  return SETUP_PARTS.filter((part) => missing[part]);
+}
 
 /** How far a download step has come, in percent ("%40 (650 / 1624 MB)", or "40% (…)" in English); null for any other step. */
 export function percentOfStep(line: string): number | null {
@@ -290,4 +354,8 @@ export interface SetupApi {
   /** Taken away: its model, and what it kept of the notes. */
   removeMeaning(): Promise<SetupStatus>;
   voice(patch: VoicePatch): Promise<SetupStatus>;
+  /** Everything chosen set up in a row, in the background; false where that is going on already. */
+  startPlan(parts: SetupPart[]): Promise<boolean>;
+  /** The plan going on, or the last of this run. */
+  plan(): Promise<SetupPlan | null>;
 }
