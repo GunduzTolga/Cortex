@@ -27,7 +27,7 @@ Durum: sürüyor
 - [ ] Özel repolar için yalnız okuyan GitHub izni
 
 ## 4. Yayın
-- [ ] 1.0.68'den sonraki sürümleri yayımla (bekliyor: yayın düğmesi)
+- [ ] 1.0.68'den sonraki sürümleri yayımla: 1.0.81 birleşince kendiliğinden
 - [ ] Windows kurulum dosyasının imzası (bekliyor: sertifika kararı)
 - [ ] Telefon uygulamasının imza sırları (bekliyor: GitHub'a eklenmesi)
 
@@ -40,7 +40,8 @@ Durum: sürüyor
 
 ## 6. Kolay güncelleme, 1.0.81
 - [x] Uygulamanın içinde güncelleme tuşu (2026-12-26)
-- [ ] Birleşen sürümün kendiliğinden yayınlanması (bekliyor: karar)
+- [x] Birleşen sürümün kendiliğinden yayınlanması (2026-12-26)
+- [ ] Kurulu uygulamanın yayınlanan sürüme kendisinin geçmesi (bekliyor: Windows'ta deneme)
 
 ## Sonra
 - [ ] Toplantı başlayınca kendiliğinden önermek
