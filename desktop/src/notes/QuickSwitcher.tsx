@@ -5,6 +5,7 @@ import { folderOf, fuzzyMatch, nameProblem, noteTitle } from '../../core/vaultNo
 import { sameTitle } from '../../core/titles';
 import { useT } from '../i18n/useT';
 import { useApp } from '../store/app';
+import { pointerWatch } from '../ui/pointerMoved';
 import { useDialogLayer } from '../ui/useEscapeLayer';
 import { folderLabel, labelOf, useNotes } from './notesStore';
 
@@ -55,14 +56,17 @@ export function QuickSwitcher({ open, onClose }: { open: boolean; onClose: () =>
   const [at, setAt] = useState(0);
   const sheet = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  // The pointer takes the choice when it is moved, not when the list is drawn under it.
+  const pointer = useRef(pointerWatch()).current;
   useDialogLayer(open, onClose, sheet);
 
   useEffect(() => {
     if (open) {
       setQuery('');
       setAt(0);
+      pointer.forget();
     }
-  }, [open]);
+  }, [open, pointer]);
 
   const choices = useMemo<Choice[]>(() => {
     const notes = index?.notes ?? [];
@@ -169,7 +173,8 @@ export function QuickSwitcher({ open, onClose }: { open: boolean; onClose: () =>
                 type="button"
                 data-switch-at={which}
                 data-switch-path={choice.path}
-                onMouseEnter={() => setAt(which)}
+                data-switch-chosen={which === at || undefined}
+                onMouseMove={(event) => pointer.moved(event) && setAt(which)}
                 onClick={(event) => choose(which, event.ctrlKey || event.metaKey)}
                 className={`flex w-full items-center gap-2.5 px-4 py-1.5 text-left ${which === at ? 'bg-zinc-100' : ''}`}
               >
@@ -197,7 +202,8 @@ export function QuickSwitcher({ open, onClose }: { open: boolean; onClose: () =>
                 type="button"
                 data-switch-at={choices.length}
                 data-switch-make
-                onMouseEnter={() => setAt(choices.length)}
+                data-switch-chosen={at === choices.length || undefined}
+                onMouseMove={(event) => pointer.moved(event) && setAt(choices.length)}
                 onClick={() => void make()}
                 className={`flex w-full items-center gap-2.5 px-4 py-2 text-left text-[13.5px] text-zinc-600 ${at === choices.length ? 'bg-zinc-100' : ''}`}
               >
