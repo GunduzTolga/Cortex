@@ -378,7 +378,7 @@ def search(index, terms, limit=5, floor=FLOOR, min_shared=MIN_SHARED, variants=N
     is matched as it is. `seconds` is second_stems of the question, for a passage that holds none
     of a term's own words; `codes` its QuestionCodes: a passage that holds one answers it."""
     terms = _strict_terms(terms)
-    if not terms:
+    if not terms or limit < 1:
         return []
     variants = variants or {}
     # For a one-word query two shared terms are impossible; keep the calibrated weight floor.
@@ -402,6 +402,32 @@ def search(index, terms, limit=5, floor=FLOOR, min_shared=MIN_SHARED, variants=N
             others = terms - codes.parts
             probes = [(term, alternatives) for term, alternatives in probes if term in others]
     best = {}
+
+    def rated(passage, shared, sure):
+        """The passage's rank with these words of the question, or None when they are too few."""
+        if len(shared) < min_shared and not sure:
+            return None
+        size = passage[4].count(" ") - 1
+        coverage = 1.0 if sure else min(1.0, len(shared) / wanted)
+        if _weight(shared, index.block_df, passages_total, size) * coverage < floor and not sure:
+            return None
+        return _weight(shared, index.source_df, sources_total, size) * coverage + sure
+
+    def named(record, sure):
+        names_wanted = terms if sure else others
+        score = _name_match_score(record, names_wanted)
+        if seconds and not score:
+            names = " ".join(_name_candidates(record))
+            also = {second for second, _probe, test in seconds.values() if test(names)}
+            score = _name_match_score(record, names_wanted | also) if also else 0
+        return 10.0 * score
+
+    def keep(rank, passage):
+        ident = passage[0]["id"]
+        if ident not in best or rank > best[ident][0]:
+            best[ident] = (rank, passage)
+
+    hoped = []  # (the rank with every second stem, ...): whether the passage writes the words is still to be read
     for at, passage in enumerate(index.passages):
         tokens = passage[4]
         shared, missed = sorted(held.get(at, ())), []
@@ -411,29 +437,26 @@ def search(index, terms, limit=5, floor=FLOOR, min_shared=MIN_SHARED, variants=N
                 shared.append(hit[1:-1])
             elif term in seconds and seconds[term][1] in tokens:
                 missed.append(seconds[term])
-        if missed and len(shared) + len(missed) >= min_shared:
-            surface = _surface(passage)
-            shared += [second for second, _probe, test in missed if test(surface)]
         sure = at in held
-        if len(shared) < min_shared and not sure:
+        if missed:
+            rank = rated(passage, shared + [second for second, _probe, _test in missed], sure)
+            if rank is not None:
+                hoped.append((rank + named(passage[0], sure), at, shared, missed, sure))
             continue
-        size = tokens.count(" ") - 1
-        coverage = 1.0 if sure else min(1.0, len(shared) / wanted)
-        if _weight(shared, index.block_df, passages_total, size) * coverage < floor and not sure:
-            continue
-        rank = _weight(shared, index.source_df, sources_total, size) * coverage + sure
-        record = passage[0]
-        wanted_names = terms if sure else others
-        name_score = _name_match_score(record, wanted_names)
-        if seconds and not name_score:
-            names = " ".join(_name_candidates(record))
-            also = {second for second, _probe, test in seconds.values() if test(names)}
-            name_score = _name_match_score(record, wanted_names | also) if also else 0
-        if name_score > 0:
-            rank += 10.0 * name_score
-        current = best.get(record["id"])
-        if current is None or rank > current[0]:
-            best[record["id"]] = (rank, passage)
+        rank = rated(passage, shared, sure)
+        if rank is not None:
+            keep(rank + named(passage[0], sure), passage)
+    # Best hope first, and no further than the answer needs: a common word would otherwise have the
+    # text of most passages read for a question that shows five.
+    hoped.sort(key=lambda one: (-one[0], one[1]))
+    for hope, at, shared, missed, sure in hoped:
+        if len(best) >= limit and sorted((rank for rank, _passage in best.values()), reverse=True)[limit - 1] > hope:
+            break
+        passage = index.passages[at]
+        surface = _surface(passage)
+        rank = rated(passage, shared + [second for second, _probe, test in missed if test(surface)], sure)
+        if rank is not None:
+            keep(rank + named(passage[0], sure), passage)
     ranked = list(best.values())
     ranked.sort(key=lambda item: (item[1][0].get("updated_at", ""), item[1][0]["id"]), reverse=True)
     ranked.sort(key=lambda item: -item[0])

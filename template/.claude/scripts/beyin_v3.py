@@ -1203,8 +1203,11 @@ _EVERYDAY_ROOTS = frozenset(("konu", "kendi", "ayni", "geri", "biri", "baska", "
 _PLAIN_NUMBER = re.compile(r"(?<![\w.,/:-])(?!(?:19[0-9]{2}|20(?:0[1-9]|[1-9][0-9]))(?![0-9]))"
                            r"(?!2000[ \t]+(?:[yY][ıiIİ]l|[mM]odel))[1-9][0-9]{3,8}(?![\w/:-]|[.,][0-9])")
 _GROUPED_NUMBER = re.compile(r"(?<![\w.,/:-])[1-9][0-9]{0,2}(?:\.[0-9]{3}){1,2}(?![\w/:-]|\.[0-9])")
-_TURKISH_MARKS = re.compile("[çğıöşü]")
-_UNMARKED = str.maketrans("ıâîû", "iaiu")
+_TURKISH_MARKS = re.compile("[çğıöşüÇĞÖŞÜ]")
+# How a letter of a root may stand in a note: as itself in either case, or, where one side was typed
+# without marks, as any letter that folds to it.
+_SAME_LETTER = {"a": "aAâÂ", "i": "iIıİîÎ", "u": "uUûÛ", **{letter: letter + letter.upper() for letter in "çğöşü"}}
+_FOLDED_LETTER = {**_SAME_LETTER, "u": "uUûÛüÜ", "o": "oOöÖ", "s": "sSşŞ", "c": "cCçÇ", "g": "gGğĞ"}
 
 
 def _grouped_numbers(query):
@@ -1246,20 +1249,23 @@ def second_stems(query, terms):
     kulüp beside kulübe, yaşa beside yasa. A suffix may follow the root. The marks of ç, ğ, ı, ö, ş and
     ü count where both the question and the text use such letters.
     """
-    marked = _TURKISH_MARKS.search(_lower(query))
+    marked = _TURKISH_MARKS.search(unicodedata.normalize("NFC", query))
 
     def spelled(root):
-        def pattern(text):
+        def pattern(text, letters):
             if text[-1].isdigit():  # 18.500 and 18.500,00, not 118.500 or 18.500.000
                 return re.compile(r"(?<![\w.,])" + re.escape(text) + r"(?!\d|\.\d|,\d{3})")
-            return re.compile(r"(?<!\w)" + re.escape(text))
-        exact, folded = pattern(root.translate(_UNMARKED)), pattern(_fold(root))
+            # Read on the text as it is, for every note that may hold the word: folding each of them first
+            # took longer than the whole search. The word boundary stands behind the first letter, so the
+            # scan goes from one such letter to the next.
+            forms = ["[" + letters.get(letter, letter + letter.upper()) + "]" for letter in text]
+            return re.compile(forms[0] + r"(?<!\w" + forms[0] + ")" + "".join(forms[1:]))
+        exact, folded = pattern(root.translate(str.maketrans("ıâîû", "iaiu")), _SAME_LETTER), pattern(_fold(root), _FOLDED_LETTER)
 
         def test(text):
-            text = _lower(text)
-            if marked and _TURKISH_MARKS.search(text):
-                return exact.search(text.translate(_UNMARKED)) is not None
-            return folded.search(_fold(text)) is not None
+            if not text.isascii() and not unicodedata.is_normalized("NFC", text):
+                text = unicodedata.normalize("NFC", text)
+            return (exact if marked and _TURKISH_MARKS.search(text) else folded).search(text) is not None
         return test
 
     return {stem: (second, spelled(root)) for stem, (second, root) in _question_roots(query).items()
