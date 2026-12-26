@@ -961,5 +961,91 @@ def main():
             print("{}")
 
 
+def _own_folder(path):
+    """A real folder of this user that no other account can write to (Windows: only a real folder)."""
+    info = os.lstat(path)
+    return (stat.S_ISDIR(info.st_mode) and not getattr(info, 'st_reparse_tag', 0) & 0x20000000
+            and (not hasattr(os, 'getuid') or (info.st_uid == os.getuid() and not info.st_mode & 0o022)))
+
+
+def _module_cache(argv):
+    """<state>/module-cache for this run, or None: cached code runs, so the folder has to be the
+    user's own and outside the vault, which other devices and tools write to."""
+    if sys.flags.dont_write_bytecode:  # python -B or PYTHONDONTWRITEBYTECODE
+        return None
+    try:
+        state, vault = (argv[argv.index(name) + 1] for name in ('--state', '--vault'))
+        if not os.path.isabs(state) or not _own_folder(state):
+            return None
+        state, vault = (os.path.normcase(os.path.realpath(path)) for path in (state, vault))
+        if (state + os.sep).startswith(vault + os.sep):
+            return None
+        folder = os.path.join(state, 'module-cache')
+        try:
+            os.mkdir(folder, 0o700)
+        except FileExistsError:
+            pass
+        return folder if _own_folder(folder) else None
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def keep_compiled(argv):
+    """Load the engine's modules through compiled copies in the state folder.
+
+    Each hook is a new process and the vault gets no bytecode, so every message compiled the same
+    modules again. Python's own .pyc is not used: it checks only the source's time and size, and a
+    file cut short by a full disk would fail every later import. Here the source and the stored
+    code are both compared by hash, and what does not match is compiled again and replaced.
+    After AvenoxBeyin 3.33.0 (#1534), MIT License, Copyright (c) 2026 Avenox.
+    """
+    folder = _module_cache(argv)
+    if folder is None:
+        return
+    from importlib.machinery import SourceFileLoader
+    from importlib.util import spec_from_file_location
+    import marshal
+    here = os.path.dirname(os.path.abspath(__file__))
+
+    class Loader(SourceFileLoader):
+        def get_code(self, fullname):
+            source = self.get_data(self.path)
+            name = hashlib.sha256(repr((sys.version, sys.flags.optimize, self.path)).encode('utf-8', 'replace'))
+            path = os.path.join(folder, fullname + '.' + name.hexdigest()[:16] + '.bin')
+            name.update(source)
+            key = name.digest()
+            try:
+                with open(path, 'rb') as stored:
+                    data = stored.read()
+                if data[:32] == key and data[32:64] == hashlib.sha256(data[64:]).digest():
+                    return marshal.loads(data[64:])
+            except (OSError, ValueError, EOFError, TypeError):
+                pass  # not there yet or unreadable: compile and try to replace it
+            code = self.source_to_code(source, self.path)
+            part = f'{path}.{os.getpid()}.tmp'
+            try:
+                body = marshal.dumps(code)
+                with open(part, 'wb') as out:
+                    out.write(key + hashlib.sha256(body).digest() + body)
+                os.replace(part, path)
+            except (OSError, ValueError):
+                try:
+                    os.unlink(part)
+                except OSError:
+                    pass
+            return code
+
+    class Finder:
+        @staticmethod
+        def find_spec(name, path=None, target=None):
+            source = os.path.join(here, name + '.py')
+            if path is not None or not name.startswith('beyin_v3') or not os.path.isfile(source):
+                return None
+            return spec_from_file_location(name, source, loader=Loader(name, source))
+
+    sys.meta_path.insert(0, Finder)
+
+
 if __name__ == "__main__":
+    keep_compiled(sys.argv)
     main()

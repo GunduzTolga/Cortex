@@ -88,7 +88,8 @@ def environment(home, tmp=None, nospawn=False):
     env.update(HOME=str(home), USERPROFILE=str(home), APPDATA=str(home / 'appdata'),
                LOCALAPPDATA=str(home / 'localappdata'), TEMP=str(tmp), TMP=str(tmp), TMPDIR=str(tmp),
                PATH=os.pathsep.join(path_entries),
-               PYTHONIOENCODING='utf-8', PYTHONDONTWRITEBYTECODE='1',
+               # No PYTHONDONTWRITEBYTECODE: a client does not set it, and it turns the hook's module cache off.
+               PYTHONIOENCODING='utf-8',
                BEYIN_UPDATES_OFF='1', BEYIN_JEV_DISABLE='1', TZ='UTC')
     if nospawn:
         env['BEYIN_V3_NO_SPAWN'] = '1'

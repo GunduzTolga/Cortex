@@ -22,7 +22,8 @@ if _MODULE_DIR not in sys.path:
     sys.path.insert(0, _MODULE_DIR)
 
 from beyin_v3 import (GENERATION_KEY, HARNESSES, MAX_RECEIPT_LINKS, REJECTED_AT, RETIRED_STATUSES, MemoryStore, ReceiptConflict, _receipt_lf,
-                      RevisionConflict, _json, _path_redirected, _plain_link, _rejected_inference, _status_word, derived_stamp, records_generation,
+                      RevisionConflict, _json, _path_redirected, _plain_link, _rejected_inference, _stat_signature, _status_word, derived_stamp, records_generation,
+                      signature_epoch,
                       rejected_dependents, resolve_supersedes, supersedes_inputs)
 from beyin_v3_index import applied_keys, dir_key, exclusions as index_exclusions, prune as prune_excluded
 from beyin_v3_hygiene import sensitive_excluded, sensitive_source
@@ -605,22 +606,12 @@ def numbered_copy_of(name, siblings):
 # the same signature RACY_WINDOW_NS after it was first seen. The second proof compares this
 # clock only with itself, so it also holds where another clock stamps the files (a file
 # server, a VM shared folder) and runs behind this one.
-SIGNATURE_SCHEMA = 'source-signatures/2'
 RACY_WINDOW_NS = 2_000_000_000
-
-
-def _stat_signature(st):
-    # File ids can exceed SQLite's 64-bit INTEGER (ReFS); they are stored as text.
-    return (st.st_size, st.st_mtime_ns, st.st_ctime_ns, str(st.st_ino))
 
 
 def _signature_epoch():
     """Identify the code that turns bytes into a record; an install, update or rollback rewrites it."""
-    parts = [SIGNATURE_SCHEMA]
-    for module in (__file__, sys.modules[MemoryStore.__module__].__file__):
-        st = os.stat(module)
-        parts.append(f'{st.st_size}:{st.st_mtime_ns}:{st.st_ino}')
-    return '|'.join(parts)
+    return signature_epoch(__file__, sys.modules[MemoryStore.__module__].__file__)
 
 
 # Each write to records moves metadata.records_generation, whatever wrote it (beyin_v3.GENERATION_KEY).
@@ -1096,6 +1087,7 @@ class SyncEngine:
                 return
             unreadable_dirs.append(('' if relative == '.' else relative, type(error).__name__))
 
+        folders = {}  # which folders are real ones: each is looked at once in a sync (_plain_source)
         for directory, dirs, files in os.walk(self.root, followlinks=False, onerror=unlisted):
             dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d.casefold() not in EXCLUDED_DIRS
                              and not sensitive_excluded(d) and not (Path(directory) / d).is_symlink())
@@ -1103,11 +1095,12 @@ class SyncEngine:
                 # Pruned here, so an excluded tree is never listed, read or hashed.
                 dirs[:] = prune_excluded(self.root, directory, dirs, excluded, self.index_exclusions)
             siblings = {name.casefold(): name for name in files}
+            below = Path(directory).relative_to(self.root).as_posix()
+            below = '' if below == '.' else below + '/'
             for name in sorted(files):
                 if name.startswith('.') or not name.lower().endswith('.md') or name.casefold() in EXCLUDED_FILES or name.casefold().startswith('setup-'):
                     continue
-                path = Path(directory) / name
-                relative = path.relative_to(self.root).as_posix()
+                relative = below + name
                 if stamped_copy(name):
                     warnings.append({'source': relative, 'reason': 'file sync conflict copy; compare it with the original, '
                                                                    'keep the right side and delete the other'})
@@ -1117,16 +1110,21 @@ class SyncEngine:
                     self.copy_candidates.append(self._copy_candidate(Path(directory), name, original))
                 try:
                     # Path proof first: an outside-vault or symlinked source keeps its rejection reason.
-                    path, resolved = self._scan_path(relative)
-                    if (relative in view_paths or
-                            (view_identities and self._source_identity(resolved) in view_identities)):
+                    plain = self.store._plain_source(relative, folders)
+                    if plain is not None and plain[1].st_ino:
+                        path = resolved = Path(plain[0])
+                        st, identity = plain[1], (plain[1].st_dev, plain[1].st_ino)
+                    else:
+                        path, resolved = self._scan_path(relative)
+                        st, identity = None, self._source_identity(resolved) if view_identities else None
+                    if relative in view_paths or identity in view_identities:
                         view_paths.add(relative)  # retain proven aliases for historical cleanup
                         # Before cache lookup: prior versions may have indexed an
                         # edited view. Omitting it also retires its owned record and
                         # signature through sync's normal stale-source cleanup.
                         continue
                     if cache is not None:
-                        st = os.stat(resolved)
+                        st = os.stat(resolved) if st is None else st
                         id = cache.lookup(relative, st)
                         if id is not None:
                             # Not decoded: sync leaves an unchanged indexed record as it is.

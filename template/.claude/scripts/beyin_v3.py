@@ -421,8 +421,11 @@ def sensitive_fold(name):
     return unicodedata.normalize('NFC', text.replace('̇', '')).translate(_SENSITIVE_FOLD)
 
 
+@functools.lru_cache(maxsize=4096)
 def sensitive_excluded(name):
-    """True when a directory name carries a kasa-class word (any position, any case/normal form)."""
+    """True when a directory name carries a kasa-class word (any position, any case/normal form).
+
+    Remembered: every note of a vault asks it for the same few folders."""
     return any(SENSITIVE_WORDS.fullmatch(word) for word in re.findall(r'[^\W\d_]+', sensitive_fold(name)))
 
 
@@ -1454,6 +1457,27 @@ def bound_elsewhere(bound):
     return error
 
 
+SIGNATURE_SCHEMA = 'source-signatures/2'
+
+
+def _stat_signature(st):
+    # File ids can exceed SQLite's 64-bit INTEGER (ReFS); they are stored as text.
+    return (st.st_size, st.st_mtime_ns, st.st_ctime_ns, str(st.st_ino))
+
+
+def signature_epoch(*modules):
+    """Identify the code that wrote source_signatures (beyin_v3_sync._SignatureCache)."""
+    parts = [SIGNATURE_SCHEMA]
+    for module in modules:
+        st = os.stat(module)
+        parts.append(f'{st.st_size}:{st.st_mtime_ns}:{st.st_ino}')
+    return '|'.join(parts)
+
+
+def _read_source(path):
+    return Path(path).read_bytes()
+
+
 class MemoryStore:
     def __init__(self, state_dir, vault_root, read_only=False, busy_timeout=10):
         self.read_only = bool(read_only)
@@ -1607,7 +1631,38 @@ class MemoryStore:
             target = path.resolve()
         if not target.is_relative_to(self.vault_root) or not target.is_file():
             raise ValueError("source missing or outside vault")
+        # A note moved into a sensitive folder that left a link behind is where the link leads.
+        # From AvenoxBeyin 3.31.0 and 3.37.0 (#2575), MIT License, Copyright (c) 2026 Avenox.
+        if target != path and sensitive_source(target.relative_to(self.vault_root).as_posix()):
+            raise ValueError("source is under a sensitive directory excluded from the memory index")
         return Path(value).as_posix()
+
+    def _plain_source(self, value, folders):
+        """(path, lstat) of a vault file no link stands before, or None: then _source decides.
+
+        `folders` remembers for one search which folders are real ones, so each is looked at once and
+        not once for every note in it; the note itself is always looked at. This is _source's own
+        answer for such a file, without resolving a path that has nothing to resolve.
+        From AvenoxBeyin 3.32.0 (#1782), MIT License, Copyright (c) 2026 Avenox.
+        """
+        if not isinstance(value, str) or not value or "\\" in value or ":" in value:
+            return None
+        parts = value.split("/")
+        if any(part in ("", ".", "..") for part in parts):
+            return None
+        at = str(self.vault_root)
+        for part in ["", *parts[:-1]]:
+            at = os.path.join(at, part) if part else at
+            if at not in folders:
+                folders[at] = not _path_redirected(at)
+            if not folders[at]:
+                return None
+        at = os.path.join(at, parts[-1])
+        try:
+            info = os.lstat(at)
+        except OSError:
+            return None
+        return (at, info) if stat.S_ISREG(info.st_mode) and not is_link(info) else None
 
     def _validate(self, record, *, _resolved_source=None):
         if not isinstance(record, dict):
@@ -2110,12 +2165,15 @@ class MemoryStore:
         with self._connect() as db:
             return [json.loads(row[0]) for row in db.execute("SELECT payload FROM records ORDER BY id")]
 
-    def _eligible(self, audience="internal", project=None, rejected_only=False, records=None):
+    def _eligible(self, audience="internal", project=None, rejected_only=False, records=None, signatures=None):
         """Visibility, trust, project and source-freshness gates shared by every retrieval path.
 
         rejected_only inverts the rejection gate alone, for rejected_matches: the same
         scope applies to history that is looked up but never delivered. records lets a
         caller that also needs the supersession set read the table once.
+        signatures ({id: (source, stat signature)}, beyin_v3_passage.signatures) vouches for a file
+        that still has the one sync settled for exactly this record, without reading it. A caller
+        that passes it must check what it delivers again without it.
         """
         if audience not in ("public", "internal", "private"):
             raise ValueError("invalid audience")
@@ -2126,6 +2184,7 @@ class MemoryStore:
         scopes = read_project_scopes(self.vault_root) if project is not None else None
         eligible = []
         stale_count = 0
+        folders, signatures = {}, signatures or {}
         for record in records:
             # Old indexes can still hold these notes until the next sync. Never deliver them.
             if sensitive_source(record.get("source")):
@@ -2143,8 +2202,15 @@ class MemoryStore:
                     if scope != project and not (scope is None and scopes["shared_unscoped"]):
                         continue
             try:
-                self._source(record["source"])
-                actual = hashlib.sha256((self.vault_root / record["source"]).read_bytes()).hexdigest()
+                plain = self._plain_source(record["source"], folders)
+                if plain is not None and record["id"] in signatures and (
+                        signatures[record["id"]] == (record["source"], _stat_signature(plain[1]))):
+                    eligible.append(record)
+                    continue
+                if plain is None:
+                    self._source(record["source"])
+                    plain = (self.vault_root / record["source"],)
+                actual = hashlib.sha256(_read_source(plain[0])).hexdigest()
                 if actual != record.get("source_sha256"):
                     stale_count += 1
                     continue

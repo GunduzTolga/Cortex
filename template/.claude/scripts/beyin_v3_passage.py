@@ -33,7 +33,7 @@ import unicodedata
 
 from beyin_v3 import (HARNESSES, STOPWORDS, QuestionCodes, _allowed_statuses, _json, _name_candidates, _name_match_score,
                       _status_allowed, _strict_terms, _tokens, pack_context, query_words, record_aliases, record_surface,
-                      records_generation, second_stems)
+                      records_generation, second_stems, signature_epoch)
 
 # #83 chose 0.15 on one 263-note Turkish vault without a coverage cap. With the cap, on a
 # second 1,285-note vault 0.20 is the lowest floor that keeps everyday and agent-command
@@ -514,6 +514,30 @@ def strict_records(store, exclude=DEFAULT_EXCLUDE):
     return [json.loads(row[0]) for row in rows]
 
 
+def signatures(store):
+    """{id: (source, stat signature)} that sync settled for the records as they are in the index now.
+
+    Empty when any of them may not be: another writer has touched the records since (the counter the
+    signatures were saved with has moved), or another version of the engine wrote them.
+    From AvenoxBeyin 3.31.0 (#1726), MIT License, Copyright (c) 2026 Avenox.
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    try:
+        # Not imported from beyin_v3_sync: loading that module costs every prompt its compile time.
+        epoch = signature_epoch(os.path.join(here, "beyin_v3_sync.py"), os.path.join(here, "beyin_v3.py"))
+        with store._connect() as db:
+            stored = dict(db.execute("SELECT key, value FROM metadata WHERE key IN "
+                                     "('source_signature_epoch', 'signature_generation')"))
+            generation = records_generation(db)
+            if stored.get("source_signature_epoch") != epoch or generation is None or (
+                    stored.get("signature_generation") != generation):
+                return {}
+            return {ident: (source, tuple(signature)) for ident, source, *signature in db.execute(
+                "SELECT id, source, size, mtime_ns, ctime_ns, ino FROM source_signatures WHERE payload_sha256 <> ''")}
+    except (sqlite3.Error, OSError):
+        return {}
+
+
 def warm(store):
     """Build the per-turn index after a sync, in a sync worker no prompt waits for (the Stop at the
     end of an agent turn). True when it built.
@@ -604,8 +628,25 @@ def context_for(store, harness, query, project=None, audience="internal", status
     if isinstance(statuses, str):
         statuses = [statuses]
     config = settings(store.state_dir)
+    # The signatures first: a sync that commits between the two reads leaves an old signature beside a
+    # new record, which then does not match its file, never the other way round.
+    known = signatures(store)
     records = strict_records(store, config["exclude"])
-    eligible, stale_count = store._eligible(audience, project, records=records)
+    args = (store, query, project, audience, statuses, limit, budget_chars, today, config, records)
+    result = _context_from(*args, known)
+    if not known or not result["records"]:
+        return result
+    # A signature misses a rewrite that kept size and times, such as a note made private: what goes
+    # into the prompt is read from disk again, and one that changed has the search read everything.
+    delivered = {record["id"] for record in result["records"]}
+    current, _stale = store._eligible(audience, project, records=[one for one in records if one["id"] in delivered])
+    if {record["id"] for record in current} == delivered:
+        return result
+    return _context_from(*args, None)
+
+
+def _context_from(store, query, project, audience, statuses, limit, budget_chars, today, config, records, known):
+    eligible, stale_count = store._eligible(audience, project, records=records, signatures=known)
     # Retired by any trusted record, the left-out ones included (#201): the last sync's result
     # while the index is unchanged, so the left-out payloads are not decoded for it either.
     candidates = pool(store, eligible, statuses, config["exclude"], superseded=store.superseded_ids())
