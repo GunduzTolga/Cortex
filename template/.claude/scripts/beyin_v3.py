@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 import functools
 import hashlib
 import json
@@ -509,6 +509,34 @@ TASK_SEARCH_FIELDS = ("next_action", "completion_criterion")
 
 def _is_task(record):
     return record.get("kind") == "task" or str(record.get("source", "")).startswith("tasks/")
+
+
+# The words an opening brings a due task up with, as _status_word folds them. blocked, an unknown word or
+# none stays out. From AvenoxBeyin 3.35.0 (#2050) and 3.37.0, MIT License, Copyright (c) 2026 Avenox.
+OPEN_TASK_STATUSES = frozenset(("active", "waiting", "inbox", "aktif", "acik", "bekliyor", "beklemede"))
+
+
+def is_due_task(record, today=None):
+    """An open task whose day has come (local time)."""
+    if not _is_task(record) or _status_word(record) not in OPEN_TASK_STATUSES:
+        return False
+    try:
+        return date.fromisoformat(str(record.get("due_at") or "")[:10]) <= (today or date.today())
+    except ValueError:
+        return False
+
+
+def due_first(records):
+    """The records with the due tasks in front: the longest overdue one, then today's and back in time.
+
+    An opening holds two or three. By date alone two forgotten tasks would fill every opening and
+    today's appointment would never show."""
+    due = sorted((record for record in records if is_due_task(record)), key=lambda one: (str(one["due_at"])[:10], one["id"]))
+    if not due:
+        return records
+    front = due[:1] + sorted(due[1:], key=lambda one: str(one["due_at"])[:10], reverse=True)
+    ids = {record["id"] for record in front}
+    return front + [record for record in records if record["id"] not in ids]
 
 
 def _status_allowed(record, allowed):
@@ -2284,11 +2312,12 @@ class MemoryStore:
             # order the scoring path gives. Counting every note's words for it took most of a
             # large vault's SessionStart (seconds at a few thousand notes).
             ranked = self._by_weight([(0, record) for record in eligible if record["id"] not in superseded
-                                      and _status_allowed(record, allowed_statuses)
+                                      and (_status_allowed(record, allowed_statuses) or is_due_task(record))
                                       and not (strict and str(record.get("source", "")).startswith(self.STRICT_EXCLUDE))])
+            ranked = due_first([record for _, record in ranked])
             if candidate_only:
-                return [record for _, record in ranked[:limit]]
-            return pack_context([record for _, record in ranked], limit, budget_chars, stale_count)
+                return ranked[:limit]
+            return pack_context(ranked, limit, budget_chars, stale_count)
         ranked = []
         passed = {}
         vocabularies = {}

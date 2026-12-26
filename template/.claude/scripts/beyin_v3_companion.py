@@ -810,6 +810,39 @@ def ends(text, budget, *, rules_report=None):
     return head + f'\n[truncated: {start - len(head)} characters omitted here; read source]\n' + closing
 
 
+# From AvenoxBeyin 3.35.0 (#2050, #2058), MIT License, Copyright (c) 2026 Avenox.
+def _task_line(record, store):
+    """A task's title, due date and next step on one line; its body alone does not say that it is due."""
+    from beyin_v3 import _is_task, _status_word
+    from beyin_v3_hygiene import EXTENDED_TERMINAL_STATUSES
+    if not _is_task(record) or _status_word(record) in EXTENDED_TERMINAL_STATUSES:
+        return ''  # a finished task would read as an overdue one
+    redact = None
+    try:  # hand-written fields are not screened in the index, as in the explicit search
+        from beyin_v3_preferences import read
+        if read(store.vault_root)['secret_filter']:
+            from beyin_v3_secrets import redact
+            redact('', store.state_dir)  # a damaged secret-patterns.txt raises here, not in the opening
+    except (ImportError, OSError, ValueError):
+        redact, record = None, {'due_at': record.get('due_at')}
+
+    def field(name, limit):
+        value = record.get(name)
+        if not isinstance(value, str):
+            return ''
+        if redact:
+            value = redact(value, store.state_dir, preserve_status=True)[0]
+        value = ' '.join(value.split())
+        return value if len(value) <= limit else value[:limit - 1] + '…'
+
+    title, action = field('title', 160), field('next_action', 200)
+    if title and title == str(record.get('text', '')).lstrip().partition('\n')[0].lstrip('# \t').rstrip():
+        title = ''  # the body opens with it
+    due = re.match(r'\d{4}-\d{2}-\d{2}', str(record.get('due_at')))
+    line = ' · '.join(filter(None, (title, due and 'due ' + due[0], action and 'next: ' + action)))
+    return f'Task: {line}\n' if line else ''
+
+
 def clip(text, budget, tail=False, both=False, *, rules_report=None):
     if len(text) <= budget:
         return text
@@ -1134,7 +1167,7 @@ def context(store, budget, session, harness, query='', receipt='', warning='', p
         label = f'\n[Related source: {record["source"]}]\n'
         room = min(budget - len(text) - len(extra) - len(label), retrieval_cap - retrieval_used - len(label))
         if room > 40:
-            addition = label + clip(record['text'], room)
+            addition = label + clip(_task_line(record, store) + record['text'], room)
             extra += addition
             retrieval_used += len(addition)
     # The receipt comes with its whole header, which names the source and calls it a historical

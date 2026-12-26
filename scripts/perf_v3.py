@@ -370,12 +370,28 @@ class Benchmark:
         with patch.dict(os.environ, self.env, clear=True):
             self.engine().sync()
             self.warm_passages()
+        self.warm_modules()
         self.pristine = self.root / 'pristine'
         shutil.copytree(self.root / 'work', self.pristine)
         self.commands = json.loads((self.vault / '.claude/settings.local.json').read_text(encoding='utf-8'))['hooks']
 
     def engine(self):
         return self.sync.SyncEngine(self.vault, self.state)
+
+    def warm_modules(self):
+        """Steady state: the hook's compiled modules are kept, as from the second message after an
+        update on. Only the cache of a throwaway run stays; its queue and session files do not."""
+        work, before = self.root / 'work', self.root / 'before-warm'
+        shutil.copytree(work, before)
+        for event in ('SessionStart', 'UserPromptSubmit'):
+            checked([sys.executable, str(self.vault / '.claude/scripts/beyin_v3_hook.py'), '--vault', str(self.vault),
+                     '--state', str(self.state), '--harness', 'claude'], self.vault, environment(self.home, nospawn=True),
+                    dict(hook_event_name=event, session_id='warm-up', prompt=ANCHOR_PROMPT, source='startup'))
+        cache = self.state / 'module-cache'
+        if cache.is_dir():
+            shutil.copytree(cache, before / 'state/module-cache')
+        shutil.rmtree(work)
+        os.replace(before, work)
 
     def warm_passages(self):
         """Steady state: a complete passage index, as after the first turns of real use.
