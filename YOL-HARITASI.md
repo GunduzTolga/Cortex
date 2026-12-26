@@ -44,6 +44,7 @@ Durum: sürüyor
 - [x] Not bulucuda Enter, yazılan not yerine duran farenin altındakini açıyor (hata, 2026-12-26) → önlem: ekran testinde duran ve oynatılan fare denetimi
 - [x] Mac işi durdurulunca GitHub bütün testleri kırık gösteriyor (mantık, 2026-12-26) → önlem: Projeler işlerin kendi sonucuna bakıyor, testi var
 - [x] `özel: true` gibi yazımlar notu gizlemiyor (hata, 2026-12-26) → önlem: her okuyucuyu aynı yazımlarla sınayan testler
+- [x] Kurulum sürerken basılan ses seçimi sessizce kayboluyor (hata, 2026-12-26) → önlem: düğme iş bitene kadar basılamıyor, ekran testi seçimi deniyor
 
 ## Yapmayacaklarımız
 - Jira gibi pano, sprint ve Gantt: tek kişi için doldurması yük olur.
