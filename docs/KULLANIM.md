@@ -8,6 +8,7 @@ Cortex'in her parçasının ayrıntılı anlatımı: masaüstü uygulaması, Not
 - [Masaüstü uygulaması](#masaüstü-uygulaması)
 - [Cone Browser bağlantısı](#cone-browser-bağlantısı)
 - [Toplantı notu](#toplantı-notu)
+- [Projeler ve yol haritası](#projeler-ve-yol-haritası)
 - [Örnek kasa: Cortex'i birine göstermek](#örnek-kasa-cortexi-birine-göstermek)
 - [Not al ve sesle yazma](#not-al-ve-sesle-yazma)
 - [Pyn ile sesli sohbet](#pyn-ile-sesli-sohbet)
@@ -139,6 +140,54 @@ Bilmen iyi olur:
 - **Cortex yarıda kapanırsa** o ana kadar yazılanlar durur; yeniden açınca üstte **Notunu hazırla** çıkar.
 - Karşı taraftaki kişiler birbirinden ayrılmaz, hepsi "Karşı taraf" yazılır.
 - **İzin almak senin sorumluluğun.** Aleni olmayan bir konuşmayı katılanların rızası olmadan kaydetmek suç olabilir (TCK 133); şirketinin de kuralı olabilir.
+
+## Projeler ve yol haritası
+
+**Projeler** sekmesi, projelerinin nerede olduğunu tek yerde gösterir: ne kadarı bitti, son exe ve APK nerede, seni ne bekliyor.
+
+1. **Klasör ekle**'ye bas ve projelerinin durduğu klasörü seç. Yol haritaları, son commit ve derlenen dosyalar oradan okunur; hiçbir şey değiştirilmez.
+2. Soldan bir proje seç.
+   - **Çıktılar:** yayındaki sürüm, ondan yeni derleme ve bu bilgisayardaki dosya. GitHub'daki bir derlemeyi indirmek için GitHub'a giriş yapmış olman gerekir.
+   - **İlerleme:** yol haritasındaki maddelerin kaçı bitti.
+   - **Bekleyenler:** birini bekleyen maddeler ve kasandaki görevler.
+   - **Sağlık:** açık sorunlar, testler, açık PR'lar.
+3. Alttaki kutudan Pyn'e sor: "Bitmesine ne kaldı?"
+
+Uzun süredir hareket olmayan proje için "Ne durumda?" diye sorulur; cevabın kasanda durur, öbür bilgisayarların da bilir.
+
+### Yol haritası
+
+Her projenin planı, kökündeki `YOL-HARITASI.md` dosyasıdır (önceden `ROADMAP.md` varsa o da okunur):
+
+```markdown
+# Yol haritası: Stok Takip
+
+Hedef: Depodaki ürünleri telefondan saymak.
+Durum: sürüyor
+
+## 1. İlk sürüm
+- [x] Giriş ekranı (2026-12-20)
+- [ ] Barkod okuma
+- [ ] Rapor (bekliyor: müşterinin örneği)
+
+## Sonra
+- [ ] Çoklu depo
+
+## Bulunan sorunlar
+- [x] Sayım eksiye düşüyor (mantık, 2026-12-21) → önlem: eksi sayımı reddeden test
+```
+
+- **Yüzde madde sayısıdır,** işin büyüklüğü değil. `Sonra`, `Bulunan sorunlar` ve `Yapmayacaklarımız` sayılmaz.
+- **Durum:** `sürüyor`, `bekliyor`, `bitti` ya da `bırakıldı`.
+- **Güncel kalması:** dosya 10 commit boyunca değişmezse Cortex uyarır.
+- **Claude her projede yol haritası tutsun:** sekmenin solundaki anahtar. Kuralı Claude'un bu bilgisayardaki kendi dosyasına (`~/.claude/CLAUDE.md`) yazar, kapatınca siler. Buluttaki Claude yalnız repodaki dosyaları görür; o repo için bir kez `beyin.py yol-haritasi kural ac --klasor KLASÖR` çalıştır ve commit'le.
+- **Herkese açık repoda** yol haritasını ve sorunları herkes görür. Güvenlik açığını oraya yazma.
+
+### Bilmen gerekenler
+
+- Özel repoların yayınları henüz okunmuyor; onlarda bu bilgisayardaki dosyalar görünür.
+- `visibility: private` notlar ve görevler Projeler'e girmez.
+- Terminalden: `beyin.py projeler`, `beyin.py projeler "Proje adı" --github`, `beyin.py yol-haritasi`.
 
 ## Örnek kasa: Cortex'i birine göstermek
 

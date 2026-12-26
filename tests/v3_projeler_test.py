@@ -17,6 +17,7 @@ import beyin_v3_projeler as projeler
 from beyin_v3_sync import SyncEngine
 
 TODAY = date.today()
+REAL_GET = projeler._get
 
 
 def ago(days):
@@ -127,7 +128,19 @@ class FolderTest(Case):
             'Stok': ('bekliyor', 'plan', 'ayse/stok', 2), 'Rapor': ('suruyor', 'tahmin', 'ayse/Rapor', 1),
             'yerel': ('sessiz', 'tahmin', None, 40), 'kutuphane': ('eski', 'baskasi', 'baska/kutuphane', 0)})
         self.assertEqual((found['Stok']['plan']['yuzde'], found['Stok']['klasor']), (50, str(self.code / 'stok-kopyasi')))
+        self.note('🏰 300-Projects/depo/Not.md', title='Depo', project='Depo Sayımı')
+        self.repo('Depo-Sayimi', 'https://github.com/ayse/warehouse', days=3)
+        depo = self.gather()['Depo Sayımı']
+        self.assertEqual((depo['repo'], depo['klasor'], depo['not']), ('ayse/warehouse', str(self.code / 'Depo-Sayimi'), 1), 'known by its folder where the repository is called otherwise')
         self.assertNotIn('gizli', json.dumps(found))
+
+    def test_a_plan_without_git_or_a_status_is_going_on(self):
+        folder = self.code / 'Kağıt Üstünde'
+        folder.mkdir()
+        (folder / 'YOL-HARITASI.md').write_text('## A\n- [ ] a\n', encoding='utf-8')
+        projeler.set_root(self.state, self.code, True)
+        one = self.gather()['Kağıt Üstünde']
+        self.assertEqual((one['durum'], one['durum_kaynak'], one['gun']), ('suruyor', 'tahmin', 0))
 
     def test_the_vault_second_copies_and_links_are_no_projects(self):
         self.repo('asil', 'https://github.com/ayse/asil')
@@ -253,6 +266,13 @@ class GithubTest(Case):
                 self.assertEqual(projeler.builds_of('a/b', junk, 'main'), [])
                 self.assertIsNone(projeler.checks_of('a/b', junk))
 
+    def test_asked_too_often_is_not_the_same_as_not_to_be_seen(self):
+        for code, headers, word in ((403, {'X-RateLimit-Remaining': '0'}, 'sinir'), (403, {'X-RateLimit-Remaining': '41'}, 'yok'), (429, {}, 'sinir'),
+                                    (404, {}, 'yok'), (500, {}, 'ag')):
+            with self.subTest(code=code, headers=headers), mock.patch.object(projeler.urllib.request, 'build_opener') as opener:
+                opener.return_value.open.side_effect = urllib.error.HTTPError('https://api.github.com/x', code, '', headers, io.BytesIO())
+                self.assertEqual(REAL_GET('x'), word)
+
     def test_only_githubs_own_address_is_followed(self):
         handler = projeler._GithubOnly()
         with self.assertRaises(urllib.error.HTTPError) as refused:
@@ -310,8 +330,9 @@ class CommandTest(Case):
         code, _, err = self.run_it('durum', 'stok', 'bitti')
         self.assertEqual(code, 1)
         self.assertIn('YOL-HARITASI.md', err)
-        code, out, _ = self.run_it('yok-boyle', '--json')
-        self.assertEqual((code, json.loads(out)['ok']), (1, False))
+        code, out, err = self.run_it('yok-boyle', '--json')
+        self.assertEqual((code, out), (1, ''))
+        self.assertIn('bulunamadı', json.loads(err)['message'])
 
 
 if __name__ == '__main__':

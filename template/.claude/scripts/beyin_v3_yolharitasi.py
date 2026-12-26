@@ -513,7 +513,8 @@ def main(argv=None, vault=None, state=None) -> int:
             text = human(plan) if plan else 'Bu klasörde yol haritası yok. Kurmak için: beyin.py yol-haritasi kur --hedef "…"'
     except (PlanError, OSError) as error:
         said = str(error) if isinstance(error, PlanError) else f'Dosya açılamadı: {error.strerror or type(error).__name__}'
-        print(json.dumps({'ok': False, 'error': said}, ensure_ascii=False) if args.json else said, file=sys.stdout if args.json else sys.stderr)
+        # As every command of the engine refuses: one line of JSON on stderr, where the desktop app reads it.
+        print(json.dumps({'error': type(error).__name__, 'message': said}) if args.json else said, file=sys.stderr)
         return 1
     print(json.dumps(result, ensure_ascii=False) if args.json else text, flush=True)
     return 0

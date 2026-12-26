@@ -29,7 +29,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from beyin_v3_yolharitasi import PlanError, brief, fold, read as read_plan
+from beyin_v3_yolharitasi import PlanError, brief, find as find_plan, fold, read as read_plan
 
 CHOICES = {'suruyor': 'sürüyor', 'bekliyor': 'bekliyor', 'bitti': 'bitti', 'birakildi': 'bırakıldı'}
 CHOICE_FILE = '.beyin-projeler.json'  # in the vault: every computer of the person knows a project is done
@@ -126,7 +126,8 @@ def from_vault(vault: Path, state: Path) -> dict[str, dict]:
         if day and day <= today and day > (one['son'] or ''):
             one['son'] = day
         parts = source.split('/')
-        home = len(parts) > 2 and key_of(parts[-2]) == key_of(name)
+        # Its own place among the vault's projects: projects/Stok/…, 🏰 300-Projects/Stok/….
+        home = len(parts) > 2 and any(re.search(r'(projects|projeler)$', fold(part)) for part in parts[:-2])
         one['ev'] = one['ev'] or home
         text = str(record.get('text') or '')
         for owner, repo in REPO.findall(text[:20_000]):
@@ -236,7 +237,12 @@ def remote_of(folder: Path) -> str | None:
 
 def last_commit(folder: Path) -> str | None:
     if not (folder / '.git').is_dir():
-        return None
+        # A folder without git has no commits; when its plan was last written is what is known of it.
+        file = find_plan(folder)
+        try:
+            return date.fromtimestamp(file.stat().st_mtime).isoformat() if file else None
+        except (OSError, ValueError, OverflowError):
+            return None
     from beyin_v3_esitle import Git
     code, out, _ = Git(folder)('-c', 'log.showSignature=false', 'log', '-1', '--format=%cI', timeout=GIT_SN)
     try:
@@ -311,7 +317,9 @@ def _get(path: str):
         return json.loads(raw) if len(raw) <= HTTP_MOST else 'ag'
     except urllib.error.HTTPError as error:
         with error:
-            return {401: 'yok', 404: 'yok', 451: 'yok', 403: 'sinir', 429: 'sinir'}.get(error.code, 'ag')
+            # 403 is GitHub's word both for "not yours to see" and for "asked too often"; its counter tells them apart.
+            spent = str(error.headers.get('X-RateLimit-Remaining') or '') == '0' or error.headers.get('Retry-After')
+            return 'sinir' if error.code == 429 or (error.code == 403 and spent) else 'yok' if error.code in (401, 403, 404, 451) else 'ag'
     except (OSError, ValueError, RecursionError):
         return 'ag'
 
@@ -471,6 +479,8 @@ def gather(vault: Path, state: Path, today: date | None = None) -> list[dict]:
     for folder, day, plan in zip(places, days, plans):
         repo = remote_of(folder)
         name = repo.split('/')[1] if repo else folder.name
+        if key_of(name) not in noted and key_of(folder.name) in noted:
+            name = folder.name  # the vault calls it by its folder's name, not its repository's
         one = {'klasor': str(folder), 'son': day, 'plan': plan, 'repo': repo, 'ad': name}
         same = local.get(key_of(name))
         if not same or (day or '') > (same['son'] or ''):  # the same project cloned twice: the one worked on last
@@ -665,7 +675,8 @@ def main(argv=None, vault=None, state=None) -> int:
             result, text = {'ok': True, 'ad': one['ad'], 'durum': args.deger}, f"{one['ad']}: {CHOICES.get(args.deger, 'kendisi anlayacak')}"
     except (ProjectError, OSError) as error:
         said = str(error) if isinstance(error, ProjectError) else f'Dosya açılamadı: {error.strerror or type(error).__name__}'
-        print(json.dumps({'ok': False, 'error': said}, ensure_ascii=False) if args.json else said, file=sys.stdout if args.json else sys.stderr)
+        # As every command of the engine refuses: one line of JSON on stderr, where the desktop app reads it.
+        print(json.dumps({'error': type(error).__name__, 'message': said}) if args.json else said, file=sys.stderr)
         return 1
     print(json.dumps(result, ensure_ascii=False) if args.json else text, flush=True)
     return 0
