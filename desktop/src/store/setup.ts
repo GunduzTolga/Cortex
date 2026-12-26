@@ -214,7 +214,8 @@ export const useSetup = create<SetupState>((set, get) => {
     useApp.getState().toast({
       tone: 'error',
       title: translate(language, 'plan.failed'),
-      detail: plan.failed.map(({ part, error }) => (error ? `${name(part)}: ${error}` : name(part))).join('\n'),
+      // What needs one that failed is set up with it, tried again: only the one with a reason is said.
+      detail: plan.failed.filter(({ error }) => error).map(({ part, error }) => `${name(part)}: ${error}`).join('\n'),
       sticky: true,
       action: { label: translate(language, 'plan.again'), run: () => void get().startPlan(plan.failed.map(({ part }) => part)) },
     });

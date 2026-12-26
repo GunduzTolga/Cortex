@@ -222,7 +222,7 @@ export const tr: Record<keyof typeof en, string> = {
   'plan.state.done': 'hazır',
   'plan.state.left': 'sırada',
   'plan.state.failed': 'kurulamadı',
-  'plan.state.needs': '{part} kurulamadığı için bekliyor',
+  'plan.state.needs': 'bekliyor; önce “{part}” kurulmalı',
   'plan.again': 'Yeniden dene',
   'plan.ready': 'Hepsi kurulu.',
   'plan.pill': 'Kuruluyor {at}/{total}',

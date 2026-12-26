@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert';
 import fs from 'node:fs';
 import test from 'node:test';
-import { type ListenerSeen, PART_MB, type SetupJob, type SetupPart, type SetupPlan, type SetupStatus, partsMissing, withPart } from '../shared/setup';
+import { type ListenerSeen, PART_MB, type SetupJob, type SetupPart, type SetupPlan, type SetupStatus, partsMissing, WAKE_DEFAULT, wakePhraseLabel, withPart } from '../shared/setup';
 import { readSettings, updateSettings } from '../electron/services/settings';
 import { heardListening, holdPlan, onPlan, type PlanHands, planNow, resumePlan, startPlan, tidyParts } from '../electron/services/setupPlan';
 
@@ -46,6 +46,8 @@ test('a list from a window or the settings file is only parts, each once, in the
 test('the sizes said before the engine is there are the engine’s own', () => {
   const engine = (name: string) => fs.readFileSync(`../template/.claude/scripts/${name}`, 'utf8');
   assert.equal(PART_MB.naturalVoice, Number(/^NATURAL_DOWNLOAD_MB = (\d+)/m.exec(engine('beyin_v3_ses.py'))?.[1]));
+  assert.equal(WAKE_DEFAULT, /'uyandirma_sozu': '([^']+)'/.exec(engine('beyin_v3_ses.py'))?.[1]);
+  assert.match(wakePhraseLabel(null), /Hey Pyn/, 'and the phrase the engine would listen for');
   assert.equal(PART_MB.meaning, Number(/'indirme_mb': (\d+)/.exec(engine('beyin_v3_anlam.py'))?.[1]));
 });
 

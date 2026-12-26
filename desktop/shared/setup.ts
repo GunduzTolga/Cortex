@@ -78,8 +78,12 @@ export interface NaturalVoiceStatus {
 export type WakePhrase = 'pyn not al' | 'hey pyn' | 'ikisi';
 export const WAKE_PHRASES: readonly WakePhrase[] = ['pyn not al', 'hey pyn', 'ikisi'];
 
+/** What a new setup listens for, said before there is an engine to ask (beyin_v3_ses.py, DEFAULTS; held to it by tests/setupPlan.test.ts). */
+export const WAKE_DEFAULT: WakePhrase = 'ikisi';
+
 /** A wake phrase as a person says it, in quotes: “Pyn, not al”, “Hey Pyn”, or both. */
-export function wakePhraseLabel(phrase: WakePhrase | null | undefined, english = false): string {
+export function wakePhraseLabel(asked: WakePhrase | null | undefined, english = false): string {
+  const phrase = asked ?? WAKE_DEFAULT;
   if (phrase === 'ikisi') return `“Hey Pyn” ${english ? 'or' : 'ya da'} “Pyn, not al”`;
   return phrase === 'hey pyn' ? '“Hey Pyn”' : '“Pyn, not al”';
 }

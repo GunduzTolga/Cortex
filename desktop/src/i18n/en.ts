@@ -228,7 +228,7 @@ export const en = {
   'plan.state.done': 'ready',
   'plan.state.left': 'waiting',
   'plan.state.failed': 'not set up',
-  'plan.state.needs': 'waits for {part}, which was not set up',
+  'plan.state.needs': 'waiting; “{part}” comes first',
   'plan.again': 'Try again',
   'plan.ready': 'Everything is set up.',
   'plan.pill': 'Setting up {at}/{total}',

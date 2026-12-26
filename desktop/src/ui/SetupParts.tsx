@@ -94,7 +94,8 @@ export function PlanProgress() {
       <ul className="space-y-1">
         {plan.parts.map((part) => {
           const why = plan.failed.find((one) => one.part === part);
-          const state = plan.done.includes(part) ? 'done' : why ? 'failed' : plan.now === part ? 'now' : 'left';
+          // One whose need failed was never tried: it waits, it did not fail.
+          const state = plan.done.includes(part) ? 'done' : why?.error ? 'failed' : plan.now === part ? 'now' : 'left';
           const need = PART_NEEDS[part];
           return (
             <li key={part} className="px-3 text-[13px]" data-setup-plan-part={part} data-state={state}>
@@ -103,9 +104,9 @@ export function PlanProgress() {
                   {state === 'done' ? <Check size={13} strokeWidth={3} /> : state === 'now' ? <Spinner size={12} /> : state === 'failed' ? <X size={13} className="text-red-700" /> : null}
                 </span>
                 <span className={state === 'left' ? 'text-zinc-500' : 'font-semibold text-darkDelegation'}>{nameOf(part)}</span>
-                <span className={`text-[12px] ${state === 'failed' ? 'text-red-700' : 'text-zinc-500'}`}>{t(`plan.state.${state}` as Key)}</span>
+                <span className={`text-[12px] ${state === 'failed' ? 'text-red-700' : 'text-zinc-500'}`}>{why && !why.error && need ? t('plan.state.needs', { part: nameOf(need) }) : t(`plan.state.${state}` as Key)}</span>
               </div>
-              {why ? <p className="ml-6 mt-0.5 text-[12px] leading-snug text-zinc-600">{why.error ?? (need ? t('plan.state.needs', { part: nameOf(need) }) : '')}</p> : null}
+              {why?.error ? <p className="ml-6 mt-0.5 text-[12px] leading-snug text-zinc-600">{why.error}</p> : null}
             </li>
           );
         })}
