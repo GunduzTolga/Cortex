@@ -159,22 +159,27 @@ class PrivacyFrontmatterTest(unittest.TestCase):
         self.assertEqual(self.sources('private'), {rel for rel, _ in cases + controls})
 
     def test_unreadable_header_with_a_privacy_key_or_tag_stays_out(self):
-        # The bounded parser cannot read `#gizli` unquoted; such a header is otherwise indexed by
-        # its text alone as internal, so a privacy key or tag in it keeps the whole note out.
+        # A header with an anchor cannot be read; it is otherwise indexed by its text alone as
+        # internal, so a privacy key or tag in it keeps the whole note out.
         cases = [
-            ('notes/hash-scalar.md', '---\ntags: #gizli\n---\nZirkon HASH_SCALAR_CANARY.\n'),
-            ('notes/hash-flow.md', '---\ntags: [iş, #private]\n---\nZirkon HASH_FLOW_CANARY.\n'),
-            ('notes/hash-block.md', '---\ntags:\n  - #gizli/finans\n---\nZirkon HASH_BLOCK_CANARY.\n'),
-            ('notes/alias-block.md', '---\nGizli: evet\nnotes: |\n  multi\n---\nZirkon ALIAS_BLOCK_CANARY.\n'),
-            ('notes/private-block.md', '---\nPRIVATE: true\nsummary: >\n  folded\n---\nZirkon PRIVATE_BLOCK_CANARY.\n'),
+            ('notes/hash-scalar.md', '---\ntags: #gizli\nx: *a\n---\nZirkon HASH_SCALAR_CANARY.\n'),
+            ('notes/hash-flow.md', '---\ntags: [iş, #private]\nx: *a\n---\nZirkon HASH_FLOW_CANARY.\n'),
+            ('notes/hash-block.md', '---\ntags:\n  - #gizli/finans\nx: *a\n---\nZirkon HASH_BLOCK_CANARY.\n'),
+            ('notes/alias-block.md', '---\nGizli: evet\nnotes: *multi\n---\nZirkon ALIAS_BLOCK_CANARY.\n'),
+            ('notes/private-block.md', '---\nPRIVATE: true\nsummary: *folded\n---\nZirkon PRIVATE_BLOCK_CANARY.\n'),
         ]
-        control = ('notes/plain-block.md', '---\ntitle: Gizlilik politikası\nnotes: |\n  multi\n---\nZirkon BLOCK_CONTROL.\n')
+        control = ('notes/plain-block.md', '---\ntitle: Gizlilik politikası\nnotes: *multi\n---\nZirkon BLOCK_CONTROL.\n')
         for rel, content in cases + [control]:
             self.write_note(rel, content)
         report = self.engine.sync()
         self.assertEqual({w['source'] for w in report['warnings']}, {rel for rel, _ in cases})
         self.assertEqual(self.sources('internal'), {control[0]})
         self.assertEqual(self.sources('private'), {control[0]})
+        for rel, content in cases:  # without the anchor the same headers are read, and private
+            self.write_note(rel, content.replace('\nx: *a', '').replace('*multi', '|\n  multi').replace('*folded', '>\n  folded'))
+        self.assertEqual(self.engine.sync()['warnings'], [])
+        self.assertEqual(self.sources('internal'), {control[0]})
+        self.assertEqual(self.sources('private'), {rel for rel, _ in cases + [control]})
 
     def test_conflicting_visibility_keys_are_private(self):
         cases = [

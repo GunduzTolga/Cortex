@@ -205,7 +205,9 @@ def unread_privacy_wish(metadata):
     for key, value in metadata.items():
         name = _privacy_name(key)
         if (name in _PRIVACY_WISH_FLAGS and _privacy_flag(value)
-                or name in _PRIVACY_WISH_NAMES and _fold_privacy_token(value) in _PRIVACY_WISH_VALUES
+                # Also in a longer name: `Gizlilik düzeyi: gizli`.
+                or _fold_privacy_token(value) in _PRIVACY_WISH_VALUES and not _PRIVACY_WISH_NAMES.isdisjoint(
+                    (name, *re.split(r"[\s_-]+", _fold_privacy_token(key))))
                 or _near_visibility(name) and _fold_privacy_token(value) not in ("", "public", "internal")
                 or name in _PRIVACY_WISH_TAG_KEYS and _privacy_tag(value)
                 # `tags: "iş #gizli"` is one tag to YAML, two to the person who wrote it.

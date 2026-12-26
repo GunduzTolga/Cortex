@@ -777,7 +777,7 @@ class SourceSyncTest(unittest.TestCase):
             'field:\n  - [nested]', 'field:\n  - {nested: value}',
             'field:\n  - - nested', 'field:\n  - nested: value',
             'field:\n  - a\n    - b', 'field:\n    - a\n  - b',
-            'field: |\n  multiline', 'field: >\n  folded', 'field: [a,\n  b]',
+            'field: [a,\n  b]',
             'field:\n  - |\n    multiline', 'field:\n  - >\n    folded',
             'field: &anchor value', 'field: *alias', 'field: !tag value',
             'field: [a, &anchor b]', 'field: [*alias]', 'field: [!tag value]',
@@ -792,7 +792,7 @@ class SourceSyncTest(unittest.TestCase):
             'field: ["a" trailing]', "field: ['unclosed]", 'field: ["unclosed]',
             r'field: ["bad\q"]', "field: ['bad'quote']",
             'field: [a: b]', 'field: [a:]', 'field: [? a]', 'field: [- a]',
-            'field: # comment', 'field: {{a}} {{b}}', 'field: {{a}}}',
+            'field: {{a}} {{b}}', 'field: {{a}}}',
             'field: {{nested: {value}}}', 'field: "unclosed # comment',
             "field: 'unclosed # comment", 'field: "a" trailing # comment',
             'field: [a, b] # comment',
@@ -833,7 +833,7 @@ class SourceSyncTest(unittest.TestCase):
             json.dumps({'folders': {}, 'shared_unscoped': True}), encoding='utf-8')
         (self.vault / 'shared.md').write_text('Nebula calibration shared fixture.\n', encoding='utf-8')
         source = self.vault / 'client.md'
-        for header in ('project: client-a\nfield: |\n  multiline', 'Project: client-a\nfield: [a, [b]]',
+        for header in ('project: client-a\nfield: *multiline', 'Project: client-a\nfield: [a, [b]]',
                        'meta:\n  project: client-a\n  nested:\n    deeper: value', '"project": client-a\nfield: *alias'):
             with self.subTest(header=header):
                 source.write_text('---\n' + header + '\n---\nNebula calibration client fixture.\n', encoding='utf-8')

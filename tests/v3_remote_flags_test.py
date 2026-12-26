@@ -89,10 +89,10 @@ class RemoteFlagsTest(unittest.TestCase):
     def test_a_header_that_could_not_be_read_keeps_its_note_here(self):
         for header in ('Sensitivity: high', 'remote-allowed: false', 'remoteAllowed: false', '"Remote allowed": false'):
             with self.subTest(header=header):
-                record = self.record(header + '\nnotes: |\n  çok\n  satır')
+                record = self.record(header + '\nnotes: *çok')
                 self.assertIs(record.get('metadata_ignored'), True)
                 self.assertFalse(beyin_v3_jev.remote_allowed(record))
-        self.assertTrue(beyin_v3_jev.remote_allowed(self.record('title: Zirkon\nnotes: |\n  çok')))
+        self.assertTrue(beyin_v3_jev.remote_allowed(self.record('title: Zirkon\nnotes: *çok')))
 
     def test_the_advisor_is_not_sent_such_a_note(self):
         records = [self.record(header, name=f'n{number}') for number, header in enumerate(

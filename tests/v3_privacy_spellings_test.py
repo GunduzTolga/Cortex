@@ -110,10 +110,10 @@ class HidingSpellingsTest(Vault):
                 self.assertFalse(beyin_v3_mcp.deliverable(row))
 
     def test_an_unreadable_header_that_says_it_stays_out_of_the_index(self):
-        cases = ('özel: true\nnotes: |\n  çok\n  satır', 'görünürlük: gizli\nnotes: |\n  çok', 'tags: [iş, #özel]', 'tags:\n  - #ozel/aile')
+        cases = ('özel: true\nnotes: *çok', 'görünürlük: gizli\nnotes: *çok', 'tags: [iş, #özel]\nnotes: *çok', 'tags:\n  - #ozel/aile\nnotes: *çok')
         for number, header in enumerate(cases):
             self.write(f'notes/u{number}.md', header)
-        self.write('notes/acik.md', 'görünürlük: herkes\nnotes: |\n  çok')
+        self.write('notes/acik.md', 'görünürlük: herkes\nnotes: *çok')
         report = self.engine.sync()
         self.assertEqual({w['source'] for w in report['warnings']}, {f'notes/u{number}.md' for number in range(len(cases))})
         self.assertEqual(self.sources('private'), {'notes/acik.md'})

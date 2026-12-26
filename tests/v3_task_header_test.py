@@ -83,16 +83,12 @@ class TaskHeaderTest(unittest.TestCase):
         self.assertEqual(record['visibility'], 'private')
 
     def test_a_comment_that_cannot_stay_stops_the_update_before_anything_is_written(self):
-        text = HAND.replace('due_at: 2026-12-20', 'evidence_refs: # kanıtlar burada\n  # ilki\n  - notes/a.md')
-        (self.vault / 'notes').mkdir()
-        (self.vault / 'notes/a.md').write_text('a', encoding='utf-8')
-        self.path.write_text(text, encoding='utf-8')
-        report = self.engine.sync()
-        if report['warnings']:
-            self.skipTest('the bounded parser does not read a comment there')
+        self.path.write_text(HAND, encoding='utf-8')
+        self.engine.sync()
         with self.assertRaisesRegex(ValueError, 'yorum'):
-            self.engine.update_task('vergi', 1, {'evidence_refs': []})
-        self.assertEqual(self.path.read_text(encoding='utf-8'), text)
+            self.engine.update_task('vergi', 1, {'facts': {'yer': 'Banka'}})  # `tutar` goes, and `# yaklaşık` with it
+        self.assertEqual(self.path.read_text(encoding='utf-8'), HAND)
+        self.assertEqual(self.engine.sync()['warnings'], [])
 
     def test_a_json_header_is_written_as_before(self):
         self.engine.task_create('tasks/t.md', 'Metin.', {'id': 't', 'status': 'active', 'owner': 'ben'})
