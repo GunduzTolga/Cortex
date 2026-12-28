@@ -108,6 +108,8 @@ async function prompt(id, params) {
   update(sessionId, { sessionUpdate: 'tool_call', toolCallId: 'call-1', name: 'read', title: 'read', kind: 'read', status: 'pending', locations: [], rawInput: {} });
   update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: 'call-1', status: 'completed', locations: [{ path: note }, { path: outside }], content: [{ type: 'content', content: { type: 'text', text: `Read file ${note}` } }] });
   const words = (said) => update(sessionId, { sessionUpdate: 'agent_message_chunk', messageId: 'msg-1', content: { type: 'text', text: said } });
+  // The key OpenCode goes to its provider with: its settings' before one it keeps itself.
+  if (text.includes('hangi key')) words(`key: ${config.provider?.['opencode-go']?.options?.apiKey ?? 'its own'}. `);
   const address = /aç (http\S+)/.exec(text)?.[1];
   if (address) words(`tarayıcı: ${await browse(sessions.get(sessionId), 'call-b', 'browser_open', { url: address })}. `);
   if (text.includes('komut')) {

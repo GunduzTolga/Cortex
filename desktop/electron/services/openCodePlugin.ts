@@ -60,8 +60,10 @@ export const Cortex = async () => {
  * then goes without the plugin (acpChat.ts, `hooked`). The browser's MCP server is named here, once for the program, and
  * not with each session as the protocol has it: OpenCode keeps one server of a name for all its sessions, and two begun
  * at the same time - the new chat's and its first message's - each closed the other's ("Not connected", 26 December).
+ * `given`: the settings it would be started with otherwise - the key given in Cortex is in them (keys.ts, keyEnv), or
+ * the person's own - to which these are added.
  */
-export function openCodeEnv(door: Door, given: string | undefined = process.env.OPENCODE_CONFIG_CONTENT, folder: string = app.getPath('userData')): Record<string, string> | null {
+export function openCodeEnv(door: Door, given: string | undefined, folder: string = app.getPath('userData')): Record<string, string> | null {
   try {
     // What the person's environment already sets there is kept, the plugin added to its own.
     const kept = (given ? JSON.parse(given) : {}) as { plugin?: unknown; mcp?: unknown };
