@@ -99,6 +99,7 @@ Durum: sürüyor
 - [x] Projeler telefonda Kasa sekmesinin içindeydi, kullanan bulamadı (mantık, 2026-12-28) → önlem: her ana ekran kendi sekmesinde
 - [x] 1.0.85 birleşti ama yayınlanmadı: Windows'ta testler 50 dakikalık süreyi aştı, bir test de dakika değişirken koştu (hata, 2026-12-28) → önlem: Windows'ta testler iki koldan koşuyor, notun saati testte sabit
 - [x] Yol haritası anahtarı kapalı geliyor ve göz önünde değil, kullanan bilmiyordu (mantık, 2026-12-28) → önlem: Projeler ilk açılışta soruyor
+- [x] Meşgul Windows makinesinde kanca testleri rastgele kırılıyor: eşitleme 1,5 saniyede bitmiyor, dosyası açık kalıyor (hata, 2026-12-28) → önlem: testlerin ortak ortamı kancaya eşitlemeyi bekletiyor; kancayı kullanan 79 dosya beklemesiz kopyada denendi
 
 ## Yapmayacaklarımız
 - Jira gibi pano, sprint ve Gantt: tek kişi için doldurması yük olur.
