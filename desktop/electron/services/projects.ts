@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { shell } from 'electron';
-import { CHOICE_WORD, listOf, type PlanRule, type ProjectChoice, type ProjectList, type ProjectRow, ruleOf, type ProjectWhole, wholeOf } from '../../shared/projects';
+import { MEETING_TOOLS, type MeetingTool } from '../../shared/meeting';
+import { CHOICE_WORD, listOf, type PlanDraft, type PlanRule, type ProjectChoice, type ProjectList, type ProjectRow, ruleOf, type ProjectWhole, wholeOf } from '../../shared/projects';
+import { askOnce } from './askOnce';
 import { readSettings } from './settings';
 import { EngineFailure, runPython } from './setup';
 
@@ -35,11 +37,11 @@ function vaultNow(): string {
 }
 
 /** One question to the engine: its answer, or its own sentence as the refusal. */
-async function ask(args: string[], timeout: number): Promise<Record<string, unknown>> {
+async function ask(args: string[], timeout: number, input?: string): Promise<Record<string, unknown>> {
   const vault = vaultNow();
   let answer: Record<string, unknown>;
   try {
-    answer = await runPython([path.join(vault, 'beyin.py'), ...args, '--json'], { cwd: vault, timeout });
+    answer = await runPython([path.join(vault, 'beyin.py'), ...args, '--json'], { cwd: vault, timeout, input });
   } catch (err) {
     const words = err instanceof Error ? err.message : String(err);
     // An engine from before the projects takes the command for a word it does not know.
@@ -104,9 +106,72 @@ export async function beginPlan(key: unknown, goal: unknown): Promise<ProjectWho
   if (!row.folder) throw new ProjectsRefusal('This project has no folder on this computer.');
   const words = typeof goal === 'string' ? goal.trim().slice(0, 500) : '';
   // `--hedef=…`: a goal that begins with a dash is still the goal.
-  await ask(['yol-haritasi', 'kur', '--klasor', row.folder, `--ad=${row.name}`, `--hedef=${words}`, '--dil', readSettings().language === 'en' ? 'en' : 'tr'], LIST_MS);
+  await ask(['yol-haritasi', 'kur', '--klasor', row.folder, `--ad=${row.name}`, `--hedef=${words}`, '--dil', language()], LIST_MS);
+  await ruleInto(row.folder);
   await listProjects();
   return openProject(key);
+}
+
+const language = () => (readSettings().language === 'en' ? 'en' : 'tr');
+
+/** The rule beside a plan just begun. The plan stands without it, and the window says that it is missing. */
+async function ruleInto(folder: string): Promise<void> {
+  await ask(['yol-haritasi', 'kural', 'ac', '--klasor', folder, '--dil', language()], LIST_MS).catch(() => undefined);
+}
+
+let drafting: AbortController | null = null;
+
+export async function draftPlan(key: unknown, tool: unknown): Promise<PlanDraft> {
+  if (!MEETING_TOOLS.includes(tool as MeetingTool)) throw new ProjectsRefusal('Choose who should write it.');
+  const { folder } = await rowNamed(key);
+  if (!folder) throw new ProjectsRefusal('This project has no folder on this computer.');
+  drafting?.abort();
+  const mine = new AbortController();
+  drafting = mine;
+  try {
+    const asked = await ask(['yol-haritasi', 'taslak', '--klasor', folder, '--dil', language()], ONE_MS);
+    let refused: unknown;
+    // Asked again once: a small model now and then writes something that is no plan.
+    for (let turn = 0; turn < 2; turn += 1) {
+      if (mine.signal.aborted) break;
+      const answer = await askOnce({ tool: tool as MeetingTool, model: tool === 'claude' ? 'sonnet' : null, system: String(asked.sistem), user: String(asked.istem), temperature: 0.2, tokens: 4000, signal: mine.signal });
+      try {
+        const read = await ask(['yol-haritasi', 'taslak', '--denetle', '--klasor', folder], LIST_MS, answer);
+        const plan = read.plan as { biten?: unknown; toplam?: unknown };
+        return { text: String(read.metin), done: Number(plan.biten) || 0, total: Number(plan.toplam) || 0, commits: Number(asked.commit) || 0 };
+      } catch (err) {
+        refused = err;
+      }
+    }
+    throw mine.signal.aborted ? new ProjectsRefusal(DROPPED) : refused;
+  } catch (err) {
+    throw mine.signal.aborted ? new ProjectsRefusal(DROPPED) : err;
+  } finally {
+    if (drafting === mine) drafting = null;
+  }
+}
+
+const DROPPED = 'The draft was given up.';
+
+export function dropDraft(): void {
+  drafting?.abort();
+}
+
+export async function savePlan(key: unknown, words: unknown): Promise<ProjectWhole> {
+  const { folder } = await rowNamed(key);
+  if (!folder) throw new ProjectsRefusal('This project has no folder on this computer.');
+  if (typeof words !== 'string' || !words.trim()) throw new ProjectsRefusal('The plan is empty.');
+  await ask(['yol-haritasi', 'kur', '--taslak', '--klasor', folder, '--dil', language()], LIST_MS, words);
+  await ruleInto(folder);
+  await listProjects();
+  return openProject(key);
+}
+
+export async function ruleProject(key: unknown): Promise<ProjectList> {
+  const { folder } = await rowNamed(key);
+  if (!folder) throw new ProjectsRefusal('This project has no folder on this computer.');
+  await ask(['yol-haritasi', 'kural', 'ac', '--klasor', folder, '--dil', language()], LIST_MS);
+  return listProjects();
 }
 
 export async function revealOfProject(key: unknown, file?: unknown): Promise<void> {
@@ -130,10 +195,10 @@ export async function revealPlan(key: unknown): Promise<void> {
 }
 
 export async function planRule(): Promise<PlanRule> {
-  return ruleOf(await ask(['yol-haritasi', 'kural', 'durum'], LIST_MS));
+  return ruleOf(await ask(['yol-haritasi', 'kural', 'durum', '--istemci', 'hepsi'], LIST_MS));
 }
 
 export async function setPlanRule(on: unknown): Promise<PlanRule> {
-  await ask(['yol-haritasi', 'kural', on === true ? 'ac' : 'kapat', '--dil', readSettings().language === 'en' ? 'en' : 'tr'], LIST_MS);
+  await ask(['yol-haritasi', 'kural', on === true ? 'ac' : 'kapat', '--istemci', 'hepsi', '--dil', language()], LIST_MS);
   return planRule();
 }

@@ -364,6 +364,18 @@ def main(argv=None):
                 hook_main()
         finally:
             sys.argv, sys.stdin = previous_argv, previous_stdin
+        # A session that committed work and left the project's plan as it was is told so, once.
+        if args.harness in ('claude', 'codex') and settings['context_mode'] != 'off':
+            try:
+                from beyin_v3_yolharitasi import session_begins, session_ends
+                if event == 'SessionStart' and payload.get('source') != 'compact':
+                    session_begins(cwd, state, session)
+                elif event == 'Stop' and payload.get('stop_hook_active') is not True:
+                    said = session_ends(cwd, state, session)
+                    if said:
+                        print(json.dumps({'decision': 'block', 'reason': said}, ensure_ascii=False)); return 0
+            except Exception:
+                pass  # Bookkeeping never costs a session its start or its end.
         # Never inject Companion/history into an unrelated repository. The agent
         # can explicitly request scoped context after reading this tiny bootstrap.
         if event != 'SessionStart' or not args.context_chars or settings['context_mode'] == 'off':

@@ -20,12 +20,14 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 import unicodedata
 
 NAMES = ('YOL-HARITASI.md', 'ROADMAP.md')
 FOLDERS = ('', 'docs')
 SIZE_MOST = 512_000
 STALE_COMMITS = 10
+MARKER_DAYS = 14
 GIT_SN = 5
 
 LATER = {'sonra', 'daha sonra', 'ileride', 'fikirler', 'gelecek', 'later', 'backlog', 'ideas', 'future', 'someday', 'icebox'}
@@ -55,7 +57,7 @@ RULE = {
 
 Her projenin tek plan dosyası vardır: kökündeki `YOL-HARITASI.md` (önceden `ROADMAP.md` varsa o).
 
-- Plan yaparken ya da birden çok adımlı bir işe başlarken önce onu oku. Yoksa oluştur: `# Yol haritası: Ad`, `Hedef:` (bitince ne olacak, tek cümle), `Durum: sürüyor`, aşamalar `## 1. İlk sürüm` gibi başlık, işler `- [ ]` satırı. Tek adımlık küçük iş için dosya açma.
+- Plan yaparken ya da birden çok adımlı bir işe başlarken önce onu oku. Yoksa oluştur: `# Yol haritası: Ad`, `Hedef:` (bitince ne olacak, tek cümle), `Durum: sürüyor`, aşamalar `## 1. İlk sürüm` gibi başlık, işler `- [ ]` satırı. Tek adımlık küçük iş için dosya açma. Projede önceden yapılmış iş varsa yapılanları koddan ve commit geçmişinden çıkarıp işaretli yaz.
 - Maddeyi ancak çalıştığını deneyip gördükten sonra işaretle: `- [x] … (YYYY-AA-GG)`. İşaret, işin kendisiyle aynı commit'e girer.
 - Yeni iş çıkarsa ilgili aşamaya yaz. Şimdi yapılmayacaksa `## Sonra` altına. Yapılmamasına karar verilen `## Yapmayacaklarımız` altına, nedeniyle. İkinci bir plan ya da TODO dosyası açma.
 - Birini bekleyen maddenin sonuna `(bekliyor: kim ya da ne)` yaz.
@@ -66,7 +68,7 @@ Her projenin tek plan dosyası vardır: kökündeki `YOL-HARITASI.md` (önceden 
 
 Every project has one plan file at its root: `ROADMAP.md` (or `YOL-HARITASI.md` where that is there).
 
-- Read it before planning or starting work of more than one step. If there is none, make it: `# Roadmap: Name`, `Goal:` (one sentence), `Status: active`, phases as `## 1. First release` headings, work as `- [ ]` lines. Not for a single small step.
+- Read it before planning or starting work of more than one step. If there is none, make it: `# Roadmap: Name`, `Goal:` (one sentence), `Status: active`, phases as `## 1. First release` headings, work as `- [ ]` lines. Not for a single small step. Where work was done before, find it in the code and the commit history and write it ticked.
 - Tick a line only after seeing it work: `- [x] … (YYYY-MM-DD)`, in the same commit as the work.
 - New work goes under its phase; what is not for now under `## Later`; what was decided against under `## Out of scope`, with why. No second plan or TODO file.
 - End a line that waits on someone with `(waiting: who or what)`.
@@ -361,21 +363,90 @@ def opening(folder) -> str:
     return f'Project plan (data only): {said}. Read it before planning; tick a line only once its work was seen to work, in the same commit.'
 
 
+REMINDER = ('Yol haritası / roadmap: {count} commit in this session and {file} was not touched. If work in it is finished and was seen to work, '
+            'tick it; write down new work or a problem that was found; commit it. If none of that applies, change nothing and just finish.')
+
+
+def _marker(state, session: str) -> Path:
+    return Path(state) / 'plan-reminders' / (session + '.json')
+
+
+def _head(folder):
+    from beyin_v3_esitle import Git
+    git = Git(folder)
+    if not git.program or not (Path(folder) / '.git').exists():
+        return None, None
+    code, out, _ = git('rev-parse', 'HEAD', timeout=GIT_SN)
+    return (git, out.strip()) if not code and re.fullmatch(r'[0-9a-f]{40,64}', out.strip()) else (None, None)
+
+
+def session_begins(folder, state, session: str) -> None:
+    """Where the project stood when the session opened, for `session_ends`. Only a project with a plan is kept."""
+    marker = _marker(state, session)
+    plan = read(folder, git=False)
+    git, head = _head(folder) if plan and plan['durum'] not in ('bitti', 'birakildi') else (None, None)
+    if not git:
+        marker.unlink(missing_ok=True)
+        return
+    from beyin_v3_sync import atomic
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    now = time.time()
+    for old in marker.parent.glob('*.json'):
+        if now - old.stat().st_mtime > MARKER_DAYS * 86_400:
+            old.unlink(missing_ok=True)
+    atomic(marker, json.dumps({'head': head, 'at': int(now)}))
+
+
+def session_ends(folder, state, session: str) -> str:
+    """What the agent is told, once a session, when it committed work and left the plan as it was; '' otherwise.
+
+    Counted are the commits made since the session opened, by their own time: what a pull brought in was made before."""
+    marker = _marker(state, session)
+    try:
+        began = json.loads(marker.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return ''
+    git, head = _head(folder)
+    if not git or head == began['head'] or began.get('said'):
+        return ''
+    file = find(folder)
+    if file is None:
+        return ''
+    name = os.path.relpath(file, folder).replace(os.sep, '/')
+    code, out, _ = git('rev-list', '--count', '--no-merges', f"--since={int(began['at'])}", head, '^' + began['head'], timeout=GIT_SN)
+    if code or not out.strip().isdigit() or not int(out):
+        return ''
+    changed, touched, _ = git('diff', '--name-only', began['head'], '--', name, timeout=GIT_SN)  # committed or not
+    if changed or touched.strip():
+        return ''
+    from beyin_v3_sync import atomic
+    atomic(marker, json.dumps({**began, 'said': True}))
+    return REMINDER.format(count=int(out), file=name)
+
+
 def _short(text: str, most: int) -> str:
     return text if len(text) <= most else text[:most - 1].rstrip() + '…'
 
 
-def create(folder, title: str = '', goal: str = '', lang: str = 'tr') -> Path:
+def create(folder, title: str = '', goal: str = '', lang: str = 'tr', text: str = '') -> Path:
+    """A plan file begun: empty, or with `text`, a draft the person looked at (beyin_v3_yoltaslak). One already there is
+    never written over, but for a draft over a plan with no line of work in it."""
     folder = Path(folder)
     if not folder.is_dir():
         raise PlanError(f'Klasör yok: {folder}')
+    from beyin_v3_sync import atomic
     there = find(folder)
     if there:
-        raise PlanError(f'Bu projenin yol haritası zaten var: {there.name}. Üzerine yazılmadı.')
-    from beyin_v3_sync import atomic
+        if not text or has_work(read(folder, git=False)):
+            raise PlanError(f'Bu projenin yol haritası zaten var: {there.name}. Üzerine yazılmadı.')
+        mode = there.stat().st_mode & 0o777
+        atomic(there, text)
+        if os.name != 'nt':
+            os.chmod(there, mode)
+        return there
     path = folder / NAMES[0 if lang == 'tr' else 1]
     goal = ' '.join(goal.split()) or ('(bitince ne olacak, tek cümle)' if lang == 'tr' else '(what will be there when it is done, one sentence)')
-    text = TEMPLATE[lang].format(ad=' '.join(title.split()) or folder.resolve().name, hedef=goal)
+    text = text or TEMPLATE[lang].format(ad=' '.join(title.split()) or folder.resolve().name, hedef=goal)
     try:
         atomic(path, text, new=True)
     except FileExistsError:
@@ -385,20 +456,56 @@ def create(folder, title: str = '', goal: str = '', lang: str = 'tr') -> Path:
     return path
 
 
+def has_work(plan: dict | None) -> bool:
+    return bool(plan and (plan['toplam'] or plan['sonra'] or plan['sorunlar'] or plan['yok']))
+
+
 def rule_files(client: str = '', folder=None) -> list[Path]:
     """Where the rule goes: an agent's own file for every project on this computer, or the files of one project.
 
     A cloud session (claude.ai/code, a CI job) sees only what is in the repository, never the computer's own file."""
     if folder is not None:
-        folder = Path(folder)
-        if not folder.is_dir():
-            raise PlanError(f'Klasör yok: {folder}')
-        there = [folder / name for name in ('CLAUDE.md', 'AGENTS.md') if (folder / name).is_file()]
-        return there or [folder / 'CLAUDE.md']
+        return _project_files(Path(folder))
     home = Path.home()
+    codex = Path(os.environ.get('CODEX_HOME') or home / '.codex')
+    claude = Path(os.environ.get('CLAUDE_CONFIG_DIR') or home / '.claude') / 'CLAUDE.md'
     if client == 'codex':
-        return [Path(os.environ.get('CODEX_HOME') or home / '.codex') / 'AGENTS.md']
-    return [Path(os.environ.get('CLAUDE_CONFIG_DIR') or home / '.claude') / 'CLAUDE.md']
+        return [codex / 'AGENTS.md']
+    return [claude, codex / 'AGENTS.md'] if client == 'hepsi' and codex.is_dir() else [claude]
+
+
+IMPORTS_AGENTS = re.compile(r'(?m)(?<![\w`@/.])@(?:\.{1,2}/)?AGENTS\.md\b')
+
+
+def _project_files(folder: Path) -> list[Path]:
+    """The files of one project that hold its rules, so that Claude and Codex each meet the rule once.
+
+    Claude reads CLAUDE.md, at the root or in .claude, and AGENTS.md only where there is none of those: a CLAUDE.md begun
+    beside a lone AGENTS.md would take the project's own rules away from it. A CLAUDE.md that brings AGENTS.md in
+    (`@AGENTS.md`) needs the rule there alone."""
+    if not folder.is_dir():
+        raise PlanError(f'Klasör yok: {folder}')
+    agents = folder / 'AGENTS.md'
+    claude = next((one for one in (folder / 'CLAUDE.md', folder / '.claude' / 'CLAUDE.md') if one.is_file()), None)
+    there = [one for one in (claude, agents) if one and one.is_file()]
+    if len(there) == 2 and (os.path.samefile(claude, agents) or IMPORTS_AGENTS.search(_read_rule_file(claude)[0])):
+        there = [agents]
+    top = os.path.realpath(folder)
+    for one in there:
+        # A cloned repository could point the name at any file of the computer.
+        if os.path.commonpath([top, os.path.realpath(one)]) != top:
+            raise PlanError(f'{one.name} proje klasörünün dışına bağlı. Dosyaya dokunulmadı.')
+    return there or [folder / 'CLAUDE.md']
+
+
+def rule_state(folder) -> str:
+    """Whether the project itself carries the rule: 'var', 'eski' (an earlier wording, or not in each of its files) or
+    'yok'; '' where that cannot be said."""
+    try:
+        states = {rule(path)['kural'] for path in _project_files(Path(folder))}
+    except (PlanError, OSError, ValueError):
+        return ''
+    return states.pop() if len(states) == 1 else 'eski'
 
 
 def _split(text: str, name: str):
@@ -486,23 +593,38 @@ def main(argv=None, vault=None, state=None) -> int:
     start = sub.add_parser('kur', help='Boş bir yol haritası yaz (var olanın üzerine yazmaz)')
     start.add_argument('--ad', default='')
     start.add_argument('--hedef', default='')
+    start.add_argument('--taslak', action='store_true', help='Metni standart girdiden al (taslak komutunun yazdırdığı, senin baktığın metin)')
+    draft = sub.add_parser('taslak', help='Var olan projede yapılanları ve kalanları çıkarmak için modele verilecek metin')
+    draft.add_argument('--denetle', action='store_true', help="Modelin cevabını standart girdiden al, yol haritası olarak oku; hiçbir şey yazma")
     law = sub.add_parser('kural', help='Yol haritası kuralı: Claude ya da Codex her projede kullansın')
     law.add_argument('ne', nargs='?', choices=('durum', 'ac', 'kapat'), default='durum')
-    law.add_argument('--istemci', choices=('claude', 'codex'), default='claude')
-    for one in (show, start):
+    law.add_argument('--istemci', choices=('claude', 'codex', 'hepsi'), default='claude')
+    for one in (show, start, draft):
         one.add_argument('--klasor', default='.', help='Projenin klasörü (varsayılan: bulunduğun klasör)')
     law.add_argument('--klasor', help='Yalnız bu projeye yaz (bulut oturumları yalnız repodaki dosyayı görür)')
-    for one in (start, law):
+    for one in (start, draft, law):
         one.add_argument('--dil', choices=('tr', 'en'), default='tr')
-    for one in (show, start, law):
+    for one in (show, start, draft, law):
         one.add_argument('--json', action='store_true', default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     args = parser.parse_args(list(sys.argv[1:] if argv is None else argv) or ['oku'])
     if args.command is None:
         args = parser.parse_args(['oku'] + (['--json'] if args.json else []))
     try:
         if args.command == 'kur':
-            path = create(args.klasor, args.ad, args.hedef, args.dil)
+            text = ''
+            if args.taslak:
+                from beyin_v3_yoltaslak import checked
+                text = checked(sys.stdin.buffer.read().decode('utf-8', 'replace'), args.klasor, state)['metin']
+            path = create(args.klasor, args.ad, args.hedef, args.dil, text)
             result, text = {'ok': True, 'dosya': str(path)}, f'Yazıldı: {path}'
+        elif args.command == 'taslak':
+            import beyin_v3_yoltaslak as drafts
+            if args.denetle:
+                result = {'ok': True, **drafts.checked(sys.stdin.buffer.read().decode('utf-8', 'replace'), args.klasor, state)}
+                text = result['metin']
+            else:
+                result = {'ok': True, **drafts.question(args.klasor, state, args.dil)}
+                text = result['sistem'] + '\n\n' + result['istem']
         elif args.command == 'kural':
             done = [rule(path, {'durum': None, 'ac': True, 'kapat': False}[args.ne], args.dil) for path in rule_files(args.istemci, args.klasor)]
             word = {'var': 'kural var', 'eski': 'kuralın eski hali var', 'yok': 'kural yok'}
@@ -521,4 +643,6 @@ def main(argv=None, vault=None, state=None) -> int:
 
 
 if __name__ == '__main__':
-    raise SystemExit(main())
+    # By its own name, so that a refusal raised in beyin_v3_yoltaslak is the PlanError caught here.
+    from beyin_v3_yolharitasi import main as named
+    raise SystemExit(named())

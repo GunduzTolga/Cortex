@@ -20,6 +20,9 @@ interface ProjectsState {
   removeFolder(folder: string): Promise<void>;
   say(key: string, choice: ProjectChoice): Promise<void>;
   beginPlan(key: string, goal: string): Promise<void>;
+  savePlan(key: string, text: string): Promise<void>;
+  /** The rule written into these projects' own files, one after another; how many took it. */
+  ruleProjects(keys: string[]): Promise<number>;
   setRule(on: boolean): Promise<void>;
   /** Another vault: nothing of the last one's is kept. */
   forget(): void;
@@ -100,6 +103,27 @@ export const useProjects = create<ProjectsState>((set, get) => {
       const whole = await window.cortex.projects.beginPlan(key, goal);
       const list = await window.cortex.projects.list();
       set({ list, whole: get().chosen === key ? whole : get().whole });
+    },
+    async savePlan(key, text) {
+      const whole = await window.cortex.projects.savePlan(key, text);
+      const list = await window.cortex.projects.list();
+      set({ list, whole: get().chosen === key ? whole : get().whole });
+    },
+    async ruleProjects(keys) {
+      let done = 0;
+      let refused: unknown = null;
+      for (const key of keys) {
+        try {
+          const list = await window.cortex.projects.ruleProject(key);
+          const rule = list.projects.find((one) => one.key === key)?.rule ?? null;
+          set((state) => ({ list, whole: state.whole?.key === key ? { ...state.whole, rule } : state.whole }));
+          done += 1;
+        } catch (err) {
+          refused = err; // the others are still written
+        }
+      }
+      if (!done && refused) throw refused;
+      return done;
     },
     async setRule(on) {
       set({ rule: await window.cortex.projects.setRule(on) });

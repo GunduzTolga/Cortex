@@ -186,7 +186,10 @@ Durum: sürüyor
 - **Yüzde madde sayısıdır,** işin büyüklüğü değil. `Sonra`, `Bulunan sorunlar` ve `Yapmayacaklarımız` sayılmaz.
 - **Durum:** `sürüyor`, `bekliyor`, `bitti` ya da `bırakıldı`.
 - **Güncel kalması:** dosya 10 commit boyunca değişmezse Cortex uyarır.
-- **Claude her projede yol haritası tutsun:** sekmenin solundaki anahtar. Kuralı Claude'un bu bilgisayardaki kendi dosyasına (`~/.claude/CLAUDE.md`) yazar, kapatınca siler. Buluttaki Claude yalnız repodaki dosyaları görür; o repo için bir kez `beyin.py yol-haritasi kural ac --klasor KLASÖR` çalıştır ve commit'le.
+- **Yol haritasını Claude çıkarsın:** yol haritası olmayan projede **İlerleme** kartındaki düğme. Seçtiğin yapay zeka commit başlıklarına, README'ye, plan dosyalarına ve koddaki TODO satırlarına bakıp yapılanları ve kalanları yazar. Metni önce sana gösterir; düzeltip **Kaydet**'e basmadan hiçbir şey yazılmaz. Yalnız geçmişi okur, işlerin çalıştığını denemez.
+- **Claude her projede yol haritası tutsun:** Projeler ilk açıldığında bir kez sorulur, sonra sekmenin solundaki anahtardır. Kuralı Claude'un bu bilgisayardaki kendi dosyasına (`~/.claude/CLAUDE.md`), Codex kuruluysa onun `AGENTS.md` dosyasına da yazar. Kapatınca siler.
+- **Her Claude'da aynı olsun:** buluttaki ve telefondaki Claude Code bilgisayarındaki dosyayı görmez, yalnız projenin deposunu görür. Kuralı oraya **Projeye yaz** ya da soldaki **Hepsine yaz** koyar; Cortex'te kurulan ve çıkarılan yol haritalarında kendiliğinden yazılır. Projede yalnız `AGENTS.md` varsa ona yazılır. Commit'leyip GitHub'a gönderince her yerde geçerli olur. Kod olmayan sıradan Claude sohbetleri bu dosyaları okumaz.
+- **Hatırlatma:** Bilgisayardaki Claude Code ya da Codex oturumunda commit atılıp yol haritasına dokunulmadıysa, ajana bitirirken bir kez hatırlatılır (Cortex'in oturum kancaları kuruluysa).
 - **Herkese açık repoda** yol haritasını ve sorunları herkes görür. Güvenlik açığını oraya yazma.
 
 ### Bilmen gerekenler

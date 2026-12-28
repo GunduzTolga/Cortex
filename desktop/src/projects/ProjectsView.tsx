@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react';
-import { ArrowUp, ChevronRight, CircleAlert, ExternalLink, FolderOpen, FolderPlus, GitPullRequest, Map as MapIcon, RefreshCw, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowUp, ChevronRight, CircleAlert, ExternalLink, FolderOpen, FolderPlus, GitPullRequest, Map as MapIcon, RefreshCw, Sparkles, X } from 'lucide-react';
 import { messageOf } from '@shared/ipcError';
-import { askText, inGroup, newerThanRelease, type ProjectChoice, type ProjectFile, type ProjectGroup, type ProjectRow, type ProjectWhole } from '@shared/projects';
+import { MEETING_GOES_TO, MEETING_TOOL_NAME, type MeetingTool } from '@shared/meeting';
+import { askText, inGroup, newerThanRelease, type PlanDraft, type ProjectChoice, type ProjectFile, type ProjectGroup, type ProjectRow, type ProjectWhole, withoutRule } from '@shared/projects';
 import { useChat } from '../chat/chatStore';
 import { openNote } from '../chat/noteLinks';
 import type { Key } from '../i18n';
 import { useLanguage, useT } from '../i18n/useT';
+import { useMeeting } from '../meeting/meetingStore';
+import { useReadyTools } from '../meeting/meetingTools';
 import { refusal, useApp } from '../store/app';
 import { useView } from '../store/view';
 import { Segments } from '../ui/settingsParts';
@@ -169,11 +172,187 @@ function Files({ project }: { project: ProjectWhole }) {
   );
 }
 
+/**
+ * The plan of a project begun without one, worked out by the person's own model from the commits, the README and the
+ * files (electron/services/projects.ts). What comes back is shown to be read and changed first: it was written from what
+ * the commits say, and nobody has tried whether that works.
+ */
+function PlanDrafting({ project, onOpen }: { project: ProjectWhole; onOpen: (open: boolean) => void }) {
+  const t = useT();
+  const toast = useApp((state) => state.toast);
+  const tools = useReadyTools();
+  const usual = useMeeting((state) => state.prefs.tool);
+  const [picked, setPicked] = useState<MeetingTool | null>(null);
+  const [state, setState] = useState<'idle' | 'asking' | 'saving'>('idle');
+  const [draft, setDraft] = useState<PlanDraft | null>(null);
+  const [text, setText] = useState('');
+  const tool = [picked, usual, tools[0]].find((one) => one && tools.includes(one)) ?? null;
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    // Another project opened, or the tab left for good: nobody waits for the answer.
+    return () => {
+      gone.current = true;
+      void window.cortex.projects.dropDraft();
+    };
+  }, []);
+  const show = (next: PlanDraft | null) => {
+    setDraft(next);
+    setText(next?.text ?? '');
+    onOpen(next !== null);
+  };
+  const ask = async () => {
+    if (!tool) return;
+    setState('asking');
+    try {
+      const next = await window.cortex.projects.draftPlan(project.key, tool);
+      if (!gone.current) show(next);
+    } catch (err) {
+      if (!gone.current && !/draft was given up/.test(messageOf(err))) toast({ tone: 'error', title: t('projects.draft.failed'), detail: messageOf(err) });
+    } finally {
+      if (!gone.current) setState('idle');
+    }
+  };
+  const save = async () => {
+    setState('saving');
+    try {
+      await useProjects.getState().savePlan(project.key, text);
+      toast({ tone: 'success', title: t('projects.draft.saved'), detail: t('projects.rule.commit') });
+      onOpen(false);
+    } catch (err) {
+      toast({ tone: 'error', title: t('projects.plan.failed'), detail: messageOf(err) });
+      setState('idle');
+    }
+  };
+  if (draft) {
+    return (
+      <div data-project-draft>
+        <p className="text-[12.5px] leading-relaxed text-zinc-700">{t('projects.draft.look', { done: draft.done, total: draft.total, count: draft.commits })}</p>
+        <textarea value={text} onChange={(event) => setText(event.target.value)} spellCheck={false} aria-label={t('projects.progress')} className={`${inputClass} mt-2 h-80 resize-y py-2.5 font-mono text-[12px] leading-relaxed`} data-project-draft-text />
+        <div className="mt-2.5 flex justify-end gap-2">
+          <Button onClick={() => show(null)} disabled={state === 'saving'} data-project-draft-drop>
+            {t('projects.draft.drop')}
+          </Button>
+          <Button tone="primary" onClick={() => void save()} disabled={state === 'saving' || !text.trim()} data-project-draft-save>
+            {t('projects.draft.save')}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="mt-2.5" data-project-drafting={state}>
+      {state === 'asking' ? (
+        <div className="flex items-center gap-2 text-[12.5px] text-zinc-600">
+          <Spinner />
+          <span className="min-w-0 flex-1">{t('projects.draft.asking', { tool: tool ? MEETING_TOOL_NAME[tool] : '' })}</span>
+          <Button className="h-8 shrink-0" onClick={() => void window.cortex.projects.dropDraft()}>
+            {t('projects.draft.drop')}
+          </Button>
+        </div>
+      ) : tool ? (
+        <>
+          {tools.length > 1 ? (
+            <div className="mb-2 overflow-x-auto">
+              <Segments<MeetingTool> label={t('projects.draft.who')} data="project-draft-tool" chosen={tool} onChoose={setPicked} options={tools.map((id) => ({ id, label: MEETING_TOOL_NAME[id] }))} />
+            </div>
+          ) : null}
+          <Button tone="primary" className="w-full" onClick={() => void ask()} data-project-draft-ask={tool}>
+            <Sparkles size={14} />
+            {t('projects.draft.ask', { tool: MEETING_TOOL_NAME[tool] })}
+          </Button>
+          <p className="mt-1.5 text-[11.5px] leading-relaxed text-zinc-500">{MEETING_GOES_TO[tool] ? t('projects.draft.goes', { who: MEETING_GOES_TO[tool] ?? '' }) : t('projects.draft.stays')}</p>
+        </>
+      ) : (
+        <button type="button" className={act.replace('ml-auto ', '')} onClick={() => useChat.getState().openAuth()} data-project-draft-add>
+          {t('projects.draft.add')}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Whether the project itself carries the rule: the Claude of the cloud, the phone and another computer sees only that. */
+function ProjectRule({ project }: { project: ProjectWhole }) {
+  const t = useT();
+  const toast = useApp((state) => state.toast);
+  const [busy, setBusy] = useState(false);
+  if (!project.folder || project.rule === null) return null;
+  if (project.rule === 'on') {
+    return (
+      <p className="mt-2.5 border-t border-zinc-100 pt-2 text-[11.5px] leading-relaxed text-zinc-500" data-project-rule="on">
+        {t('projects.rule.here')}
+      </p>
+    );
+  }
+  const write = async () => {
+    setBusy(true);
+    try {
+      await useProjects.getState().ruleProjects([project.key]);
+      toast({ tone: 'success', title: t('projects.rule.written'), detail: t('projects.rule.commit') });
+    } catch (err) {
+      toast({ tone: 'error', title: t('projects.rule.failed'), detail: messageOf(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-2.5 flex items-center gap-3 border-t border-zinc-100 pt-2" data-project-rule={project.rule}>
+      <p className="min-w-0 flex-1 text-[11.5px] leading-relaxed text-zinc-500">{t(project.rule === 'old' ? 'projects.rule.here.old' : 'projects.rule.here.off')}</p>
+      <Button className="h-8 shrink-0" onClick={() => void write()} disabled={busy} data-project-rule-write>
+        {t(project.rule === 'old' ? 'projects.rule.here.update' : 'projects.rule.here.write')}
+      </Button>
+    </div>
+  );
+}
+
+const ASKED = 'cortex.projects.ruleAsked';
+const wasAsked = (): boolean => {
+  try {
+    return localStorage.getItem(ASKED) === '1';
+  } catch {
+    return true;
+  }
+};
+
+/** Asked once, where the projects are first seen: the switch under the list was not found by the person it was made for. */
+function RuleAsk() {
+  const t = useT();
+  const toast = useApp((state) => state.toast);
+  const rule = useProjects((state) => state.rule);
+  const [asked, setAsked] = useState(wasAsked);
+  if (!rule || rule.on || asked) return null;
+  const answer = async (yes: boolean) => {
+    try {
+      if (yes) await useProjects.getState().setRule(true);
+      localStorage.setItem(ASKED, '1');
+      setAsked(true);
+    } catch (err) {
+      toast({ tone: 'error', title: t('projects.rule.failed'), detail: messageOf(err) });
+    }
+  };
+  return (
+    <div className="mx-6 mt-5 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3" data-projects-rule-ask>
+      <div className="min-w-0 flex-1 basis-72">
+        <p className="text-[13.5px] font-semibold text-darkDelegation">{t('projects.rule.ask')}</p>
+        <p className="mt-0.5 text-[12px] leading-relaxed text-zinc-600">{t('projects.rule.ask.why')}</p>
+      </div>
+      <Button onClick={() => void answer(false)} data-projects-rule-no>
+        {t('projects.rule.ask.no')}
+      </Button>
+      <Button tone="primary" onClick={() => void answer(true)} data-projects-rule-yes>
+        {t('projects.rule.ask.yes')}
+      </Button>
+    </div>
+  );
+}
+
 function Plan({ project }: { project: ProjectWhole }) {
   const t = useT();
   const toast = useApp((state) => state.toast);
   const [goal, setGoal] = useState('');
   const [busy, setBusy] = useState(false);
+  const [drafting, setDrafting] = useState(false);
   const { plan } = project;
   const begin = async () => {
     setBusy(true);
@@ -196,11 +375,12 @@ function Plan({ project }: { project: ProjectWhole }) {
   };
   if (!plan) {
     return (
-      <Card title={t('projects.progress')} data="plan">
-        <p className="text-[12.5px] leading-relaxed text-zinc-500">{t(project.folder ? 'projects.plan.none' : 'projects.plan.noFolder')}</p>
-        {project.folder ? (
+      <Card title={t('projects.progress')} data="plan" wide={drafting}>
+        {drafting ? null : <p className="text-[12.5px] leading-relaxed text-zinc-500">{t(project.folder ? 'projects.plan.none' : 'projects.plan.noFolder')}</p>}
+        {project.folder ? <PlanDrafting project={project} onOpen={setDrafting} /> : null}
+        {project.folder && !drafting ? (
           <form
-            className="mt-2.5 flex gap-2"
+            className="mt-3 flex gap-2 border-t border-zinc-100 pt-3"
             onSubmit={(event) => {
               event.preventDefault();
               if (goal.trim() && !busy) void begin();
@@ -217,9 +397,12 @@ function Plan({ project }: { project: ProjectWhole }) {
   }
   const current = project.phases.findIndex((phase) => phase.done < phase.total);
   return (
-    <Card title={t('projects.progress')} data="plan">
+    <Card title={t('projects.progress')} data="plan" wide={drafting}>
       {plan.percent === null ? (
-        <p className="text-[12.5px] text-zinc-500">{t('projects.plan.empty')}</p>
+        <>
+          {drafting ? null : <p className="text-[12.5px] text-zinc-500">{t('projects.plan.empty')}</p>}
+          {project.later || project.problems.length ? null : <PlanDrafting project={project} onOpen={setDrafting} />}
+        </>
       ) : (
         <>
           <div className="flex items-baseline gap-2" data-project-share={plan.percent}>
@@ -274,6 +457,7 @@ function Plan({ project }: { project: ProjectWhole }) {
           {t('projects.plan.open')}
         </button>
       </p>
+      <ProjectRule project={project} />
     </Card>
   );
 }
@@ -511,6 +695,12 @@ function Folders() {
   const toast = useApp((state) => state.toast);
   const folders = useProjects((state) => state.list?.folders) ?? [];
   const rule = useProjects((state) => state.rule);
+  const projects = useProjects((state) => state.list?.projects);
+  const missing = withoutRule(projects ?? []);
+  const writeAll = async () => {
+    const done = await useProjects.getState().ruleProjects(missing.map((one) => one.key));
+    toast({ tone: 'success', title: t('projects.rule.written.count', { count: done }), detail: t('projects.rule.commit') });
+  };
   const run = async (work: () => Promise<void>, failed: Key) => {
     try {
       await work();
@@ -546,6 +736,14 @@ function Folders() {
               {t('projects.rule.update')}
             </Button>
           ) : null}
+        </div>
+      ) : null}
+      {missing.length ? (
+        <div className="mt-3 px-1" data-projects-rule-missing={missing.length}>
+          <p className="text-[11.5px] leading-relaxed text-zinc-500">{t('projects.rule.missing', { count: missing.length })}</p>
+          <Button className="mt-1.5 h-8 w-full" onClick={() => void run(writeAll, 'projects.rule.failed')} title={missing.map((one) => one.name).join(', ')} data-projects-rule-all>
+            {t('projects.rule.missing.write')}
+          </Button>
         </div>
       ) : null}
     </div>
@@ -597,6 +795,7 @@ export function ProjectsView({ visible }: { visible: boolean }) {
         </div>
       </aside>
       <div className="min-w-0 flex-1 overflow-y-auto">
+        {list ? <RuleAsk /> : null}
         {row ? (
           <Detail key={row.key} row={row} whole={whole?.key === row.key ? whole : null} />
         ) : list ? (

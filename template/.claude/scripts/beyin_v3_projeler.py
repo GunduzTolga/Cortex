@@ -29,7 +29,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from beyin_v3_yolharitasi import PlanError, brief, find as find_plan, fold, read as read_plan
+from beyin_v3_yolharitasi import PlanError, brief, find as find_plan, fold, read as read_plan, rule_state
 
 CHOICES = {'suruyor': 'sürüyor', 'bekliyor': 'bekliyor', 'bitti': 'bitti', 'birakildi': 'bırakıldı'}
 CHOICE_FILE = '.beyin-projeler.json'  # in the vault: every computer of the person knows a project is done
@@ -475,13 +475,14 @@ def gather(vault: Path, state: Path, today: date | None = None) -> list[dict]:
     with ThreadPoolExecutor(8) as pool:
         days = list(pool.map(last_commit, places))
         plans = list(pool.map(_plan_or_none, places))
+        rules = list(pool.map(rule_state, places))
     local: dict[str, dict] = {}
-    for folder, day, plan in zip(places, days, plans):
+    for folder, day, plan, rule in zip(places, days, plans, rules):
         repo = remote_of(folder)
         name = repo.split('/')[1] if repo else folder.name
         if key_of(name) not in noted and key_of(folder.name) in noted:
             name = folder.name  # the vault calls it by its folder's name, not its repository's
-        one = {'klasor': str(folder), 'son': day, 'plan': plan, 'repo': repo, 'ad': name}
+        one = {'klasor': str(folder), 'son': day, 'plan': plan, 'kural': rule, 'repo': repo, 'ad': name}
         same = local.get(key_of(name))
         if not same or (day or '') > (same['son'] or ''):  # the same project cloned twice: the one worked on last
             local[key_of(name)] = one
@@ -517,7 +518,7 @@ def gather(vault: Path, state: Path, today: date | None = None) -> list[dict]:
                 why.append('acik_sorun')
             if late:
                 why.append('geciken')
-        found.append({'ad': name, 'anahtar': key, 'repo': repo, 'klasor': place['klasor'] if place else None,
+        found.append({'ad': name, 'anahtar': key, 'repo': repo, 'klasor': place['klasor'] if place else None, 'kural': place['kural'] if place else '',
                       'durum': status, 'durum_kaynak': source, 'son': day, 'gun': age, 'dikkat': why,
                       'plan': plan and {part: plan[part] for part in ('dosya', 'hedef', 'biten', 'toplam', 'yuzde', 'siradaki', 'bekleyenler', 'commit_gecti', 'uyarilar')},
                       'gorev': {'acik': open_tasks, 'bekleyen': sum(one['bekliyor'] for one in note['acik']) if note else 0, 'geciken': late,
