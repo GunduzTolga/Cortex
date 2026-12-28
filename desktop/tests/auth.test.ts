@@ -6,8 +6,10 @@ import path from 'node:path';
 import test from 'node:test';
 import { app } from 'electron';
 import type { CliId } from '../shared/chat';
-import { addTool, authStatuses, cancelLogin, claudeStatus, codexStatus, commandLineArg, installEndOf, installProgressOf, installScript, installTool, LOGIN_SCRIPT, loginCommandOf, loginEndOf, onAuthChanged, removeTool, setToolKey, startLogin } from '../electron/services/auth';
-import { READ_PATH, onPathReadLate, pathOutput, pathReadAgain, powerShellExe, waitedAtMost, withDirs } from '../electron/services/clis';
+import { addTool, authStatuses, cancelLogin, claudeStatus, codexStatus, commandLineArg, installEndOf, installProgressOf, installScript, installTool, LOGIN_SCRIPT, loginCommandOf, loginEndOf, onAuthChanged, openCodeSignIns, removeTool, setToolKey, startLogin } from '../electron/services/auth';
+import { childEnv } from '../electron/services/acp';
+import { kindOfFailure, strayKeyFailure } from '../electron/services/claudeChat';
+import { READ_PATH, launchFor, olderThan, onPathReadLate, pathOutput, pathReadAgain, powerShellExe, programOf, waitedAtMost, withDirs } from '../electron/services/clis';
 import { forgetKey, hasKey, keyEnv, saveKey } from '../electron/services/keys';
 import { readSettings, updateSettings } from '../electron/services/settings';
 import { toolsDir } from '../electron/services/toolPackages';
@@ -614,5 +616,164 @@ test('R2K-2: a reading of the PATH that ends after the window was answered, with
   } finally {
     onPathReadLate(() => undefined);
     process.env.PATH = kept;
+  }
+});
+
+/** The environment put back as it was, and the folder of a test's home gone. */
+function atHome(prefix: string): { home: string; back: () => void } {
+  const names = ['PATH', 'HOME', 'USERPROFILE', 'LOCALAPPDATA', 'XDG_DATA_HOME', 'CORTEX_NO_PATH_REFRESH', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'OPENCODE_API_KEY'];
+  const kept = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+  for (const name of names) delete process.env[name];
+  Object.assign(process.env, { PATH: '', HOME: home, USERPROFILE: home, LOCALAPPDATA: home, CORTEX_NO_PATH_REFRESH: '1' });
+  return {
+    home,
+    back: () => {
+      for (const [name, value] of Object.entries(kept)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+      updateSettings((settings) => {
+        settings.claudeAccount = false;
+      });
+      fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    },
+  };
+}
+
+/** A tool on the PATH, as npm puts it there: its package's script, and on Windows the shim that names it. */
+function onThePath(home: string, bin: string, name: string, version: string, script: string): void {
+  const dir = path.join(home, 'npm');
+  const inside = path.join('node_modules', ...name.split('/'));
+  fs.mkdirSync(path.join(dir, inside, 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(dir, inside, 'package.json'), JSON.stringify({ name, version }));
+  const file = path.join(dir, inside, 'bin', `${bin}.js`);
+  fs.writeFileSync(file, `#!${process.execPath}\n${script}`, { mode: 0o755 });
+  if (process.platform === 'win32') fs.writeFileSync(path.join(dir, `${bin}.cmd`), `@"%dp0%\\node.exe" "%dp0%\\${inside}\\bin\\${bin}.js" %*\r\n`);
+  else fs.symlinkSync(file, path.join(dir, bin));
+  process.env.PATH = dir;
+}
+
+const toolNow = async (id: CliId) => (await authStatuses()).find((one) => one.id === id)!;
+
+/** Claude Code as it answered on 28 December (2.1.358): a key of its environment before the account signed in to. */
+const CLAUDE_STANDIN = `
+const fs = require('node:fs'), path = require('node:path');
+const kept = path.join(process.env.HOME || process.env.USERPROFILE, 'claude-hesap');
+const key = process.env.ANTHROPIC_API_KEY;
+const [a, b] = process.argv.slice(2);
+if (a === 'auth' && b === 'login') { fs.writeFileSync(kept, key ? 'with ' + key : 'clean'); process.exit(0); }
+if (a === 'auth' && b === 'logout') { fs.rmSync(kept, { force: true }); process.exit(0); }
+if (a === 'auth') console.log(JSON.stringify(key ? { loggedIn: true, authMethod: 'api_key', apiKeySource: 'ANTHROPIC_API_KEY' } : fs.existsSync(kept) ? { loggedIn: true, authMethod: 'claude.ai', email: 'kisi@example.com' } : { loggedIn: false }));
+`;
+
+test('a key left in the computer’s environment is told of, and not used once the person signed in to their account from here', async () => {
+  const { home, back } = atHome('cortex-stray-');
+  try {
+    onThePath(home, 'claude', '@anthropic-ai/claude-code', '2.1.358', CLAUDE_STANDIN);
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-eski';
+    const before = await toolNow('claude');
+    assert.deepEqual([before.signedIn, before.detail, before.strayKey], [true, 'API key', 'ANTHROPIC_API_KEY']);
+    assert.equal(childEnv(programOf('claude')?.env).ANTHROPIC_API_KEY, 'sk-ant-eski', 'nothing taken away before they choose');
+    assert.equal(strayKeyFailure(kindOfFailure('Invalid API key · Fix external API key')), 'env-key', 'said as what it is, not as "could not be finished"');
+    assert.equal(strayKeyFailure(kindOfFailure('Credit balance is too low')), 'env-key');
+    assert.equal(strayKeyFailure(kindOfFailure('Usage limit reached')), 'limit', 'the subscription’s own limit is not the key’s');
+
+    fs.writeFileSync(path.join(home, 'claude-hesap'), 'clean');
+    updateSettings((settings) => {
+      settings.claudeAccount = true;
+    });
+    const after = await toolNow('claude');
+    assert.deepEqual([after.signedIn, after.detail, after.strayKey], [true, 'Claude · kisi@example.com', null]);
+    assert.equal('ANTHROPIC_API_KEY' in childEnv(launchFor('claude')?.env), false, 'nor is the chat started with it');
+    assert.equal(strayKeyFailure(kindOfFailure('Invalid API key')), 'auth');
+
+    // Another address in the environment: a set-up made on purpose (a gateway, another provider), left as it is.
+    process.env.ANTHROPIC_BASE_URL = 'https://example.com/anthropic';
+    assert.equal(childEnv(launchFor('claude')?.env).ANTHROPIC_API_KEY, 'sk-ant-eski');
+    delete process.env.ANTHROPIC_BASE_URL;
+
+    // A key given to Cortex after: the last way in is the one used.
+    await setToolKey('claude', 'sk-ant-yeni', undefined);
+    assert.equal(readSettings().claudeAccount, false);
+    assert.equal(childEnv(launchFor('claude')?.env).ANTHROPIC_API_KEY, 'sk-ant-yeni');
+    assert.deepEqual([(await toolNow('claude')).detail, (await toolNow('claude')).strayKey], ['API key', null]);
+  } finally {
+    forgetKey('claude');
+    back();
+  }
+});
+
+test('signed in to the account after a key was given to Cortex: the key is forgotten, the chat goes by the account', { skip: process.platform !== 'win32' }, async () => {
+  const { home, back } = atHome('cortex-account-');
+  const before = readSettings().chatTools;
+  try {
+    onThePath(home, 'claude', '@anthropic-ai/claude-code', '2.1.358', CLAUDE_STANDIN);
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-eski';
+    await setToolKey('claude', 'sk-ant-cortexte', undefined);
+    const told = new Promise<void>((resolve) => onAuthChanged((cli) => cli === 'claude' && resolve()));
+    startLogin('claude');
+    await told;
+    assert.equal(fs.readFileSync(path.join(home, 'claude-hesap'), 'utf8'), 'clean', 'its sign-in is not begun with a key in the way');
+    assert.deepEqual([keyEnv('claude'), readSettings().claudeAccount], [{}, true]);
+    assert.equal((await toolNow('claude')).detail, 'Claude · kisi@example.com');
+  } finally {
+    onAuthChanged(() => undefined);
+    forgetKey('claude');
+    updateSettings((settings) => {
+      settings.chatTools = before;
+    });
+    back();
+  }
+});
+
+test('a Codex too old to talk to is passed over for the one Cortex installs, and named; a newer one of the person’s own is used', async () => {
+  assert.deepEqual([olderThan('0.20.0', '0.80.0'), olderThan('0.80.0', '0.80.0'), olderThan('0.180.0', '0.80.0'), olderThan('1.0.0', '0.80.0'), olderThan('', '0.80.0')], [true, false, false, false, false]);
+  const { home, back } = atHome('cortex-old-');
+  const says = (text: string) => `if (process.argv[2] === '--version') console.log('codex-cli ${text}'); else if (process.argv[2] === 'login') console.log('Logged in using ChatGPT');`;
+  try {
+    onThePath(home, 'codex', '@openai/codex', '0.20.0', says('0.20.0'));
+    const old = await toolNow('codex');
+    assert.deepEqual([old.installed, old.old, old.signedIn], [false, '0.20.0', null], 'said to be old, not signed in with something that cannot answer');
+    const own = standIn('codex', home, ['ChatGPT']);
+    assert.ok(programOf('codex')?.args[0]?.startsWith(own.folder), 'Cortex’s own once it is installed');
+    assert.deepEqual([(await toolNow('codex')).installed, (await toolNow('codex')).old], [true, null]);
+
+    fs.rmSync(path.join(home, 'npm'), { recursive: true, force: true });
+    onThePath(home, 'codex', '@openai/codex', '0.180.0', says('0.180.0'));
+    assert.ok(programOf('codex')?.command.startsWith(path.join(home, 'npm')) || programOf('codex')?.args[0]?.startsWith(path.join(home, 'npm')), 'theirs first, as before');
+
+    // One with no package beside it (a downloaded program): asked its version once.
+    fs.rmSync(path.join(home, 'npm', 'node_modules', '@openai', 'codex', 'package.json'));
+    fs.rmSync(own.folder, { recursive: true, force: true });
+    const script = path.join(home, 'npm', 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
+    fs.writeFileSync(script, `#!${process.execPath}\n${says('0.41.0')}`, { mode: 0o755 });
+    assert.deepEqual([(await toolNow('codex')).installed, (await toolNow('codex')).old], [false, '0.41.0']);
+  } finally {
+    back();
+  }
+});
+
+test('OpenCode signed in to in a terminal is said to be, by its providers’ names alone; a key given here comes first', async () => {
+  const { home, back } = atHome('cortex-opencode-');
+  try {
+    standIn('opencode', home, []);
+    assert.deepEqual([(await toolNow('opencode')).signedIn, openCodeSignIns()], [false, []]);
+    const folder = path.join(home, '.local', 'share', 'opencode');
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, 'auth.json'), JSON.stringify({ 'opencode-go': { type: 'api', key: 'sk-terminalde' }, openrouter: { type: 'api', key: 'sk-baska' }, 'kötü ad\n': {}, bozuk: 'x' }));
+    // OpenCode takes a key of the environment only where it keeps none of its own: the window says the one it uses.
+    process.env.OPENCODE_API_KEY = 'sk-ortam';
+    const now = await toolNow('opencode');
+    assert.deepEqual([now.signedIn, now.detail, now.terminal], [true, 'opencode-go, openrouter', ['opencode-go', 'openrouter']]);
+    assert.doesNotMatch(JSON.stringify(await authStatuses()), /sk-/, 'no key goes to the window');
+    await setToolKey('opencode', 'sk-cortexte', undefined);
+    const given = await toolNow('opencode');
+    assert.deepEqual([given.detail, given.terminal], ['API key', undefined]);
+    fs.writeFileSync(path.join(folder, 'auth.json'), 'bozuk{');
+    assert.deepEqual(openCodeSignIns(), []);
+  } finally {
+    forgetKey('opencode');
+    back();
   }
 });

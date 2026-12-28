@@ -4,10 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import type { CliAuth, CliId, InstallProgress } from '../../shared/chat';
 import { childEnv } from './acp';
-import { LOCAL_IDS, onPathAny, powerShellExe, programOf, refreshPath, type Launch } from './clis';
+import { LOCAL_IDS, ageUnknown, claudeAccountEnv, noteVersion, oldOnPath, onPathAny, powerShellExe, programOf, refreshPath, strayClaudeKey, type Launch } from './clis';
 import { LOCAL, type LocalId, findLocal, localModel, shortContext } from './localModels';
 import { KEY_ENV, KeyRefusal, forgetKey, hasKey, keptHere, keptReadable, saveKey } from './keys';
-import { CHAT_TOOLS, chooseChatTool, readSettings, setChatTool } from './settings';
+import { CHAT_TOOLS, chooseChatTool, readSettings, setChatTool, updateSettings } from './settings';
 import { PACKAGES, PackageRefusal, archOf, installPackage, ownProgram, starts, toolsDir } from './toolPackages';
 
 /**
@@ -25,8 +25,10 @@ import { PACKAGES, PackageRefusal, archOf, installPackage, ownProgram, starts, t
  *   and `codex login --with-api-key`, which reads the key on its input and
  *   keeps it itself.
  * - OpenCode: its key for OpenCode Go (and Zen) kept here is the one way in,
- *   given to the OpenCode Cortex installed (clis.ts, programOf). Its own
- *   sign-ins are not read, opened or signed out of: with a key kept here what
+ *   given to the OpenCode Cortex installed (clis.ts, programOf). A sign-in made
+ *   with OpenCode in a terminal works in the chat too where no key is given
+ *   here, and is said (openCodeSignIns, 28 December: the window said "not
+ *   signed in" over a chat that answered); it is not opened or signed out of: with a key kept here what
  *   its menu saved went unused, for OpenCode Go the menu only asks for the same
  *   key, and OpenCode 2 kept its old, expired connections through "Sil"
  *   (2 November, "normal giriş çalışmadı ... onu kaldıralım").
@@ -99,7 +101,7 @@ export function claudeStatus(text: string): { signedIn: boolean | null; detail: 
   try {
     const status = JSON.parse(text) as { loggedIn?: unknown; authMethod?: unknown; email?: unknown };
     if (typeof status.loggedIn !== 'boolean') return { signedIn: null, detail: null };
-    const how = status.authMethod === 'claude.ai' ? 'Claude' : typeof status.authMethod === 'string' ? status.authMethod : null;
+    const how = status.authMethod === 'claude.ai' ? 'Claude' : status.authMethod === 'api_key' ? 'API key' : typeof status.authMethod === 'string' ? status.authMethod : null;
     const who = typeof status.email === 'string' && status.email ? status.email : null;
     return { signedIn: status.loggedIn, detail: status.loggedIn ? [how, who].filter(Boolean).join(' · ') || null : null };
   } catch {
@@ -121,14 +123,56 @@ export function codexStatus(text: string, code: number | null = null): { signedI
 }
 
 /** One of the tool's own commands: its output, null when it would not answer in time, and its exit code. */
-function ask(id: CliId, args: string[]): Promise<{ text: string | null; code: number | null }> {
+function ask(id: CliId, args: string[], env: Record<string, undefined> = {}): Promise<{ text: string | null; code: number | null }> {
   const program = programOf(id);
   if (!program) return Promise.resolve({ text: null, code: null });
   return new Promise((resolve) => {
-    execFile(program.command, [...program.args, ...args], { cwd: os.homedir(), env: childEnv(program.env), timeout: STATUS_TIMEOUT, windowsHide: true, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
+    execFile(program.command, [...program.args, ...args], { cwd: os.homedir(), env: childEnv({ ...program.env, ...env }), timeout: STATUS_TIMEOUT, windowsHide: true, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
       const text = `${stdout ?? ''}\n${stderr ?? ''}`.trim();
       resolve({ text: err && !text ? null : text, code: err ? (typeof err.code === 'number' ? err.code : null) : 0 });
     });
+  });
+}
+
+/**
+ * The providers OpenCode keeps a sign-in for, made in a terminal (`opencode auth login`): their names alone, never what
+ * is kept with them.
+ */
+export function openCodeSignIns(env: NodeJS.ProcessEnv = process.env): string[] {
+  try {
+    const kept = JSON.parse(fs.readFileSync(path.join(env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'opencode', 'auth.json'), 'utf8')) as unknown;
+    if (typeof kept !== 'object' || kept === null || Array.isArray(kept)) return [];
+    return Object.entries(kept).filter(([name, one]) => /^[\w.:/-]{1,60}$/.test(name) && typeof one === 'object' && one !== null).map(([name]) => name).slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
+/** Whether Claude Code is signed in to an account, whatever keys lie about: asked of it without them. */
+async function claudeAccountSignedIn(): Promise<boolean> {
+  const { text } = await ask('claude', ['auth', 'status', '--json'], claudeAccountEnv(process.env, true));
+  return claudeStatus(text ?? '').signedIn === true && !/"authMethod":\s*"api_key"/.test(text ?? '');
+}
+
+/** Whether a sign-in has been made: for Claude Code its account's, which a key kept or lying about would hide. */
+const signInMade = async (tool: (typeof TOOLS)[number]): Promise<boolean> =>
+  tool.id === 'claude' ? claudeAccountSignedIn() : (await statusOf(tool)).signedIn === true;
+
+/**
+ * The last way in is the one used: signed in to their account from here, a key given to Cortex before is forgotten, and
+ * one in the computer's environment is no longer used (28 December: the sign-in went through and the chat went on
+ * with the old key).
+ */
+function accountChosen(tool: (typeof TOOLS)[number]): void {
+  if (tool.id !== 'claude') return;
+  try {
+    forgetKey('claude');
+  } catch {
+    // The keys' file busy for a moment: the key stays, and "Sil" takes it.
+    return;
+  }
+  updateSettings((settings) => {
+    settings.claudeAccount = true;
   });
 }
 
@@ -168,6 +212,9 @@ async function statusOf(tool: (typeof TOOLS)[number]): Promise<CliAuth> {
 }
 
 async function statusNow(tool: (typeof TOOLS)[number]): Promise<CliAuth> {
+  const found = programOf(tool.id);
+  // A program with no package around it says its version itself, once: one too old is passed over from then on.
+  if (found && ageUnknown(tool.id, found)) noteVersion(found, (await ask(tool.id, ['--version'])).text ?? '');
   const installed = programOf(tool.id) !== null;
   const base: CliAuth = {
     id: tool.id,
@@ -186,6 +233,8 @@ async function statusNow(tool: (typeof TOOLS)[number]): Promise<CliAuth> {
     loginEnded: installed ? (loginEnds.get(tool.id) ?? null) : null,
     // And one installed, by any way, no failed install.
     installEnded: installed ? null : (installEnds.get(tool.id) ?? null),
+    old: installed ? null : oldOnPath(tool.id),
+    strayKey: tool.id === 'claude' && installed && strayClaudeKey() ? 'ANTHROPIC_API_KEY' : null,
   };
   if (!installed) return base;
   // A key kept here that this computer cannot read back (kept on another one, or under another Windows account) is not
@@ -199,6 +248,9 @@ async function statusNow(tool: (typeof TOOLS)[number]): Promise<CliAuth> {
     const { text, code } = await ask('codex', ['login', 'status']);
     return { ...base, ...codexStatus(text ?? '', code) };
   }
+  // Before a key of the environment: OpenCode takes that one only where it keeps none of its own (keys.ts).
+  const terminal = tool.id === 'opencode' ? openCodeSignIns() : [];
+  if (terminal.length) return { ...base, signedIn: true, detail: terminal.join(', '), terminal };
   return { ...base, signedIn: keyUsable, detail: keyUsable ? 'API key' : null };
 }
 
@@ -270,6 +322,11 @@ function run(id: CliId, args: string[]): Promise<void> {
 export async function removeTool(id: unknown): Promise<void> {
   const tool = toolOf(id);
   if (tool.key === 'cortex') forgetKey(tool.id);
+  if (tool.id === 'claude') {
+    updateSettings((settings) => {
+      settings.claudeAccount = false;
+    });
+  }
   if (programOf(tool.id)) {
     if (tool.id === 'claude') await run('claude', ['auth', 'logout']);
     else if (tool.id === 'codex') await run('codex', ['logout']);
@@ -351,7 +408,8 @@ export function startLogin(id: unknown): void {
   loginEnds.delete(tool.id);
   const mine = (loginTries.get(tool.id) ?? 0) + 1;
   loginTries.set(tool.id, mine);
-  const env = { ...childEnv(program.env), CORTEX_LOGIN_PROGRAM: program.command, CORTEX_LOGIN_ARGS: [...program.args, ...tool.login].map(commandLineArg).join(' ') };
+  // Claude Code's sign-in is to the account: without the keys that would go before it.
+  const env = { ...childEnv({ ...program.env, ...(tool.id === 'claude' ? claudeAccountEnv(process.env, true) : {}) }), CORTEX_LOGIN_PROGRAM: program.command, CORTEX_LOGIN_ARGS: [...program.args, ...tool.login].map(commandLineArg).join(' ') };
   // Not detached: a PowerShell started detached ran the script and opened nothing, with no word of why (2 November).
   const child = spawn(powerShellExe(), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', LOGIN_SCRIPT], { cwd: os.homedir(), env, stdio: 'ignore', windowsHide: true, shell: false });
   logins.set(tool.id, child);
@@ -362,7 +420,11 @@ export function startLogin(id: unknown): void {
     if (replaced.has(child)) return;
     if (logins.get(tool.id) !== child) return changed(tool.id);
     logins.delete(tool.id);
-    void statusOf(tool)
+    void (code === 0 ? signInMade(tool) : Promise.resolve(false))
+      .then((made) => {
+        if (made) accountChosen(tool);
+        return statusOf(tool);
+      })
       .then((now) => {
         // A new sign-in begun while this one's status was asked: this one's end is not said over it.
         if (now.signedIn !== true && loginTries.get(tool.id) === mine) noteLoginEnd(tool, code, false);
@@ -402,12 +464,13 @@ export function cancelLogin(id: unknown): void {
  * One begun signed in (signing in again) is told by its end.
  */
 async function watchLogin(tool: (typeof TOOLS)[number], open: () => boolean): Promise<void> {
-  const before = (await statusOf(tool)).signedIn === true;
+  const before = await signInMade(tool);
   const until = Date.now() + LOGIN_WATCH;
   while (open() && Date.now() < until) {
     await new Promise((resolve) => setTimeout(resolve, LOGIN_POLL));
     if (!open()) return;
-    if (!before && (await statusOf(tool)).signedIn === true) {
+    if (!before && (await signInMade(tool))) {
+      accountChosen(tool);
       changed(tool.id);
       await new Promise((resolve) => setTimeout(resolve, LOGIN_POLL));
       if (open()) endLogin(tool.id);
@@ -596,6 +659,11 @@ export async function setToolKey(id: unknown, key: unknown, baseUrl: unknown): P
   const tool = toolOf(id);
   if (tool.key === 'cortex') {
     saveKey(tool.id, key, baseUrl);
+    if (tool.id === 'claude') {
+      updateSettings((settings) => {
+        settings.claudeAccount = false;
+      });
+    }
     chooseChatTool(tool.id);
     return;
   }

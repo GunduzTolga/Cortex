@@ -50,8 +50,12 @@ Durum: sürüyor
 
 ## 8. Avenox 3.39–3.42.2'den alınanlar
 - [x] Gizlilik yazımları, parola süzgeci ve gömülü resimler, 1.0.84 (2026-12-28)
-- [ ] Yeni arama, 1.0.85: gereksiz not getirme %49'dan %10'un altına, aynı sınavla ölçülerek
+- [ ] Yeni arama, 1.0.86: gereksiz not getirme %49'dan %10'un altına, aynı sınavla ölçülerek
 - [ ] Telefonda `şifre: …` satırlarının da maskelenmesi
+
+## 9. Giriş sorunları, 1.0.85
+- [x] Bilgisayarda kalmış anahtar, eski Codex ve terminalde yapılmış girişler (2026-12-28)
+- [ ] Temiz bir Windows'ta baştan sona kurulum denemesi (bekliyor: Windows'ta deneme)
 
 ## Sonra
 - [ ] Toplantı başlayınca kendiliğinden önermek
@@ -79,6 +83,9 @@ Durum: sürüyor
 - [x] `etiketler: [özel]`, `tags:` altındaki `#özel` satırı ve iç içe `visibility: private` notu gizlemiyor (hata, 2026-12-28) → önlem: motor ve telefon aynı yazım listesiyle sınanıyor
 - [x] `## Şifre` başlığının altındaki parola ve `DbPassword:` süzgeçten geçiyor (hata, 2026-12-28) → önlem: gizlenmesi ve kalması gerekenler testte yan yana
 - [x] Avenox'un yeni süzgeci olduğu gibi alınsaydı tablodaki parolalar açığa çıkacaktı (mantık, 2026-12-28) → önlem: taşınan kod önce bizim testlerimizden geçiyor
+- [x] Bilgisayarda kalmış ANTHROPIC_API_KEY, Claude hesabının yerine kullanılıyor; giriş yapmak düzeltmiyor (hata, 2026-12-28) → önlem: son yapılan girişin kazandığını deneyen test
+- [x] PATH'teki çok eski Codex, Cortex'in kurduğunun önüne geçip anlamsız hatayla kapanıyor (hata, 2026-12-28) → önlem: en eski çalışan sürüm denenip yazıldı, testi var
+- [x] OpenCode'a terminalden giriş yapılmışsa pencere "giriş yok" diyor (hata, 2026-12-28) → önlem: pencere kullanılan girişi söylüyor, testi var
 
 ## Yapmayacaklarımız
 - Jira gibi pano, sprint ve Gantt: tek kişi için doldurması yük olur.

@@ -4,8 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import type { CliId, CliInfo } from '../../shared/chat';
 import { hermesConfigured, hermesName } from './hermesChat';
-import { keyEnv } from './keys';
+import { keptHere, keyEnv } from './keys';
 import { LOCAL, type LocalId, lastSeen } from './localModels';
+import { readSettings } from './settings';
 import { ownProgram, toolsDir } from './toolPackages';
 
 /**
@@ -92,8 +93,8 @@ export const protocolOf = (id: CliId): Protocol =>
 export interface Launch {
   command: string;
   args: string[];
-  /** Extra variables for its environment: a script run by Electron's own node needs ELECTRON_RUN_AS_NODE. */
-  env?: Record<string, string>;
+  /** Extra variables for its environment: a script run by Electron's own node needs ELECTRON_RUN_AS_NODE. One undefined is taken away. */
+  env?: Record<string, string | undefined>;
 }
 
 const WINDOWS = process.platform === 'win32';
@@ -328,8 +329,89 @@ export function programOf(id: CliId, env: NodeJS.ProcessEnv = process.env): Laun
   const known = KNOWN.find((one) => one.id === id);
   if (!known) return null;
   if (id === 'opencode') return ownProgram(id, toolsDir(env));
-  return onPathProgram(known, env) ?? ownProgram(id, toolsDir(env));
+  const found = onPathProgram(known, env);
+  if (!found || tooOld(id, found)) return ownProgram(id, toolsDir(env));
+  const account = id === 'claude' ? claudeAccountEnv(env) : {};
+  return Object.keys(account).length ? { ...found, env: { ...found.env, ...account } } : found;
 }
+
+/**
+ * The keys that go before Claude Code's own sign-in, taken from what it is started with once the person signed in to
+ * their account from here (settings.claudeAccount). An ANTHROPIC_API_KEY set on the computer long ago was used in its
+ * place, and signing in again changed nothing (28 December, tried with Claude Code 2.1.358). Left alone where the
+ * environment names another address too (ANTHROPIC_BASE_URL): that is a set-up made on purpose, not a leftover.
+ */
+export function claudeAccountEnv(env: NodeJS.ProcessEnv = process.env, account: boolean = readSettings().claudeAccount): Record<string, undefined> {
+  return account && !env.ANTHROPIC_BASE_URL ? { ANTHROPIC_API_KEY: undefined, ANTHROPIC_AUTH_TOKEN: undefined } : {};
+}
+
+/** Whether Claude Code goes by a key of the computer's environment: none kept here, and the account not signed in to from here. */
+export const strayClaudeKey = (env: NodeJS.ProcessEnv = process.env): boolean =>
+  Boolean(env.ANTHROPIC_API_KEY) && !env.ANTHROPIC_BASE_URL && !keptHere('claude') && !readSettings().claudeAccount;
+
+/**
+ * The oldest of a tool that the chat can talk to. Codex: 0.50 refuses `thread/start` and 0.20 has no app server at all
+ * ("No such device or address"); 0.80 works (tried, 28 December). One older on the PATH is passed over for the one
+ * Cortex installs; the person's own is left as it is.
+ */
+export const OLDEST: Partial<Record<CliId, string>> = { codex: '0.80.0' };
+
+const numbers = (version: string): number[] => (/(\d+)\.(\d+)\.(\d+)/.exec(version) ?? []).slice(1).map(Number);
+
+/** Whether the first of two versions is the older; false where either is not one. */
+export function olderThan(version: string, than: string): boolean {
+  const [a, b] = [numbers(version), numbers(than)];
+  if (a.length < 3 || b.length < 3) return false;
+  const at = a.findIndex((part, index) => part !== b[index]);
+  return at >= 0 && a[at] < b[at];
+}
+
+/** What a program with no package around it said of its version (noteVersion). */
+const saidVersions = new Map<string, string>();
+const fileOf = (program: Launch): string => (program.args[0] && path.isAbsolute(program.args[0]) ? program.args[0] : program.command);
+
+/** The version of a program on the PATH: its npm package's, read beside it; else what it was heard to say. */
+function versionOf(program: Launch): string | null {
+  const file = fileOf(program);
+  let folder: string;
+  try {
+    folder = path.dirname(fs.realpathSync(file));
+  } catch {
+    return null;
+  }
+  for (let up = 0; up < 6 && folder !== path.dirname(folder); up += 1, folder = path.dirname(folder)) {
+    try {
+      const made = JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8')) as { name?: unknown; version?: unknown };
+      if (typeof made.name === 'string' && /codex/.test(made.name) && typeof made.version === 'string') return made.version;
+    } catch {
+      /* None here: a folder up. */
+    }
+  }
+  return saidVersions.get(file) ?? null;
+}
+
+/** What `--version` said of a program whose version could not be read beside it. */
+export function noteVersion(program: Launch, said: string): void {
+  const version = /\d+\.\d+\.\d+/.exec(said)?.[0];
+  if (version) saidVersions.set(fileOf(program), version);
+}
+
+/** The version, where it is older than the chat can talk to; else null. */
+function tooOld(id: CliId, program: Launch): string | null {
+  const least = OLDEST[id];
+  const version = least ? versionOf(program) : null;
+  return least && version && olderThan(version, least) ? version : null;
+}
+
+/** The person's own program of a tool, passed over for its age: its version (CliAuth.old). */
+export function oldOnPath(id: CliId, env: NodeJS.ProcessEnv = process.env): string | null {
+  const known = KNOWN.find((one) => one.id === id);
+  const found = known && OLDEST[id] ? onPathProgram(known, env) : null;
+  return found ? tooOld(id, found) : null;
+}
+
+/** Whether a tool's age is not known yet: its program is there, and says nothing beside it. */
+export const ageUnknown = (id: CliId, program: Launch | null): boolean => Boolean(OLDEST[id] && program && versionOf(program) === null);
 
 function onPathProgram(known: Known, env: NodeJS.ProcessEnv): Launch | null {
   if (WINDOWS) {

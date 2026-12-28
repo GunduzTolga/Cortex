@@ -7,7 +7,7 @@ import { answerMcp } from './agentMcp';
 import { fileLines, IMAGE_INLINE_MAX, type HeldAttachment } from './attachments';
 import { childEnv, systemProxyKnown } from './acp';
 import { type Backend, ChatRefusal, OUTPUT_MAX, STOP_GRACE, Stopped, TITLE_MAX, type Turn, TurnFailure, cardPath, cardTextFor, cutSaid, networkTrouble, scrubberFor, shownPath, textOf, unlessStopped, vaultWord } from './chatKit';
-import { launchFor } from './clis';
+import { launchFor, strayClaudeKey } from './clis';
 import { readSettings } from './settings';
 
 /**
@@ -244,7 +244,7 @@ export function kindOfFailure(text: string): string | null {
   // reached, are the network's trouble: signing in to Claude again changes nothing (the second review, R2S-2).
   if (/\b407\b|proxy authentication/i.test(text)) return 'network';
   if (network && /refresh|renew/i.test(text)) return 'network';
-  if (/\b401\b|authenticat|log ?in|oauth/i.test(text)) return 'auth';
+  if (/\b401\b|authenticat|log ?in|oauth|invalid (?:x-)?api.?key/i.test(text)) return 'auth';
   if (/\b429\b|rate.?limit/i.test(text)) return 'provider.quota';
   // The subscription's own limits, by their names: "limit reached" alone is also a conversation that is full
   // ("Context limit reached"), which waiting does not help (R2S-1).
@@ -252,6 +252,17 @@ export function kindOfFailure(text: string): string | null {
   if (/quota|credit balance/i.test(text)) return 'provider.quota';
   return network ? 'network' : null;
 }
+
+/**
+ * A refusal where Claude Code went by a key of the computer's environment and not by the account: said so, for a new
+ * sign-in is then what helps ("Invalid API key · Fix external API key", "Credit balance is too low"; 28 December).
+ */
+export function strayKeyFailure(kind: string | null, stray: boolean = strayClaudeKey()): string | null {
+  return stray && (kind === 'auth' || kind === 'provider.quota') ? 'env-key' : kind;
+}
+
+/** A flag of Cortex's that the Claude Code on this computer does not know: it is an old one. */
+const UNKNOWN_FLAG = /unknown option/i;
 
 /**
  * Why Claude Code could not be started at all - Windows or an antivirus refusing its program (EPERM, EACCES), the
@@ -438,7 +449,7 @@ function receive(proc: Proc, line: string): void {
       if (proc.cancelled) finish?.('cancelled');
       else if (message.is_error) {
         const text = textOf(message.result, 1000) || textOf(message.terminal_reason, 100) || 'Claude Code could not answer.';
-        fail?.(new TurnFailure(text, kindOfFailure(text)));
+        fail?.(new TurnFailure(text, turn.cli === 'claude' ? strayKeyFailure(kindOfFailure(text)) : kindOfFailure(text)));
       } else {
         const subtype = textOf(message.subtype, 40);
         finish?.(subtype === 'success' ? 'end_turn' : subtype === 'error_max_turns' ? 'max_turn_requests' : subtype || 'end_turn');
@@ -580,7 +591,7 @@ async function start(turn: Turn, options: ConfigOption[]): Promise<Proc> {
   child.stderr.on('data', (chunk: string) => {
     proc.stderr = (proc.stderr + chunk).slice(-STDERR_KEPT);
   });
-  const stopped = () => new TurnFailure(proc.stderr.trim() ? `Claude Code stopped: ${proc.stderr.trim().split('\n').slice(-3).join(' ').slice(0, 500)}` : 'Claude Code stopped.', 'stopped');
+  const stopped = () => new TurnFailure(proc.stderr.trim() ? `Claude Code stopped: ${proc.stderr.trim().split('\n').slice(-3).join(' ').slice(0, 500)}` : 'Claude Code stopped.', UNKNOWN_FLAG.test(proc.stderr) ? 'old-tool' : 'stopped');
   // Never started (no process id): no turn is waiting to be failed yet, so the reason is kept for the start below. It
   // was dropped, and the chat said only "Claude Code stopped." (S1). An error of a program that did start is its stop.
   child.on('error', (err) => {

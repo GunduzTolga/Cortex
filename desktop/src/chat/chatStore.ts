@@ -134,7 +134,7 @@ export const useChat = create<ChatState>((set, get) => {
         }
         // A tool refused for want of a sign-in is marked until it answers again; a chat new in this frame is in `chats` already.
         const tool = chats.find((one) => one.id === push.chatId)?.cli;
-        if (tool && push.event?.type === 'error' && push.event.kind === 'auth' && !authFailed.includes(tool)) authFailed = [...authFailed, tool];
+        if (tool && push.event?.type === 'error' && (push.event.kind === 'auth' || push.event.kind === 'env-key') && !authFailed.includes(tool)) authFailed = [...authFailed, tool];
         if (tool && push.event?.type === 'done' && authFailed.includes(tool)) authFailed = authFailed.filter((one) => one !== tool);
         const chat = open[push.chatId];
         if (!chat) continue;
