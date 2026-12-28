@@ -114,6 +114,21 @@ def rewrite_zip(source, target, mutate):
     return Path(target)
 
 
+def once_synced(ask, seconds=60):
+    """A prompt hook's answer once its source sync was done in time: `ask()` runs the hook and returns it.
+
+    A sync slower than the hook's SYNC_WAIT (GitHub's Windows runner, 18 October and 28 December) is answered from the
+    previous index, "still running", as designed. Asked again once it is done, the hook says what that sync found.
+    Waiting also lets the worker go before the test's folder is removed, which Windows refuses while it is open."""
+    import time
+    deadline = time.monotonic() + seconds
+    hook = ask()
+    while 'V3 source sync is still running' in hook.stdout and time.monotonic() < deadline:
+        time.sleep(0.5)
+        hook = ask()
+    return hook
+
+
 def without_hook_clock(text):
     """A hook context with its `now=` wall-clock stamp masked: two contexts built a minute apart
     are otherwise equal. Only the stamp format the hooks print is replaced."""

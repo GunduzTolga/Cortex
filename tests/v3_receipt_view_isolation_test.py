@@ -11,7 +11,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from v3_package_helpers import inherited_env
+from v3_package_helpers import inherited_env, once_synced
 from v3_sync_test import load_module
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -431,9 +431,9 @@ class ReceiptViewIsolationTest(unittest.TestCase):
         self.damage_view()
         payload = {'hook_event_name': 'UserPromptSubmit', 'session_id': 'no-match',
                    'cwd': str(self.vault), 'prompt': 'zxqvnonmatchingword'}
-        result = subprocess.run([sys.executable, str(ROOT / 'template/.claude/scripts/beyin_v3_hook.py'),
+        result = once_synced(lambda: subprocess.run([sys.executable, str(ROOT / 'template/.claude/scripts/beyin_v3_hook.py'),
             '--vault', str(self.vault), '--state', str(self.state), '--harness', 'codex'],
-            input=json.dumps(payload), text=True, capture_output=True, env=inherited_env(), timeout=20)
+            input=json.dumps(payload), text=True, capture_output=True, env=inherited_env(), timeout=20))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('receipt view', result.stdout)
         self.assertNotIn('Initial synthetic outcome', result.stdout)
