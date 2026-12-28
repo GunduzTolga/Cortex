@@ -50,7 +50,7 @@ jobs:
           python scripts/evaluate_v3_decisions.py --output evidence-artifacts/changed.json --check
           git rev-parse HEAD > evidence-artifacts/source-commit.txt
           git archive --format=zip HEAD -o evidence-artifacts/source.zip
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: jev-quality-evidence-${{ github.sha }}
@@ -93,7 +93,7 @@ jobs:
         run: |
           set -o pipefail
           python scripts/verify_v3_jev_package.py --package candidate/beyin-v3-1.0.1.zip --baseline baseline/beyin-v3-0.9.0.zip | tee installed-proof.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: installed-jev-${{ matrix.os }}-${{ matrix.python }}-${{ github.sha }}
