@@ -7,7 +7,6 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from unittest.mock import patch
 from datetime import datetime, timezone
@@ -44,14 +43,14 @@ class ReceiptProjectionConflictTest(unittest.TestCase):
             'cwd': str(vault),
             'prompt': prompt,
         }
-        return subprocess.run(
+        return once_synced(lambda: subprocess.run(
             [sys.executable, str(scripts / 'beyin_v3_hook.py'), '--vault', str(vault), '--state', str(state), '--harness', 'codex'],
             input=json.dumps(payload),
             text=True,
             capture_output=True,
             env=env,
             timeout=20,
-        )
+        ))
 
     def test_clean_control(self):
         """Clean control: canary note indexed, seed and second receipts succeed, hook contains canary."""
@@ -326,7 +325,7 @@ class ReceiptProjectionConflictTest(unittest.TestCase):
         result = json.loads(context.stdout)
         self.assertTrue(any(row['source'] == 'Paylaşım/Özet.md' for row in result['records']))
         self.assertEqual(result['source_sync']['warnings'][0]['source'], 'knowledge/v3/outcomes.md')
-        hook = once_synced(lambda: self._invoke_hook(self.vault, self.state, scripts=self.vault / '.claude/scripts'))
+        hook = self._invoke_hook(self.vault, self.state, scripts=self.vault / '.claude/scripts')
         self.assertIn('NC-7319', hook.stdout)
         pending = list((self.state / 'hook-queue').glob('*.json'))
         self.assertEqual(len(pending), 0)
@@ -586,7 +585,7 @@ class ReceiptProjectionConflictTest(unittest.TestCase):
         result = json.loads(context.stdout)
         self.assertTrue(any(row['source'] == 'Paylaşım/Özet.md' for row in result['records']))
         self.assertEqual(result['source_sync']['warnings'][0]['source'], 'knowledge/v3/outcomes.md')
-        hook = once_synced(lambda: self._invoke_hook(self.vault, self.state, scripts=self.vault / '.claude/scripts'))
+        hook = self._invoke_hook(self.vault, self.state, scripts=self.vault / '.claude/scripts')
         self.assertIn('NC-7319', hook.stdout)
         self.assertIn('V3 receipt view preserved', hook.stdout)
         self.assertEqual(view.read_bytes(), before)
