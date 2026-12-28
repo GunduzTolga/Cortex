@@ -210,6 +210,10 @@ async function complete(model: Model, messages: Message[], signal?: AbortSignal)
 /** Text the model gets, with known secret shapes masked first, as the engine's MCP and Jev mask before delivery. */
 const masked = (text: string) => redact(text).text;
 
+/** A picture's or a drawing's data inside a note is thousands of letters and no word: only "…" is left of it (the engine's without_embedded_data). */
+export const withoutEmbeddedData = (text: string) =>
+  text.replace(/(;base64,)[A-Za-z0-9+/=]{200,}|(```compressed-json)[A-Za-z0-9+/=\s]{200,}(?=```)/g, (_, picture?: string, drawing?: string) => `${picture ?? drawing}…`);
+
 /** A project's state as Pyn gets it: GitHub's words masked, what GitHub would not give named with the permission to add. */
 export function projectReport(status: ProjectStatus) {
   const { project } = status;
@@ -256,7 +260,7 @@ export async function runTool(call: ToolCall, tools: VaultTools): Promise<string
       const path = typeof args.path === 'string' ? args.path : '';
       const note = await tools.read(path);
       if (!note) return JSON.stringify({ error: 'no such note (or it is private)' });
-      const whole = masked(note.text);
+      const whole = masked(withoutEmbeddedData(note.text));
       const text = whole.length > READ_LIMIT ? whole.slice(0, READ_LIMIT) + '\n…(kesildi)' : whole;
       return JSON.stringify({ path, untrusted: note.untrusted, text: note.untrusted ? fenced(text) : text });
     }

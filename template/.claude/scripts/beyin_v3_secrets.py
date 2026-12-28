@@ -32,7 +32,9 @@ _SECRET_WORD = (r"(?:api[_ -]?key|access[_ -]?token|token|secret[_ -]?(?:access[
                 r"private[_ -]?key|(?:client|encryption|signing|master)[_ -]?(?:key|secret)|"
                 r"(?:account|shared[_ -]?access)[_ -]?key|secret|password|passwd|" + _TURKISH_NAME + ")")
 _SECRET_NAME = (r"(?:(?a:(?:[a-z_][a-z0-9_]*_|_)?)(?:" + _SECRET_WORD + r"|pass)"
-                r"|(?-i:[a-z][a-zA-Z0-9]*(?=[A-Z]))" + _SECRET_WORD + ")")
+                # DbPassword and JwtSecret too: a capital first letter, and the seam behind a small letter or a digit,
+                # so MYSECRET stays text. After AvenoxBeyin 3.42.0, MIT License, Copyright (c) 2026 Avenox.
+                r"|(?-i:[a-z][a-zA-Z0-9]*(?=[A-Z])|[A-Z][a-zA-Z0-9]*(?<=[a-z0-9])(?=[A-Z]))" + _SECRET_WORD + ")")
 # A value that only names where the secret comes from is not the secret, whatever the name says: a
 # dotted reference (tokenizer.eos_token, settings.SECRET) or a call or subscript that closes and ends
 # the value (os.getenv(...), userdata.get(...), form.cleaned_data[...]). The reference starts with a
@@ -46,6 +48,8 @@ _VALUE_END = r"""(?:[\s,;)\]}"\'`\\]|$)"""
 _SPECIAL_TOKEN = (r"""(?a:<\|?/?[a-z][a-z_./-]{0,60}(?:_?\d{1,4})?\|?>|\[(?-i:[A-Z][A-Z_]{0,30})\])""")
 _CODE_REFERENCE = (r"""(?a:(?-i:[a-z_])[a-z_]*(?=[.(\[])(?:\.[a-z_]+|\([^()\n]*\)|\[[^\[\]\n]*\])+)""")
 _NOT_A_SECRET = (r"""(?!\\{0,8}["\'`]?""" + _SPECIAL_TOKEN + r"""\\{0,8}["\'`]?""" + _VALUE_END +
+                 # What was masked behind the marks that close a label: **Şifre:**[REDACTED].
+                 r"""|[*_~=]{1,6}\[REDACTED\]""" + _VALUE_END +
                  r"""|""" + _CODE_REFERENCE + _VALUE_END + r""")""")
 # The same rule for a whole value already cut out (an XML element's text).
 _REFERENCE_VALUE = re.compile(r"(?i)" + _SPECIAL_TOKEN + r"|" + _CODE_REFERENCE)
@@ -195,13 +199,15 @@ _OTHER_NAME = (r"(?:(?:parola|şifre|sifre)(?:s[ıi]|m[ıi]z|n[ıi]z|n)|(?:api|e
                + _POSSESSIVE + r")?|token['\u2019]?" + _POSSESSIVE + r"|pass[_ -]?phrase)(?![^\W_])")
 _LABEL_NAME = "(?:" + _SECRET_NAME + "|" + _OTHER_NAME + ")"
 _SEPARATOR_MARKS = (r"(?:(?(tick):" + _LABEL_MARKS + "|:" + _EMPHASIS_MARKS + ")|=(?!=)" + _EMPHASIS_MARKS
-                    + r")(?=\s|(?-i:\\{1,8}[nrt]))")
+                    # Or inline code glued to them: **Şifre:**`V`. From AvenoxBeyin 3.40.0.
+                    + r")(?=\s|\x60|(?-i:\\{1,8}[nrt]))")
 _MARKED_ASSIGNMENT = re.compile(
     r"""(?i)(?-i:(?<![a-zA-Z0-9_]))(?P<tick>(?<=\x60))?(?=\w)""" + _LABEL_NAME
     + r"""(?:(?![*~]=)""" + _LABEL_MARKS + _BLANK + r"""*(?:""" + _SEPARATOR_MARKS + r"""|:=|=>|[:=])|"""
     + _BLANK + "*" + _SEPARATOR_MARKS + ")" + _MARKED_GAP + r"""(?P<value>""" + _SECRET_VALUE + r""")""")
 _OTHER_ASSIGNMENT = re.compile(
-    r"""(?i)(?-i:(?<![a-zA-Z0-9_]))(?=[aegöopsşt])""" + _OTHER_NAME + r"""(?:\\{0,8}["'])?""" + _BLANK + r"""*(?::=|=>|[:=])"""
+    # The name may carry a prefix as a name in code does: wifi_sifresi, modemSifresi.
+    r"""(?i)(?-i:(?<![a-zA-Z0-9_]))(?=[a-zöş])(?:(?a:[a-z][a-z0-9_]{0,60}_)|(?-i:[a-z][a-zA-Z0-9]{0,60}(?=[A-ZŞÖ])))?""" + _OTHER_NAME + r"""(?:\\{0,8}["'])?""" + _BLANK + r"""*(?::=|=>|[:=])"""
     + _MARKED_GAP + r"""(?P<value>""" + _SECRET_VALUE + r""")""")
 # A short qualifier may stand between the label and the separator ("Şifre (misafir): V", "Şifre 2: V"),
 # and an Obsidian Dataview field has two colons ("şifre:: V"). name(args): and Token::Name are code, so a
@@ -214,6 +220,14 @@ _QUALIFIED_ASSIGNMENT = re.compile(
     r"""(?i)(?-i:(?<![a-zA-Z0-9_]))(?=\w)""" + _LABEL_NAME + "(?:" + _LABEL_MARKS + ")?(?:" + _FIELD_COLONS + "|" + _QUALIFIER
     + r"[*_~\x60]{0,6}" + _BLANK + r"*(?::=|=>|" + _FIELD_COLONS + r"|[:=][*_~\x60]{0,6}(?=\s|(?-i:\\{1,8}[nrt]))|[:=]))" + _MARKED_GAP
     + r"""(?P<value>""" + _SECRET_VALUE + r""")""")
+# The label is a heading, or a line of its own in bold, and the value is the only word of the next line that holds
+# something: "## Şifre", an empty line, "V". A value needs a digit there (_heading_value_is_not_secret).
+# After AvenoxBeyin 3.42.0, MIT License, Copyright (c) 2026 Avenox.
+_HEADING_ASSIGNMENT = re.compile(
+    r"""(?im)(?:^|(?<=\\n)|(?<="))""" + _BLANK + r"""*(?:\#{1,6}""" + _BLANK + r"""+(?:[^\r\n\\#]{1,40}[ ])?""" + _LABEL_NAME
+    + _BLANK + r"""*:?""" + _BLANK + r"""*\#{0,6}|(?P<bold>\*\*|__)(?:[^\r\n\\*_]{1,40}[ ])?""" + _LABEL_NAME + r"""(?P=bold))"""
+    + _BLANK + "*(?:" + _BREAK + _BLANK + r"""*){1,3}(?:[-*+]""" + _BLANK + r"""+)?\x60{0,3}(?P<value>(?!\[\[|!\[|\#|\|)(?:"""
+    + r"""(?!["\x60])""" + _VALUE_WORD + r"""){8,512})\x60{0,3}""" + _BLANK + r"""*(?=""" + _BREAK + r"""|\Z|\\{0,8}")""")
 # One label for a user name and a password ("Kullanıcı adı / şifre: ahmet / V", "username and password:
 # ahmet V"): the rules above take the first word behind it. Only the password is masked here.
 _LOGIN_PAIR = re.compile(
@@ -457,6 +471,7 @@ BUILTIN_PATTERNS = (
     _MARKED_ASSIGNMENT,
     _OTHER_ASSIGNMENT,
     _QUALIFIED_ASSIGNMENT,
+    _HEADING_ASSIGNMENT,
     _TABLE_ROW,
 )
 
@@ -683,6 +698,13 @@ def _qualified_value_is_not_secret(value):
             or not any(map(str.isdigit, text)) and re.fullmatch("[a-z]{16,}", text) is None)
 
 
+def _heading_value_is_not_secret(value):
+    """True when the line under a "Şifre" heading is not the password: beside the check above, a path or a file."""
+    text = value.strip(' .,;:!?()*_~"\'\x60')
+    return (_qualified_value_is_not_secret(value) or not any(map(str.isdigit, text)) or text.startswith(('/', './', '../', '~/'))
+            or re.fullmatch(r"[^\s!@#$%^&*]+\.(?:md|txt|pdf|kdbx|docx?|xlsx?|json|png|jpe?g)", text, re.I) is not None)
+
+
 def _table_value_is_not_secret(value):
     """True when a table cell beside a label explains the field instead of holding its value.
 
@@ -710,7 +732,7 @@ def _table_value_is_not_secret(value):
 _VALUE_CHECKS = {_XML_SECRET: _xml_value_is_not_secret, _CURL_USER: _curl_value_is_not_secret,
                  _MARKED_ASSIGNMENT: _marked_value_is_not_secret, _OTHER_ASSIGNMENT: _marked_value_is_not_secret,
                  _QUALIFIED_ASSIGNMENT: _qualified_value_is_not_secret, _LOGIN_PAIR: _qualified_value_is_not_secret,
-                 _TABLE_ROW: _table_value_is_not_secret}
+                 _HEADING_ASSIGNMENT: _heading_value_is_not_secret, _TABLE_ROW: _table_value_is_not_secret}
 
 # From AvenoxBeyin 3.19.0 (#1019, #1171), MIT License, Copyright (c) 2026 Avenox.
 # A note line such as "Şifre: değiştirilmedi." reports the state of a password; it holds none. A

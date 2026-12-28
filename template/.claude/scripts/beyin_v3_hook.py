@@ -185,12 +185,26 @@ thanks thank so much ok okay yes no good morning night evening great nice see la
 """.split())
 
 
+_QUOTED = re.compile(r""""[^"]*"|“[^“”]*”|‘[^‘’]*’|«[^«»]*»|`[^`]*`|(?<!\w)'[^']*'(?!\w)""")
+# "Notlarımı kullanma" as a request of its own, folded. "Notlarımı kullanma, yedekleme ve arama" and "Toplantı
+# notlarımı" are topics. From AvenoxBeyin 3.42.2, MIT License, Copyright (c) 2026 Avenox.
+_NO_NOTES = re.compile(
+    r"(?:^[ \t]*[-*•]?|[.!?;,(]|\blutfen)[ \t]*"
+    r"(?:(?:hic|sakin|gecmis|kisisel|bu (?:kez|sefer|mesajda|yanitta)|\w+ (?:veya|ve|ya da))[ \t,]+){0,3}"
+    r"(?:not|kayit)larim(?:i kullan|a bak|dan (?:bilgi al|yararlan|faydalan))ma"
+    r"(?: lutfen)?[ \t\r]*(?:$|[.!;)](?!\w)|,(?! \w+m[ae]\b))", re.M)
+
+
 def asked(text):
-    """The person's own words, as the vault is searched with them: nothing for small talk."""
+    """The person's own words, as the vault is searched with them: nothing for small talk, nor where they ask for
+    an answer without their notes ("Notlarımı kullanma")."""
     found = APP_NOTE.search(text)
     text = text[:found.start()] if found else text
     from beyin_v3_companion import fold
-    words = re.findall(r"[a-z0-9]+", fold(text))
+    folded = fold(text)
+    if "larim" in folded and _NO_NOTES.search(_QUOTED.sub("…", folded)):
+        return ""
+    words = re.findall(r"[a-z0-9]+", folded)
     return "" if len(words) <= 12 and all(word in SMALL_TALK for word in words) else text
 
 

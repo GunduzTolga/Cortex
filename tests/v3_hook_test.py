@@ -554,6 +554,14 @@ class HookInstallerTest(unittest.TestCase):
                 self.assertEqual(self.hook.asked('Merhaba, nasılsın?' + added), '')
         self.assertEqual(self.hook.asked('Bunu yaz (Said aloud in a voice call; olarak değil)'), 'Bunu yaz (Said aloud in a voice call; olarak değil)')
 
+    def test_an_answer_without_the_notes_is_what_they_get(self):
+        for text in ('Notlarımı kullanma, kira ne kadar?', 'Kira ne kadar? Notlarıma bakma.', 'Bu sefer notlarımı kullanma lütfen', 'NOTLARIMI KULLANMA. Kira ne kadar?'):
+            with self.subTest(text=text):
+                self.assertEqual(self.hook.asked(text), '')
+        for text in ('Notlarımı kullanma, yedekleme ve arama nasıl?', 'Toplantı notlarımı kullanmam gerek', '"notlarımı kullanma" ne demek?', 'Notlarımda kira ne kadar?'):
+            with self.subTest(text=text):
+                self.assertEqual(self.hook.asked(text), text)
+
     def test_small_talk_asks_nothing_of_the_vault(self):
         for text in ('Merhaba, nasılsın, iyi misin?', 'GÜNAYDIN', 'Tamamdır, teşekkür ederim.', 'Hey Pyn', 'Beni duyuyor musun?', 'eyvallah knka', 'ok thanks',
                      'Ne haber, nasıl gidiyor?', '', '  ', '👍'):

@@ -4,8 +4,9 @@
 `visibility: private`, and a word that hides nothing (`visibilty: private`, `hassas: true`) is
 named by sync and doctor so the person can correct it.
 
-Adapted from AvenoxBeyin 3.37.0 and 3.38.0, MIT License, Copyright (c) 2026 Avenox. Unlike the
-predecessor, `visibility: gizli` and `görünürlük: gizli` hide the note here instead of only warning.
+Adapted from AvenoxBeyin 3.37.0 to 3.42.2, MIT License, Copyright (c) 2026 Avenox. Unlike the
+predecessor, `visibility: gizli` and `görünürlük: gizli` hide the note here instead of only warning,
+and a `#özel` line below `tags:` is read as the tag it is instead of refusing the note.
 """
 from contextlib import closing
 import json
@@ -38,11 +39,19 @@ HIDING = (
     'görünürlük: gizli', 'Görünürlük: Özel', 'gorunurluk: private', 'GÖRÜNÜRLÜK: GİZLİ',
     'visibility: gizli', 'visibility: özel', 'Visibility: "Gizli"', 'visibility: ozel',
     'visibility: internal\ngörünürlük: gizli', 'visibility: public\nözel: true',
+    # Tags under their Turkish name, side by side in quotes, as words of one text, and on lines of their own.
+    'etiketler: [özel]', 'Etiketler: [iş, Gizli]', 'etiket: gizli', 'etiketler:\n  - özel/aile', 'etiketler: #iş #özel',
+    '{"etiketler": ["özel"]}', "tags: 'private', 'finans'", 'tags: "finans", "gizli"', 'tags: "iş #gizli"',
+    'tags:\n#iş #özel', 'tags:\n  #iş #özel', 'tags:\n#iş\n#özel', 'tags:\n  - iş\n#özel', 'tags:\n\n  #gizli',
+    'title: Zirkon\netiketler:\n#özel\nproje: x',
     '{"özel": true}', '{"visibility": "gizli"}', '{"tags": ["#özel"]}', '{"görünürlük": "gizli"}',
 )
 OPEN = (
     'özel: false', 'özel: hayır', 'özel:', 'özel gün: 2027-05-01', 'tags: [özellik, özel-gün]',
     'görünürlük: herkes', 'görünürlük: internal', 'title: Özel teklif', 'tür: özel',
+    'etiketler: [iş, özellik]', 'tags:\n# özel olanlar aşağıda\n  - iş', 'tags:\n#iş #ev', 'etiketler:', "tags: 'iş', 'ev'",
+    'visibility: internal\nrepo: {"visibility": "private"}', '{"visibility": "internal", "sources": [{"visibility": "private"}]}',
+    'repo: {"name": "x", "private": true}', 'repo: {"name": "x", "visibility": "public"}',
 )
 # The property named and what it says; none of these hides the note.
 HINTS = (
@@ -50,8 +59,7 @@ HINTS = (
     ('Visibilty: secret', 'Visibilty'), ('hassas: true', 'hassas'), ('mahrem: evet', 'mahrem'),
     ('kişisel: true', 'kişisel'), ('Kişisel: evet', 'Kişisel'), ('secret: true', 'secret'),
     ('sensitive: true', 'sensitive'), ('isPrivate: true', 'isPrivate'), ('gizlilik: gizli', 'gizlilik'),
-    ('erişim: özel', 'erişim'), ('etiketler: [özel]', 'etiketler'), ('etiket: gizli', 'etiket'),
-    ('tags: "iş #gizli"', 'tags'),
+    ('erişim: özel', 'erişim'), ('tags: "iş gizli"', 'tags'), ('etiketler: "iş gizli"', 'etiketler'),
 )
 QUIET = (
     'hassas: false', 'secret: hayır', 'kişisel:', 'visibilty: public', 'visibility: internal\nhassas: true',
@@ -117,6 +125,22 @@ class HidingSpellingsTest(Vault):
         report = self.engine.sync()
         self.assertEqual({w['source'] for w in report['warnings']}, {f'notes/u{number}.md' for number in range(len(cases))})
         self.assertEqual(self.sources('private'), {'notes/acik.md'})
+
+    def test_a_wish_inside_another_property_keeps_the_note_out_and_says_where_to_write_it(self):
+        # Of the whole note only its top level speaks; YAML's indented form was refused already (#179).
+        cases = ('meta: {"visibility": "private"}', 'meta: {"a": {"visibility": "gizli"}}', '{"meta": {"visibility": "private"}}',
+                 'meta: {"trust": "untrusted"}', '{"meta": [{"trusted": false}]}', 'meta:\n  visibility: private')
+        for number, header in enumerate(cases):
+            self.write(f'notes/n{number}.md', header)
+        report = self.engine.sync()
+        self.assertEqual(self.sources('private'), set())
+        self.assertEqual({w['source'] for w in report['warnings']}, {f'notes/n{number}.md' for number in range(len(cases))})
+        for warning in report['warnings']:
+            self.assertRegex(warning['reason'], r'nested (visibility|trust|trusted) is not applied; move it to top-level')
+        for number, header in enumerate(cases):
+            with self.subTest(reader='triage', header=header):
+                self.assertEqual(beyin_v3_triage._scan_allowed(self.vault / f'notes/n{number}.md', self.vault, frozenset()),
+                                 'visibility' not in header and not header.startswith('{'))
 
     def test_a_captured_card_marked_by_hand_is_left_aside_by_the_daily_sorting(self):
         inbox = beyin_v3_yakala.inbox(self.vault)

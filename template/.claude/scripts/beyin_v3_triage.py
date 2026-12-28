@@ -350,7 +350,7 @@ def _head_private(head):
     and a visibility other than public or internal does too. Read without the sync engine.
     """
     try:
-        from beyin_v3 import header_marks_private, normalize_privacy_metadata
+        from beyin_v3 import header_marks_private, nested_gate, normalize_privacy_metadata
     except ImportError:
         return True  # without the rule nothing is shown
     if not head.startswith('---'):
@@ -370,7 +370,7 @@ def _head_private(head):
             data = json.loads(header, object_pairs_hook=keep)
         except ValueError:
             return True  # who may see it is not known, as on the phone
-        return (not isinstance(data, dict) or
+        return (not isinstance(data, dict) or nested_gate(data) is not None or
                 normalize_privacy_metadata(data, pairs)[0].get('visibility', 'internal') not in ('public', 'internal'))
     return header_marks_private(lines[1:end])
 
