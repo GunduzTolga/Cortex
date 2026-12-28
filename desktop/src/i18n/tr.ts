@@ -1258,6 +1258,7 @@ export const tr: Record<keyof typeof en, string> = {
   'projects.plan.done': 'madde bitti (%{percent})',
   'projects.plan.unnamed': 'Başlıksız',
   'projects.plan.next': 'Sıradaki:',
+  'projects.plan.releases': 'Son sürümlerde ne değişti',
   'projects.plan.stale': 'Yol haritası son {count} commit’te değişmedi, geride kalmış olabilir.',
   'projects.plan.later': 'Sonraya bırakılan {count} madde yüzdeye girmez',
   'projects.plan.open': 'Klasörde göster',

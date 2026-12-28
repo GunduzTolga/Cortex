@@ -38,9 +38,15 @@ Yalnız Markdown dosyasının kendisini yaz; öncesinde ya da sonrasında açık
 Hedef: bitince ne olacağı, tek cümle
 Durum: sürüyor
 
+## Şu an
+Verinin gösterdiği son hâl, en çok 3 cümle.
+
 ## 1. Aşama adı
 - [x] Bitmiş iş (YYYY-AA-GG)
 - [ ] Kalan iş
+
+## Sürümler
+- 1.4 (YYYY-AA-GG): kullanan için ne değişti
 
 ## Sonra
 - [ ] Şimdi yapılmayacak fikir
@@ -54,6 +60,7 @@ Kurallar:
 - Birbirine ait commit'leri tek işte topla. Bir madde, projeyi kullananın anlayacağı bir iştir; commit başlığı değil. Toplam 10-40 madde, 2-6 aşama, eskiden yeniye.
 - Bitmiş işi yalnız verideki bir commit, sürüm ya da dosya gösteriyorsa [x] yap; tarihi o commit'in tarihi. Emin değilsen [ ] yaz ve sonuna "(kontrol et)" ekle.
 - Kalan işi yalnız veride izi varsa yaz: TODO satırı, plan dosyası, README'de sözü verilen ama commit'i olmayan özellik, yarım kalmış iş. Uydurma. İz yoksa aşamada açık madde bırakma.
+- `Sürümler`e yalnız veride sürümü ya da etiketi olanı yaz, en yenisi üstte, en çok 5; yoksa bölümü yazma. `Şu an`da denendiği görünmeyen şeye "çalışıyor" deme.
 - Hedef README'den çıkmıyorsa "Hedef: (sen yaz)" yaz.
 - Parola, anahtar, kişi adı ve e-posta yazma. Güvenlik açığını ayrıntısıyla yazma.
 - Dil: Türkçe, kısa ve düz cümleler.''',
@@ -66,9 +73,15 @@ Write only the Markdown file itself, with no explanation before or after. The fo
 Goal: what will be there when it is done, one sentence
 Status: active
 
+## Current state
+Where the data shows it stands, three sentences at most.
+
 ## 1. Phase name
 - [x] Finished work (YYYY-MM-DD)
 - [ ] Work left
+
+## Releases
+- 1.4 (YYYY-MM-DD): what changed for the user
 
 ## Later
 - [ ] An idea not for now
@@ -82,6 +95,7 @@ Rules:
 - Gather commits that belong together into one line of work. A line is something a user of the project understands, not a commit title. 10-40 lines in all, 2-6 phases, oldest first.
 - Tick work only where a commit, a release or a file in the data shows it, with that commit's date. When unsure write [ ] and end with "(check)".
 - Write work left only where the data shows a trace of it: a TODO line, a plan file, a feature the README promises with no commit for it, something half done. Invent nothing. With no trace, leave no open line.
+- Under `Releases` only what has a release or a tag in the data, newest first, 5 at most; leave the section out where there is none. Under `Current state` do not say something works unless the data shows it was tried.
 - If the README does not give the goal, write "Goal: (yours to write)".
 - No passwords, keys, people's names or e-mail addresses. Do not describe a security hole in detail.
 - Language: English, short and plain sentences.''',

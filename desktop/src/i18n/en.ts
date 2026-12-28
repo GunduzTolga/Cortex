@@ -1264,6 +1264,7 @@ export const en = {
   'projects.plan.done': 'lines done ({percent}%)',
   'projects.plan.unnamed': 'Untitled',
   'projects.plan.next': 'Next:',
+  'projects.plan.releases': 'What changed in the last releases',
   'projects.plan.stale': 'The roadmap has not changed in the last {count} commits and may be behind.',
   'projects.plan.later': '{count} lines for later are not counted',
   'projects.plan.open': 'Show in folder',
