@@ -71,6 +71,12 @@ export interface Settings {
    */
   chatTools: CliId[] | null;
   /**
+   * The person signed in to Claude Code from here with their account: its chats go by that sign-in, and not by an
+   * ANTHROPIC_API_KEY left in the computer's environment, which Claude Code would use before it (clis.ts,
+   * claudeAccountEnv). A key given to Cortex ends it.
+   */
+  claudeAccount: boolean;
+  /**
    * A newer Cortex is asked for and downloaded unasked (services/updater.ts, Settings › Hakkında); on by default. Off,
    * nothing is asked of GitHub at all: the person fetches a new installer themselves.
    */
@@ -101,7 +107,7 @@ export function tidyName(value: unknown): string | null {
   return name || null;
 }
 
-const EMPTY: Settings = { theme: 'system', vault: null, language: null, allFiles: false, nameIcons: false, userName: null, onboarded: false, background: true, voiceConsent: false, wakeConsent: false, setupPlan: [], hermesUrl: null, hermesProfile: null, vaultSync: false, daily: NO_DAILY, sampleFrom: null, chatTools: null, autoUpdate: true, browserLink: null, browserLinkToken: null };
+const EMPTY: Settings = { theme: 'system', vault: null, language: null, allFiles: false, nameIcons: false, userName: null, onboarded: false, background: true, voiceConsent: false, wakeConsent: false, setupPlan: [], hermesUrl: null, hermesProfile: null, vaultSync: false, daily: NO_DAILY, sampleFrom: null, chatTools: null, claudeAccount: false, autoUpdate: true, browserLink: null, browserLinkToken: null };
 
 let cache: Settings | null = null;
 let keepOff = false;
@@ -133,6 +139,7 @@ function hydrate(raw: Record<string, unknown>): Settings {
     daily: dailyPrefsOf(raw.daily),
     sampleFrom: typeof raw.sampleFrom === 'string' && raw.sampleFrom ? raw.sampleFrom : null,
     chatTools: Array.isArray(raw.chatTools) ? [...new Set(raw.chatTools as unknown[])].filter((id): id is CliId => CHAT_TOOLS.includes(id as CliId)) : null,
+    claudeAccount: raw.claudeAccount === true,
     autoUpdate: raw.autoUpdate !== false,
     // `true` and `false`, as written before there were three states: a link opened, and the `false` every install
     // began with - a default, not a choice anybody made (the link had not been released), so read as never touched.

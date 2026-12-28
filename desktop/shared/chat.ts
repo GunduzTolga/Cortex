@@ -58,6 +58,12 @@ export interface CliAuth {
    * known. Null once installed or a new install begun.
    */
   installEnded?: 'network' | 'blocked' | 'timeout' | 'unknown' | null;
+  /** The version of the person's own program, passed over because the chat cannot talk to one so old (clis.ts, OLDEST); null where there is none such. */
+  old?: string | null;
+  /** The variable of the computer's environment whose key the tool uses in place of the account's sign-in (Claude Code). */
+  strayKey?: string | null;
+  /** The providers signed in to in a terminal, with OpenCode's own sign-in, where no key is given here: used as they are. */
+  terminal?: string[];
 }
 
 /** How far a tool's download by Cortex has come (toolPackages.ts), in bytes; `total` null where the server did not say. */

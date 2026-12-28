@@ -48,15 +48,20 @@ const HOST_SESSION = /^(CLAUDECODE|CLAUDE_CODE_.+|CLAUDE_AGENT_SDK_.+|CLAUDE_PID
  * session - Cortex run from one while it is being built - that session's own
  * variables are left out too, with the host's address for the API: with them
  * a CLI talks to that session's host and is refused (14 October).
+ * One given as undefined is taken away, whatever its case.
  */
-export function childEnv(extra: Record<string, string> = {}, from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function childEnv(extra: Record<string, string | undefined> = {}, from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...from };
   const inSession = Boolean(from.CLAUDECODE);
   for (const key of Object.keys(env)) {
     if (/^ELECTRON_/i.test(key) || key === 'NODE_OPTIONS') delete env[key];
     else if (inSession && (HOST_SESSION.test(key) || key === 'ANTHROPIC_BASE_URL')) delete env[key];
   }
-  return { ...withSystemProxy(env), ...extra };
+  const made = { ...withSystemProxy(env), ...extra };
+  for (const gone of Object.keys(extra).filter((key) => extra[key] === undefined)) {
+    for (const key of Object.keys(made)) if (key.toUpperCase() === gone.toUpperCase()) delete made[key];
+  }
+  return made;
 }
 
 /**

@@ -146,6 +146,7 @@ function Status({ tool, refused }: { tool: CliAuth; refused: boolean }) {
 
 /** What "Ekle" does for this tool, said before it is pressed. */
 function addNote(tool: CliAuth): Key {
+  if (tool.old) return 'auth.add.note.old';
   if (tool.installed && tool.signedIn) return 'auth.add.note.signedIn';
   const keyOnly = tool.id === 'opencode' || tool.id === 'gemini' || tool.id === 'qwen';
   if (!tool.installed) return keyOnly ? 'auth.add.note.installKey' : 'auth.add.note.install';
@@ -267,9 +268,11 @@ function ToolRow({ tool, focused, refused }: { tool: CliAuth; focused: boolean; 
       ) : null}
       {tool.local?.shortContext ? <p className="mt-1 text-[11.5px] font-semibold text-bad" data-auth-short>{t('auth.local.short', { tokens: tool.local.shortContext })}</p> : null}
       {refused && tool.signedIn && added ? <p className="mt-1 text-[11.5px] font-semibold text-bad" data-auth-expired>{t('auth.expired')}</p> : null}
-      {!tool.local && !added && (tool.installed || tool.canInstall) ? (
+      {tool.strayKey && added ? <p className="mt-1 text-[11.5px] leading-relaxed text-darkDelegation" data-auth-stray-key>{t('auth.strayKey', { variable: tool.strayKey })}</p> : null}
+      {tool.terminal?.length && added ? <p className="mt-1 text-[11.5px] leading-relaxed text-zinc-600" data-auth-terminal>{t('auth.terminal')}</p> : null}
+      {!tool.local && !added && (tool.installed || tool.canInstall || tool.old) ? (
         <p className="mt-1 text-[11.5px] text-zinc-600" data-auth-not-added>
-          {t(addNote(tool))}
+          {t(addNote(tool), { name, version: tool.old ?? '' })}
         </p>
       ) : null}
       <p className="mt-1.5 text-[11.5px] leading-relaxed text-zinc-400">{t(NOTES[tool.id])}</p>
