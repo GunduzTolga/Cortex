@@ -70,7 +70,13 @@ class ReleaseGateTest(unittest.TestCase):
         self.assertEqual(job['verify'].count("if: github.event_name != 'pull_request'"), 3, 'the whole suite runs before a release')
         for name, after in (('draft', 'gate'), ('installer', 'draft'), ('publish', 'installer')):
             self.assertIn("if: ${{ !cancelled() && needs.%s.result == 'success' }}" % after, job[name])
-            self.assertRegex(job[name], r'needs: \[build, %s\]' % after)
+            self.assertRegex(job[name], r'needs: \[build, %s[\],]' % after)
+        # The phone's APK is waited for and never holds the release back; without the owner's key nothing is built.
+        self.assertRegex(job['publish'], r'needs: \[build, installer, telefon\]')
+        self.assertNotIn('needs.telefon.result', text)
+        self.assertIn('Cortex-Telefon-$CORTEX_VERSION.apk', job['telefon'])
+        steps = job['telefon'].split('\n    steps:\n')[1].split('\n      - ')
+        self.assertEqual([one for one in steps if 'if: env.HAS_KEY' not in one], [])
 
 
 if __name__ == '__main__':

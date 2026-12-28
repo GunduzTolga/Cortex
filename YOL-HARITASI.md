@@ -50,18 +50,22 @@ Durum: sürüyor
 
 ## 8. Avenox 3.39–3.42.2'den alınanlar
 - [x] Gizlilik yazımları, parola süzgeci ve gömülü resimler, 1.0.84 (2026-12-28)
-- [ ] Yeni arama, 1.0.86: gereksiz not getirme %49'dan %10'un altına, aynı sınavla ölçülerek
+- [ ] Yeni arama, 1.0.87: gereksiz not getirme %49'dan %10'un altına, aynı sınavla ölçülerek
 - [ ] Telefonda `şifre: …` satırlarının da maskelenmesi
 
 ## 9. Giriş sorunları, 1.0.85
 - [x] Bilgisayarda kalmış anahtar, eski Codex ve terminalde yapılmış girişler (2026-12-28)
 - [ ] Temiz bir Windows'ta baştan sona kurulum denemesi (bekliyor: Windows'ta deneme)
 
+## 10. Telefon 0.6, 1.0.86
+- [x] Projeler kendi sekmesinde, yol haritasıyla (2026-12-28)
+- [x] Uygulamanın içinden güncelleme: denetle, indir, doğrula, kurdur (2026-12-28)
+- [ ] Gerçek telefonda ilk güncelleme (bekliyor: imza sırları)
+
 ## Sonra
 - [ ] Toplantı başlayınca kendiliğinden önermek
 - [ ] Sesle yazmada kasadaki özel adları tanımak
 - [ ] "Pyn, not al" sözünü de kendi sesinle öğretmek
-- [ ] Projeler ekranı telefonda
 
 ## Bulunan sorunlar
 - [x] Dinleme, uygulama açılınca çalışmıyor; Windows mikrofonu "Python" gösteriyor (hata, 2026-12-23) → önlem: açılış yarışını kuran test
@@ -86,6 +90,8 @@ Durum: sürüyor
 - [x] Bilgisayarda kalmış ANTHROPIC_API_KEY, Claude hesabının yerine kullanılıyor; giriş yapmak düzeltmiyor (hata, 2026-12-28) → önlem: son yapılan girişin kazandığını deneyen test
 - [x] PATH'teki çok eski Codex, Cortex'in kurduğunun önüne geçip anlamsız hatayla kapanıyor (hata, 2026-12-28) → önlem: en eski çalışan sürüm denenip yazıldı, testi var
 - [x] OpenCode'a terminalden giriş yapılmışsa pencere "giriş yok" diyor (hata, 2026-12-28) → önlem: pencere kullanılan girişi söylüyor, testi var
+- [x] Projeler telefonda Kasa sekmesinin içindeydi, kullanan bulamadı (mantık, 2026-12-28) → önlem: her ana ekran kendi sekmesinde
+- [x] 1.0.85 birleşti ama yayınlanmadı: Windows'ta testler 50 dakikalık süreyi aştı, bir test de dakika değişirken koştu (hata, 2026-12-28) → önlem: Windows'ta testler iki koldan koşuyor, notun saati testte sabit
 
 ## Yapmayacaklarımız
 - Jira gibi pano, sprint ve Gantt: tek kişi için doldurması yük olur.

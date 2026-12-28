@@ -8,22 +8,25 @@ import {
   CircleDot,
   CircleMinus,
   CircleX,
+  Download,
   ExternalLink,
   FolderGit2,
   GitCommitHorizontal,
   GitPullRequest,
   GitPullRequestDraft,
+  Hourglass,
   Lock,
   RefreshCw,
   Tag,
 } from 'lucide-react';
 import { GITHUB_APP, GithubError } from '../lib/github';
-import { type Project, type ProjectList, type ProjectStatus, type Run, ago, listProjects, missingPermissions, projectStatus, runState } from '../lib/projects';
+import { type Project, type ProjectList, type ProjectStatus, type Run, type Share, ago, keptShares, listProjects, missingPermissions, projectStatus, readShares, runState } from '../lib/projects';
+import type { Item, Phase, Roadmap } from '../lib/roadmap';
 import { Banner, Button, Spinner } from './kit';
 
 /**
- * The person's projects on GitHub, followed from the phone (lib/projects): the list, newest push first, and for one
- * project its CI, last release, open pull requests and issues, and last commits. Read only; a tap opens the thing on
+ * The person's projects on GitHub, followed from the phone (lib/projects): the list, newest push first, each with how
+ * far its plan is, and for one project the plan itself (YOL-HARITASI.md), its CI, last release, open pull requests and issues, and last commits. Read only; a tap opens the thing on
  * GitHub. Code is written elsewhere: here the person sees where each project stands.
  */
 
@@ -85,6 +88,89 @@ function Row({ url, icon, title, below }: { url: string; icon: ReactNode; title:
   );
 }
 
+/** How much of a plan is done, as a bar with the number beside it. */
+function Progress({ percent, className = '' }: { percent: number; className?: string }) {
+  return (
+    <span className={`flex items-center gap-2 ${className}`} role="img" aria-label={`Yüzde ${percent} bitti`}>
+      <span className="h-2 flex-1 overflow-hidden rounded-full bg-panel-2">
+        <span className="block h-full rounded-full bg-gold" style={{ width: `${percent}%` }} />
+      </span>
+      <span className="w-10 shrink-0 text-right text-[13px] font-semibold tabular-nums">%{percent}</span>
+    </span>
+  );
+}
+
+function PlanItem({ item }: { item: Item }) {
+  const Icon = item.state === 'done' ? CircleCheck : item.state === 'dropped' ? CircleMinus : item.waits ? Hourglass : CircleDot;
+  const colour = item.state === 'done' ? 'text-good' : item.state === 'active' || item.waits ? 'text-warn' : 'text-dim';
+  const below = [item.steps ? `${item.steps[0]}/${item.steps[1]} adım` : '', item.day ?? '', item.waits ? `bekliyor: ${item.waits}` : ''].filter(Boolean).join(' · ');
+  return (
+    <li className="flex items-start gap-2.5 px-3.5 py-2.5">
+      <Icon size={17} className={`mt-0.5 shrink-0 ${colour}`} />
+      <span className="min-w-0 flex-1">
+        <span className={`block break-words text-[14px] leading-snug ${item.state === 'done' || item.state === 'dropped' ? 'text-muted' : ''}`}>{item.text}</span>
+        {below ? <span className="mt-0.5 block text-[12px] text-muted">{below}</span> : null}
+      </span>
+    </li>
+  );
+}
+
+/** One part of the plan, folded: what is left first, then what is done. */
+function PlanPart({ phase, open: opened }: { phase: Pick<Phase, 'name' | 'items'> & { note: string }; open: boolean }) {
+  const left = (item: Item) => (item.state === 'open' || item.state === 'active' ? 0 : 1);
+  return (
+    <details className="group overflow-hidden rounded-xl border border-line bg-paper-2" open={opened}>
+      <summary className="flex list-none items-center gap-2 px-3.5 py-3 active:bg-panel-2">
+        <ChevronRight size={16} className="shrink-0 text-dim transition-transform group-open:rotate-90" />
+        <span className="min-w-0 flex-1 break-words text-[14.5px] font-semibold">{phase.name || 'İşler'}</span>
+        <span className="shrink-0 text-[12.5px] text-muted tabular-nums">{phase.note}</span>
+      </summary>
+      <ul className="divide-y divide-line border-t border-line">
+        {[...phase.items]
+          .sort((a, b) => left(a) - left(b))
+          .slice(0, 80)
+          .map((item, at) => (
+            <PlanItem key={at} item={item} />
+          ))}
+      </ul>
+    </details>
+  );
+}
+
+const PLAN_STATES: Record<string, string> = { bekliyor: 'Beklemede', bitti: 'Bitti', birakildi: 'Bırakıldı' };
+
+function Plan({ plan }: { plan: Roadmap }) {
+  // The part the next work is in stands open; where all that is left waits on someone, the first unfinished one.
+  const upNext = plan.phases.findIndex((one) => one.items.some((item) => item.text === plan.next && item.state !== 'done'));
+  const current = upNext >= 0 ? upNext : plan.phases.findIndex((one) => one.done < one.total);
+  const waiting = plan.phases.flatMap((one) => one.items).filter((one) => one.waits && (one.state === 'open' || one.state === 'active'));
+  const problems = plan.problems.filter((one) => one.state === 'open' || one.state === 'active');
+  return (
+    <section className="space-y-2.5" data-plan>
+      <p className="label text-muted">
+        Yol haritası · {plan.done}/{plan.total}
+        {PLAN_STATES[plan.state] ? ` · ${PLAN_STATES[plan.state]}` : ''}
+      </p>
+      {plan.percent === null ? null : <Progress percent={plan.percent} />}
+      {plan.goal ? <p className="text-[13.5px] leading-snug text-muted">{plan.goal}</p> : null}
+      {plan.next ? (
+        <div className="rounded-xl border border-gold/60 bg-gold/15 px-3.5 py-3">
+          <p className="label text-muted">Sırada</p>
+          <p className="mt-1 break-words text-[15px] leading-snug font-semibold">{plan.next}</p>
+        </div>
+      ) : null}
+      {plan.phases.map((one, at) => (
+        <PlanPart key={at} phase={{ ...one, note: `${one.done}/${one.total}` }} open={at === current} />
+      ))}
+      {waiting.length ? <PlanPart phase={{ name: 'Birini ya da bir şeyi bekleyen', items: waiting, note: String(waiting.length) }} open={false} /> : null}
+      {problems.length ? <PlanPart phase={{ name: 'Açık sorunlar', items: problems, note: String(problems.length) }} open={false} /> : null}
+      {plan.later.length ? <PlanPart phase={{ name: 'Sonra', items: plan.later, note: String(plan.later.length) }} open={false} /> : null}
+    </section>
+  );
+}
+
+const megabytes = (size: number) => `${(size / 1_048_576).toLocaleString('tr-TR', { maximumFractionDigits: size < 10_485_760 ? 1 : 0 })} MB`;
+
 function Detail({ project, onBack }: { project: Project; onBack: () => void }) {
   const [status, setStatus] = useState<ProjectStatus | null>(null);
   const [loading, setLoading] = useState(false);
@@ -145,6 +231,8 @@ function Detail({ project, onBack }: { project: Project; onBack: () => void }) {
 
       {status ? (
         <>
+          {status.roadmap && status.roadmap.total + status.roadmap.later.length + status.roadmap.problems.length > 0 ? <Plan plan={status.roadmap} /> : null}
+
           {status.runs.length ? (
             <Section title={failed ? `CI · ${failed} kırmızı` : 'CI'}>
               <Rows>
@@ -164,6 +252,9 @@ function Detail({ project, onBack }: { project: Project; onBack: () => void }) {
                   title={status.release.name && status.release.name !== status.release.tag ? `${status.release.tag} · ${status.release.name}` : status.release.tag}
                   below={`${status.release.prerelease ? 'ön sürüm · ' : ''}${ago(status.release.publishedAt)}`}
                 />
+                {status.release.installers.map((one) => (
+                  <Row key={one.name} url={one.url} icon={<Download size={18} className="shrink-0 text-menekse" />} title={one.name} below={`indir · ${megabytes(one.size)}`} />
+                ))}
               </Rows>
             </Section>
           ) : null}
@@ -239,6 +330,7 @@ function Detail({ project, onBack }: { project: Project; onBack: () => void }) {
 /** The project list, or one project when `selected` names it. */
 export function Projects({ vault, selected, onSelect }: { vault: string | null; selected: string | null; onSelect: (name: string | null) => void }) {
   const [list, setList] = useState<ProjectList | null>(null);
+  const [shares, setShares] = useState<Record<string, Share>>(keptShares);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -247,11 +339,14 @@ export function Projects({ vault, selected, onSelect }: { vault: string | null; 
       setLoading(true);
       setError(null);
       try {
-        setList(await listProjects(vault, { fresh }));
+        const read = await listProjects(vault, { fresh });
+        setList(read);
+        setLoading(false);
+        await readShares(read.projects, setShares);
       } catch (err) {
         setError(problem(err));
+        setLoading(false);
       }
-      setLoading(false);
     },
     [vault],
   );
@@ -297,6 +392,12 @@ export function Projects({ vault, selected, onSelect }: { vault: string | null; 
                 <span className="min-w-0 flex-1">
                   <span className="block font-semibold break-words">{one.name}</span>
                   {one.description ? <span className="mt-0.5 line-clamp-2 block text-[13.5px] text-muted">{one.description}</span> : null}
+                  {typeof shares[one.fullName]?.percent === 'number' ? (
+                    <>
+                      <Progress percent={shares[one.fullName].percent ?? 0} className="mt-1.5" />
+                      {shares[one.fullName].next ? <span className="mt-1 line-clamp-2 block text-[13px]">Sırada: {shares[one.fullName].next}</span> : null}
+                    </>
+                  ) : null}
                   <span className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px]">
                     {one.pushedAt && !one.empty ? <Chip>{ago(one.pushedAt)}</Chip> : null}
                     {one.empty ? <Chip>boş</Chip> : null}

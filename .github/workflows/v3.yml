@@ -36,8 +36,8 @@ jobs:
   stdlib-contracts:
     name: ${{ matrix.os }} / Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
-    # Windows runs the same suite in 26-28 minutes at 1.0.26 with 1757 tests, past 40 on a slow runner
-    # (20 October); elsewhere 9-14 (18 October: 15 minutes cut a slow macOS/Ubuntu run short).
+    # Elsewhere the suite takes 9-14 minutes (18 October: 15 minutes cut a slow macOS/Ubuntu run short). On Windows, in
+    # one process, it took 26-28 at 1.0.26 with 1757 tests and 41-51 with 2962 (28 December).
     # A hang still shows within the hour.
     timeout-minutes: ${{ matrix.os == 'windows-latest' && 55 || 30 }}
     strategy:
@@ -67,9 +67,11 @@ jobs:
         # A hang writes where every thread stands, a few minutes before the job's own limit would only cancel it.
         # On Ubuntu every test file in a process of its own, one per core: a file that passes only
         # beside the others fails there, as it does run alone (tests-ci-3), and the run takes a
-        # fraction of the time (tests-ci-4). macOS and Windows keep one process, as they always ran.
+        # fraction of the time (tests-ci-4). On Windows two files at a time since 28 December: in one process
+        # it had grown past its 50 minutes on a slow machine, and 1.0.85 was not released for it. macOS keeps
+        # one process, as it always ran.
         # There the limit holds for each file, and a file can start minutes into the run: 15 minutes,
         # several times the longest file, so one started last still says where it hung within the 30.
-        run: python scripts/run_v3_tests.py ${{ matrix.os == 'ubuntu-latest' && '--each --jobs 0' || '' }} --hang-after ${{ matrix.os == 'windows-latest' && 3000 || matrix.os == 'ubuntu-latest' && 900 || 1500 }}
+        run: python scripts/run_v3_tests.py ${{ matrix.os == 'ubuntu-latest' && '--each --jobs 0' || matrix.os == 'windows-latest' && '--each --jobs 2' || '' }} --hang-after ${{ matrix.os == 'windows-latest' && 1800 || matrix.os == 'ubuntu-latest' && 900 || 1500 }}
       - name: Frozen development and holdout retrieval gates
         run: python scripts/evaluate_v3.py

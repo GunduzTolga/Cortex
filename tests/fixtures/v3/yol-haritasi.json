@@ -1,0 +1,231 @@
+[
+ {
+  "text": "---\nbaslik: x\n---\n# Yol haritası: Stok Takip\n\n<!-- - [ ] yorumdaki iş\nsayılmaz -->\nHedef: Depo sayımı **tek** ekranda\nDurum: Sürüyor.\n\n## 1. İlk sürüm\n- [x] Giriş ekranı (2026-12-01)\n- [ ] Barkod okuma (bekliyor: Ayşe)\n- [/] Sayım\n  - [x] liste\n  - [ ] kayıt\n\t- [-] düşen\n- [-] Bırakılan\n\n### Alt başlık\n* [ ] [Rapor](https://ornek.com) ve [[not|dışa aktarma]]\n\n```\n- [ ] kod içindeki\n```\n\n## SONRA ✨\n- [ ] Koyu tema\n\n## 📌 Bulunan sorunlar\n- [x] Çöktü (hata, 2026-12-03) → önlem: test eklendi\n- [ ] Yanlış sıra (mantıksızlık)\n- [x] Karar değişti (Karar | 2026-12-04); Önlem: kural\n\n## Yapmayacaklarımız\n- [ ] Mobil ödeme\n",
+  "plan": {
+   "name": "Stok Takip",
+   "goal": "Depo sayımı tek ekranda",
+   "state": "suruyor",
+   "phases": [
+    {
+     "name": "1. İlk sürüm",
+     "items": [
+      {
+       "text": "Giriş ekranı",
+       "state": "done",
+       "day": "2026-12-01"
+      },
+      {
+       "text": "Barkod okuma",
+       "state": "open",
+       "waits": "Ayşe"
+      },
+      {
+       "text": "Sayım",
+       "state": "active",
+       "steps": [
+        1,
+        2
+       ]
+      },
+      {
+       "text": "Bırakılan",
+       "state": "dropped"
+      },
+      {
+       "text": "Rapor ve dışa aktarma",
+       "state": "open"
+      }
+     ],
+     "done": 1,
+     "total": 4
+    }
+   ],
+   "later": [
+    {
+     "text": "Koyu tema",
+     "state": "open"
+    }
+   ],
+   "problems": [
+    {
+     "text": "Çöktü",
+     "state": "done",
+     "day": "2026-12-03",
+     "kind": "hata",
+     "guard": "test eklendi"
+    },
+    {
+     "text": "Yanlış sıra",
+     "state": "open",
+     "kind": "mantik"
+    },
+    {
+     "text": "Karar değişti",
+     "state": "done",
+     "day": "2026-12-04",
+     "kind": "karar",
+     "guard": "kural"
+    }
+   ],
+   "done": 1,
+   "total": 4,
+   "percent": 25,
+   "next": "Sayım",
+   "waiting": [
+    {
+     "text": "Barkod okuma",
+     "on": "Ayşe"
+    }
+   ]
+  }
+ },
+ {
+  "text": "# Roadmap - Shop\r\n\r\n**Goal:** sell\r\nStatus: on hold\r\n\r\n## 1. First release\r\n1. [X] Cart\r\n2. [~] Pay (waiting for: bank) soon\r\n\r\n## Known issues:\r\n- [x] Broke (bug) -> guard: a check\r\n\r\n## Won't do\r\n- [ ] Ads\r\n",
+  "plan": {
+   "name": "Shop",
+   "goal": "sell",
+   "state": "bekliyor",
+   "phases": [
+    {
+     "name": "1. First release",
+     "items": [
+      {
+       "text": "Cart",
+       "state": "done"
+      },
+      {
+       "text": "Pay soon",
+       "state": "active",
+       "waits": "bank"
+      }
+     ],
+     "done": 1,
+     "total": 2
+    }
+   ],
+   "later": [],
+   "problems": [
+    {
+     "text": "Broke",
+     "state": "done",
+     "kind": "hata",
+     "guard": "a check"
+    }
+   ],
+   "done": 1,
+   "total": 2,
+   "percent": 50,
+   "next": "",
+   "waiting": [
+    {
+     "text": "Pay soon",
+     "on": "bank"
+    }
+   ]
+  }
+ },
+ {
+  "text": "## Sonraki sürüm\n- [ ] Aşama sayılır\n~~~\n- [ ] çitte\n~~\n~~~~\n- [x] a <!-- b --> c",
+  "plan": {
+   "name": "",
+   "goal": "",
+   "state": "",
+   "phases": [
+    {
+     "name": "Sonraki sürüm",
+     "items": [
+      {
+       "text": "Aşama sayılır",
+       "state": "open"
+      },
+      {
+       "text": "a c",
+       "state": "done"
+      }
+     ],
+     "done": 1,
+     "total": 2
+    }
+   ],
+   "later": [],
+   "problems": [],
+   "done": 1,
+   "total": 2,
+   "percent": 50,
+   "next": "Aşama sayılır",
+   "waiting": []
+  }
+ },
+ {
+  "text": "düz yazı\n- [] yok\n- [é] garip\n",
+  "plan": {
+   "name": "",
+   "goal": "",
+   "state": "",
+   "phases": [
+    {
+     "name": "",
+     "items": [
+      {
+       "text": "garip",
+       "state": "open"
+      }
+     ],
+     "done": 0,
+     "total": 1
+    }
+   ],
+   "later": [],
+   "problems": [],
+   "done": 0,
+   "total": 1,
+   "percent": 0,
+   "next": "garip",
+   "waiting": []
+  }
+ },
+ {
+  "text": "- [x] başlıksız iş\n",
+  "plan": {
+   "name": "",
+   "goal": "",
+   "state": "",
+   "phases": [
+    {
+     "name": "",
+     "items": [
+      {
+       "text": "başlıksız iş",
+       "state": "done"
+      }
+     ],
+     "done": 1,
+     "total": 1
+    }
+   ],
+   "later": [],
+   "problems": [],
+   "done": 1,
+   "total": 1,
+   "percent": 100,
+   "next": "",
+   "waiting": []
+  }
+ },
+ {
+  "text": "",
+  "plan": {
+   "name": "",
+   "goal": "",
+   "state": "",
+   "phases": [],
+   "later": [],
+   "problems": [],
+   "done": 0,
+   "total": 0,
+   "percent": null,
+   "next": "",
+   "waiting": []
+  }
+ }
+]

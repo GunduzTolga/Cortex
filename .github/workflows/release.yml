@@ -103,8 +103,7 @@ jobs:
   verify:
     needs: build
     runs-on: ${{ matrix.os }}
-    # Windows runs the same suite in 26-28 minutes at 1.0.26 with 1757 tests, past 40 on a slow runner
-    # (20 October); elsewhere 9-14 (18 October: 15 minutes cut a slow macOS/Ubuntu run short).
+    # As v3.yml runs the suite and for its reasons: 9-14 minutes in one process, 41-51 on Windows.
     # A hang still shows within the hour.
     timeout-minutes: ${{ matrix.os == 'windows-latest' && 55 || 30 }}
     strategy:
@@ -137,7 +136,9 @@ jobs:
       - name: Offline contracts
         if: github.event_name != 'pull_request'
         # A hang writes where every thread stands, a few minutes before the job's own limit would only cancel it.
-        run: python scripts/run_v3_tests.py --hang-after ${{ matrix.os == 'windows-latest' && 3000 || 1500 }}
+        # On Windows and Ubuntu a process for each file, as v3.yml has just run them for the pull request (28 December:
+        # in one process a slow Windows machine passed 50 minutes, and 1.0.85 was not published).
+        run: python scripts/run_v3_tests.py ${{ matrix.os == 'ubuntu-latest' && '--each --jobs 0' || matrix.os == 'windows-latest' && '--each --jobs 2' || '' }} --hang-after ${{ matrix.os == 'windows-latest' && 1800 || matrix.os == 'ubuntu-latest' && 900 || 1500 }}
       - name: Retrieval gates
         if: github.event_name != 'pull_request'
         run: python scripts/evaluate_v3.py
@@ -147,7 +148,7 @@ jobs:
           set -euo pipefail
           python scripts/verify_v3_release.py --package "dist/beyin-v3-$VERSION.zip" --baseline baseline/beyin-v3-0.9.0.zip
 
-  # Publishing is three jobs, so the release is never "latest" before both of its assets are on
+  # Publishing is three jobs (and the phone's APK beside them), so the release is never "latest" before both of its assets are on
   # it: the README sends people to the latest release for the Windows installer, and the vault's
   # updater, its launcher and the agents' skill for the engine package (install-update-2).
   #  1. draft: a draft release with the verified engine package. A run that failed after this
@@ -280,9 +281,72 @@ jobs:
           grep -Fq "path: Cortex-Setup-$VERSION.exe" latest.yml
           gh release upload "v$VERSION" "Cortex-Setup-$VERSION.exe" "Cortex-Setup-$VERSION.exe.blockmap" latest.yml --clobber
 
+  # The phone's APK on the same release: the app looks for it there and installs it over itself (mobile/src/lib/update.ts),
+  # so it is built only with the owner's signing key (mobile/README.md, "Güncelleme"). Without the key, or when this
+  # fails, the release goes out without an APK and the phone keeps finding the one of the release before.
+  telefon:
+    if: ${{ !cancelled() && needs.draft.result == 'success' }}
+    needs: [build, draft]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      HAS_KEY: ${{ secrets.CORTEX_KEYSTORE_BASE64 != '' }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - name: Imza anahtari var mi
+        if: env.HAS_KEY != 'true'
+        working-directory: .
+        run: echo "::notice::Telefonun imza anahtari eklenmemis; bu surume APK konmadi (mobile/README.md, Güncelleme)."
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: env.HAS_KEY == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: env.HAS_KEY == 'true'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Uygulama
+        if: env.HAS_KEY == 'true'
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+          echo "CORTEX_VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+          echo "CORTEX_VERSION_CODE=$(node scripts/surum-kodu.mjs)" >> "$GITHUB_ENV"
+          npm ci
+          npm run build
+          npx cap sync android
+      - name: Imzali APK
+        if: env.HAS_KEY == 'true'
+        working-directory: mobile/android
+        env:
+          CORTEX_KEYSTORE_BASE64: ${{ secrets.CORTEX_KEYSTORE_BASE64 }}
+          CORTEX_KEYSTORE_PASSWORD: ${{ secrets.CORTEX_KEYSTORE_PASSWORD }}
+          CORTEX_KEY_ALIAS: ${{ secrets.CORTEX_KEY_ALIAS }}
+          CORTEX_KEY_PASSWORD: ${{ secrets.CORTEX_KEY_PASSWORD }}
+        run: ../scripts/imzali-apk.sh assembleRelease -PcortexVersionCode=$CORTEX_VERSION_CODE -PcortexVersionName=$CORTEX_VERSION
+      - name: APK'yi taslaga koy
+        if: env.HAS_KEY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          signer="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          cp android/app/build/outputs/apk/release/app-release.apk "Cortex-Telefon-$CORTEX_VERSION.apk"
+          "$signer" verify "Cortex-Telefon-$CORTEX_VERSION.apk"
+          gh release upload "v$VERSION" "Cortex-Telefon-$CORTEX_VERSION.apk" --clobber
+
+  # `telefon` is waited for, not asked to have passed: a phone build that fails does not hold back the computer's.
   publish:
     if: ${{ !cancelled() && needs.installer.result == 'success' }}
-    needs: [build, installer]
+    needs: [build, installer, telefon]
     runs-on: ubuntu-latest
     permissions:
       contents: write

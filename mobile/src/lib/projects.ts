@@ -1,8 +1,10 @@
-import { GithubError, fromBase64, getJson } from './github';
+import { GithubError, blobText, fromBase64, getJson } from './github';
+import { NAMES, type Roadmap, SIZE_MOST, parseRoadmap } from './roadmap';
+import { getSetting, setSetting } from './storage';
 
 /**
  * The person's projects on GitHub, for following them from the phone: the repositories the "Cortex Kasa" App can see
- * (the vault's own repository left out), and for one of them what is going on: the last commits, the open pull
+ * (the vault's own repository left out), how far each one's plan is, and for one of them what is going on: the last commits, the open pull
  * requests and issues, the last run of each workflow, the last release and the README. Read only: everything here is a
  * GET, nothing is ever written to a project.
  *
@@ -74,9 +76,11 @@ export interface Release {
   prerelease: boolean;
   publishedAt: string | null;
   url: string;
+  /** What can be installed from it: APK, Windows and Mac installers. */
+  installers: Array<{ name: string; size: number; url: string }>;
 }
 
-export type Part = 'commits' | 'pulls' | 'issues' | 'runs' | 'release' | 'readme';
+export type Part = 'commits' | 'pulls' | 'issues' | 'runs' | 'release' | 'readme' | 'roadmap';
 
 export interface ProjectStatus {
   project: Project;
@@ -87,6 +91,7 @@ export interface ProjectStatus {
   runs: Run[];
   release: Release | null;
   readme: string | null;
+  roadmap: Roadmap | null;
   /** The parts GitHub would not give (no permission for them). */
   missing: Part[];
   readAt: number;
@@ -97,6 +102,7 @@ export const PERMISSION: Record<Part, string> = {
   commits: 'Contents',
   release: 'Contents',
   readme: 'Contents',
+  roadmap: 'Contents',
   pulls: 'Pull requests',
   issues: 'Issues',
   runs: 'Actions',
@@ -151,12 +157,16 @@ let listKept: { vault: string | null; list: ProjectList } | null = null;
 const statusKept = new Map<string, ProjectStatus>();
 /** READMEs read for Pyn, by project: null when there is none. */
 const readmeKept = new Map<string, string | null>();
+/** Plans by project, each with the push it was read at: an unchanged project's plan is not asked for again. */
+const planKept = new Map<string, { pushed: string | null; plan: Roadmap | null }>();
 
 /** What was read is forgotten (signing out, another vault). */
 export function forgetProjects(): void {
   listKept = null;
   statusKept.clear();
   readmeKept.clear();
+  planKept.clear();
+  setSetting(SHARES, null);
 }
 
 /** The repositories the App can see for the person signed in, without the vault's own repository. */
@@ -206,6 +216,82 @@ async function part<T>(name: Part, missing: Part[], empty: T, work: () => Promis
   }
 }
 
+interface Entry {
+  name: string;
+  type: string;
+  size: number;
+  sha: string;
+}
+
+/** The plan at the root of a project, or in its docs folder: found however its name is cased, the Turkish one first. A
+ * link in its place is not followed, as in the engine. */
+export async function readRoadmap(project: Project, fresh = false): Promise<Roadmap | null> {
+  if (project.empty) return null;
+  const kept = planKept.get(project.fullName);
+  if (!fresh && kept && kept.pushed === project.pushedAt) return kept.plan;
+  const ref = encodeURIComponent(project.defaultBranch);
+  const listed = async (folder: string) => {
+    const answer = await getJson<Entry[]>(`/repos/${project.fullName}/contents/${folder}?ref=${ref}`);
+    return Array.isArray(answer) ? answer : [];
+  };
+  const plan = (entries: Entry[]) => NAMES.map((name) => entries.find((one) => one.type === 'file' && one.name.toLowerCase() === name)).find(Boolean);
+  const root = await listed('');
+  let found = plan(root);
+  if (!found && root.some((one) => one.type === 'dir' && one.name === 'docs')) found = plan(await listed('docs'));
+  const roadmap = found && found.size <= SIZE_MOST ? parseRoadmap(await blobText(project.fullName, found.sha)) : null;
+  planKept.set(project.fullName, { pushed: project.pushedAt, plan: roadmap });
+  return roadmap;
+}
+
+const SHARES = 'plan.shares';
+const SHARES_MOST = 20;
+/** What the list says of a plan: the share that is done and the next line of work. */
+export interface Share {
+  pushed: string | null;
+  percent: number | null;
+  next: string;
+}
+
+/** The shares read before, for the list to open with. */
+export function keptShares(): Record<string, Share> {
+  try {
+    return (JSON.parse(getSetting(SHARES) ?? '{}') as Record<string, Share> | null) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** The share of each project's plan: only those pushed to since the last time are asked for, the newest twenty at most.
+ * One that cannot be read is left without a share; the list never waits on it, nor fails for it. */
+export async function readShares(projects: Project[], tell: (shares: Record<string, Share>) => void): Promise<void> {
+  const before = keptShares();
+  const shares: Record<string, Share> = {};
+  const wanted: Project[] = [];
+  for (const one of projects.filter((each) => !each.archived && !each.empty).slice(0, SHARES_MOST)) {
+    const known = before[one.fullName];
+    if (known) shares[one.fullName] = known;
+    if (!known || known.pushed !== one.pushedAt) wanted.push(one);
+  }
+  tell({ ...shares });
+  const next = async (): Promise<void> => {
+    const one = wanted.shift();
+    if (!one) return;
+    try {
+      const plan = await readRoadmap(one);
+      shares[one.fullName] = { pushed: one.pushedAt, percent: plan?.percent ?? null, next: plan?.next ?? '' };
+      tell({ ...shares });
+    } catch (err) {
+      // Offline or out of requests: the rest would fail the same way.
+      if (err instanceof GithubError && (err.status === 0 || err.status === 401 || /rate limit/i.test(err.message))) return;
+    }
+    return next();
+  };
+  await Promise.all([next(), next(), next()]);
+  setSetting(SHARES, JSON.stringify(shares));
+}
+
+const INSTALLER = /\.(apk|exe|msi|dmg|appimage)$/i;
+
 const firstLine = (text: string) => text.split('\n', 1)[0].trim();
 const README_LIMIT = 6000;
 
@@ -217,7 +303,7 @@ export async function projectStatus(project: Project, options: { fresh?: boolean
   if (!options.fresh && kept && now - kept.readAt < FRESH_MS && (!options.readme || readmeKept.has(repo))) return { ...kept, readme: readmeKept.get(repo) ?? null };
   const branch = encodeURIComponent(project.defaultBranch);
   const missing: Part[] = [];
-  const [commits, pulls, issues, runs, release, readme] = await Promise.all([
+  const [commits, pulls, issues, runs, release, readme, roadmap] = await Promise.all([
     part<Commit[]>('commits', missing, [], async () => {
       const answer = await getJson<Array<{ sha: string; html_url: string; author: { login: string } | null; commit: { message: string; author: { name?: string; date?: string } | null } }>>(
         `/repos/${repo}/commits?per_page=8`,
@@ -274,11 +360,20 @@ export async function projectStatus(project: Project, options: { fresh?: boolean
       return [...latest.values()].slice(0, 8);
     }),
     part<Release | null>('release', missing, null, async () => {
-      const answer = await getJson<Array<{ tag_name: string; name: string | null; draft: boolean; prerelease: boolean; published_at: string | null; html_url: string }>>(
+      const answer = await getJson<Array<{ tag_name: string; name: string | null; draft: boolean; prerelease: boolean; published_at: string | null; html_url: string; assets?: Array<{ name: string; size: number; browser_download_url: string }> }>>(
         `/repos/${repo}/releases?per_page=5`,
       );
       const one = answer.find((each) => !each.draft);
-      return one ? { tag: one.tag_name, name: one.name?.trim() || null, prerelease: one.prerelease, publishedAt: one.published_at, url: one.html_url } : null;
+      if (!one) return null;
+      const installers = (one.assets ?? []).filter((each) => INSTALLER.test(each.name)).slice(0, 4);
+      return {
+        tag: one.tag_name,
+        name: one.name?.trim() || null,
+        prerelease: one.prerelease,
+        publishedAt: one.published_at,
+        url: one.html_url,
+        installers: installers.map((each) => ({ name: each.name, size: each.size, url: each.browser_download_url })),
+      };
     }),
     options.readme
       ? part<string | null>('readme', missing, null, async () => {
@@ -288,9 +383,10 @@ export async function projectStatus(project: Project, options: { fresh?: boolean
           return text.length > README_LIMIT ? text.slice(0, README_LIMIT) + '\n…(kesildi)' : text;
         })
       : Promise.resolve(readmeKept.get(repo) ?? null),
+    part<Roadmap | null>('roadmap', missing, null, () => readRoadmap(project, options.fresh)),
   ]);
   if (options.readme) readmeKept.set(repo, readme);
-  const status: ProjectStatus = { project, commits, pulls, issues, runs, release, readme, missing, readAt: now };
+  const status: ProjectStatus = { project, commits, pulls, issues, runs, release, readme, roadmap, missing, readAt: now };
   statusKept.set(project.fullName, status);
   return status;
 }

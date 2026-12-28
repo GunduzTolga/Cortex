@@ -64,7 +64,30 @@ class Folder(unittest.TestCase):
         return path
 
 
+STATES = {'acik': 'open', 'suruyor': 'active', 'bitti': 'done', 'birakildi': 'dropped'}
+
+
+def as_on_the_phone(plan):
+    """A plan in the names mobile/src/lib/roadmap.ts gives it."""
+    def item(one):
+        named = {'bekliyor': 'waits', 'tarih': 'day', 'tur': 'kind', 'onlem': 'guard', 'adimlar': 'steps'}
+        return {'text': one['metin'], 'state': STATES[one['durum']], **{new: one[old] for old, new in named.items() if old in one}}
+    return {'name': plan['ad'], 'goal': plan['hedef'], 'state': plan['durum'],
+            'phases': [{'name': one['ad'], 'items': [item(each) for each in one['maddeler']], 'done': one['biten'], 'total': one['toplam']}
+                       for one in plan['asamalar']],
+            'later': [item(one) for one in plan['sonra']], 'problems': [item(one) for one in plan['sorunlar']],
+            'done': plan['biten'], 'total': plan['toplam'], 'percent': plan['yuzde'], 'next': plan['siradaki'],
+            'waiting': [{'text': one['metin'], 'on': one['kim']} for one in plan['bekleyenler']]}
+
+
 class ParseTest(unittest.TestCase):
+    def test_the_phone_reads_the_same_plan(self):
+        # mobile/tests/roadmap.test.ts reads the same file: a rule changed here alone fails there.
+        cases = json.loads((Path(__file__).parent / 'fixtures/v3/yol-haritasi.json').read_text(encoding='utf-8'))
+        self.assertGreater(len(cases), 5)
+        for case in cases:
+            self.assertEqual(as_on_the_phone(yol.parse(case['text'])), case['plan'])
+
     def test_the_share_is_a_count_of_the_phases_lines(self):
         plan = yol.parse(PLAN)
         self.assertEqual((plan['ad'], plan['hedef'], plan['durum']), ('Stok Takip', 'Depodaki ürünleri telefondan saymak.', 'suruyor'))

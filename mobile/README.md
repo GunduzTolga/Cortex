@@ -5,7 +5,7 @@ Tasarım: [docs/superpowers/specs/2026-12-10-telefon-github-design.md](../docs/s
 
 ## Ne yapar
 
-Dört sekme: **Pyn**, **Kasa**, **Seni bekleyenler**, **Ayarlar**.
+Beş sekme: **Pyn**, **Kasa**, **Projeler**, **Seni bekleyenler**, **Ayarlar**.
 
 - **Pyn:** OpenCode Go anahtarınla sohbet. Pyn notlarında arayabilir, bir notu okuyabilir, açık görevlerine bakabilir,
   GitHub'daki projelerinin durumunu söyleyebilir ("Cortex ne durumda?"). Masaüstündeki ajan gibi açılış hafızasıyla
@@ -13,12 +13,15 @@ Dört sekme: **Pyn**, **Kasa**, **Seni bekleyenler**, **Ayarlar**.
   konular. Gelen kutusuna not bırakmak isterse önce sana sorar. Onu düzelttiğinde gelen kutusuna bir "Kural önerisi"
   notu önerir; masaüstündeki ajan onu `Kurallar.md`'ye işler. Pyn küçük renkli bir küre olarak görünür; çalışırken
   nefes alır (telefon az hareket isterse durur).
-- **Kasa › Notlar:** kasanın klasörleri, Obsidian'daki Ananas temasının ikonları ve sade adlarıyla (Gelen Kutusu,
+- **Kasa:** kasanın klasörleri, Obsidian'daki Ananas temasının ikonları ve sade adlarıyla (Gelen Kutusu,
   Projeler, Bilgi…); klasörler tek tek açılır. Telefondaki notlarda Türkçe arama (ı/i, ş/s… aynı sayılır, ek almış
   sözcük de bulunur; motorun eşanlam gruplarıyla "ne kadar para istemiştik" fiyat geçen notu bulur). Not masaüstündeki
   gibi okunur: özellikler kutusu, etiketler, onay kutuları, callout'lar; `[[bağlantı]]`lar dokununca açılır.
-- **Kasa › Projeler:** Cortex Kasa uygulamasının gördüğü GitHub depoları (kasanın deposu hariç), en son gönderilen
-  üstte. Birine dokununca: her iş akışının son CI koşusu, son sürüm, açık PR'lar, açık konular, son commitler. Satıra
+- **Projeler:** Cortex Kasa uygulamasının gördüğü GitHub depoları (kasanın deposu hariç), en son gönderilen
+  üstte. Kökünde (ya da `docs/` altında) `YOL-HARITASI.md` veya `ROADMAP.md` olan proje yüzdesini ve sıradaki işini
+  listede gösterir; dosya bilgisayardaki `beyin.py yol-haritasi` ile aynı kurallarla okunur. Birine dokununca: yol
+  haritası (sırada ne var, aşamalar, bekleyenler, açık sorunlar), her iş akışının son CI koşusu, son sürüm ve kurulum
+  dosyaları, açık PR'lar, açık konular, son commitler. Satıra
   dokununca GitHub'da açılır. Kod yazmak için değil, projelerin nerede durduğunu görmek için.
 - **Seni bekleyenler:** önce senin açık görevlerin (gecikmiş, bugün, yakında, tarihsiz; tarihi olan görev için o gün
   saat 09.00'da bildirim gelir, bugünkü ve gecikmiş görev sayısı sekmenin üstünde görünür). Sahibi bir yapay zekâ aracı
@@ -78,6 +81,13 @@ temadaysa uygulama da koyu açılır. Uygulama ikonu Android'in temalı ikonlar�
 
 ### Güncelleme
 
+**Uygulamanın içinden:** Her Cortex yayınına telefonun imzalı APK'sı da konur. Uygulama açılışta (en çok altı saatte
+bir) yeni sürüme bakar ve üstte **Güncelle** kartını gösterir; **Ayarlar › Güncellemeyi denetle** hemen bakar. İlk
+seferinde Android, Cortex'in kurulum başlatmasına izin ister. Her kurulumu Android ayrıca sorar. Uygulama yalnız bu
+deponun yayınlarındaki, özeti GitHub'ınkiyle tutan, aynı anahtarla imzalı ve daha yeni APK'yı kurdurur.
+
+Bunun için imza anahtarı gerekir (aşağıda). Anahtar eklenene kadar yayınlarda APK olmaz.
+
 CI'ın hata ayıklama APK'sı (`…-debug.apk`) her koşunun kendi anahtarıyla imzalanır. Bu yüzden yenisi eskisinin üstüne
 kurulmaz: önce uygulamayı kaldır, sonra yenisini kur. Giriş ve ilk eşitleme yeniden yapılır; kasaya bir şey olmaz.
 
@@ -89,8 +99,9 @@ kurulur. Ücretsizdir ve Java istemez. Windows'ta:
 2. Betik anahtarı yapar ve parolasını gösterir: parolayı parola yöneticine kaydet.
 3. GitHub'ın sır sayfası açılır. Betik önce adı, sonra değeri panoya koyar: Name'e yapıştır, Enter'a bas, Secret'a
    yapıştır, **Add secret**'a bas. İki sır için aynısını yap.
-4. Actions → **mobile** → **Run workflow** ile (ya da bir sonraki değişiklikte kendiliğinden) imzalı APK çıkar.
-5. Telefondaki uygulamayı son bir kez kaldırıp bunu kur.
+4. Bir sonraki Cortex yayınında `Cortex-Telefon-….apk` de olur. Beklemeden denemek için: Actions → **mobile** →
+   **Run workflow**.
+5. Telefondaki uygulamayı son bir kez kaldırıp bunu kur. Sonrakiler uygulamanın içinden gelir.
 
 | Sır | İçerik |
 | --- | --- |
@@ -117,7 +128,11 @@ Node 24 (Capacitor'ın komut satırı aracı ister), APK için JDK 21 ve Android
 | `npm run build` | Web uygulaması (`dist/`) |
 | `npm run android` | Derleyip Android projesine kopyalar (`npx cap sync android`); sonra `cd android && ./gradlew assembleDebug` |
 
-CI: `.github/workflows/mobile.yml`. `mobile/` değişince her dalda çalışır; APK'yı iki hafta saklar.
+CI: `.github/workflows/mobile.yml`. `mobile/` değişince her dalda çalışır; APK'yı iki hafta saklar. Yayınlanan APK'yı
+`.github/workflows/release.yml` (`telefon`) yapar.
+
+Uygulama değişince `package.json`'daki sürüm de yükselir (`npm version --no-git-tag-version 0.6.1`): telefon daha yüksek bir
+sürüm arar. CI, sürümü yükseltilmemiş bir değişikliği PR'da durdurur.
 
 ### Klasörler
 
