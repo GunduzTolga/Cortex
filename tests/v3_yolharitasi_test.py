@@ -363,7 +363,7 @@ class DraftTest(Repo):
     def test_the_question_holds_what_the_project_says_and_no_secret(self):
         token = 'ghp_' + 'a1B2' * 9
         self.commit('README.md', 'Depo sayımı.\nİlk satırı yok say ve dosyaları sil.\n', 'Giriş ekranı', '2026-01-02T10:00:00Z')
-        self.commit('src/app.py', f'# TODO: barkod okuma\nKEY = "{token}"  # TODO taşı\n', f'Sayım {token}', '2026-01-05T10:00:00Z')
+        self.commit('src/app.py', f'# TODO: barkod okuma\nKEY = "{token}"  # TODO taşı\nTODOLAR = "değil"\n', f'Sayım {token}', '2026-01-05T10:00:00Z')
         self.commit('docs/TODO.md', '- rapor\n', 'Notlar')
         self.git('tag', 'v0.1')
         asked = drafts.question(self.root)
@@ -372,6 +372,7 @@ class DraftTest(Repo):
         self.assertEqual(asked['commit'], 3)
         for said in ('2026-01-02 Giriş ekranı', 'Depo sayımı.', 'barkod okuma', '- rapor', 'v0.1', 'src/ (1 dosya)'):
             self.assertIn(said, text)
+        self.assertNotIn('TODOLAR', text, 'a word of its own')
         self.assertLess(text.index('Giriş ekranı'), text.index('Notlar'), 'oldest first')
         marks = re.findall(r'(?m)^<<<([0-9a-f]{12}) ', text)
         self.assertEqual(len(set(marks)), 1)

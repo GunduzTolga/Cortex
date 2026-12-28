@@ -159,7 +159,8 @@ def gather(folder) -> dict[str, str]:
         found["Commit'ler (eskiden yeniye)"] = _log(git)
         code, out, _ = git('for-each-ref', '--sort=creatordate', '--format=%(creatordate:short) %(refname:short)', 'refs/tags', timeout=GIT_SN)
         found['Sürümler'] = '\n'.join(out.splitlines()[-25:]) if not code else ''
-        code, out, _ = git('grep', '-nIE', r'\b(TODO|FIXME|XXX)\b', '--', ':!*.lock', ':!*.min.*', ':!*lock.json', timeout=GIT_SN)
+        # Whole words by git's own -w: \b is not in every system's regular expressions, and on a Mac it found nothing.
+        code, out, _ = git('grep', '-nIwE', 'TODO|FIXME|XXX', '--', ':!*.lock', ':!*.min.*', ':!*lock.json', timeout=GIT_SN)
         found["Koddaki TODO'lar"] = '\n'.join(line[:200] for line in out.splitlines()[:TODO_MOST]) if not code else ''
     found['Dosyalar'] = _shape(names or here)
     return {title: text.strip() for title, text in found.items() if text.strip()}
