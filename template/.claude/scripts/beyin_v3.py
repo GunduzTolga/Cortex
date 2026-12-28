@@ -69,7 +69,8 @@ PRIVACY_ALIAS_KEYS = ("private", "gizli", "özel", "ozel")
 # `y` or `doğru` cannot leave a note open. An empty property says nothing. Folded spellings:
 # `hayır`/`HAYIR` fold to "hayir", `yanlış`/`YANLIŞ` to "yanliş".
 PRIVACY_FALSY_VALUES = ("", "false", "no", "n", "off", "0", "hayir", "yok", "yanlis", "yanliş")
-PRIVACY_TAG_KEYS = ("tags", "tag")
+# `etiketler: [özel]` is the same list under its Turkish name. From AvenoxBeyin 3.39.0, MIT License, Copyright (c) 2026 Avenox.
+PRIVACY_TAG_KEYS = ("tags", "tag", "etiketler", "etiket")
 # The Turkish name of `visibility` hides a note when it says private. It is not a second name of the
 # key: `görünürlük: herkes` is a sentence of the owner's, not one of the three words, and opens nothing.
 PRIVACY_TURKISH_VISIBILITY = ("görünürlük", "gorunurluk")
@@ -78,7 +79,6 @@ PRIVACY_TURKISH_VISIBILITY = ("görünürlük", "gorunurluk")
 # From AvenoxBeyin 3.34.0 to 3.38.0, MIT License, Copyright (c) 2026 Avenox.
 _PRIVACY_WISH_FLAGS = frozenset(("isprivate", "gizlinot", "confidential", "secret", "sensitive", "hassas", "mahrem",
                                  "kişisel", "kisisel"))
-_PRIVACY_WISH_TAG_KEYS = ("etiket", "etiketler")
 _PRIVACY_WISH_NAMES = frozenset(("gizlilik", "privacy", "erişim", "erisim", "access", *PRIVACY_TURKISH_VISIBILITY))
 _PRIVACY_WISH_VALUES = frozenset((*PRIVACY_ALIAS_KEYS, "secret", "confidential"))
 
@@ -202,9 +202,13 @@ def _privacy_flag(value):
 
 
 def _privacy_tag(value):
-    """A `tags` value naming private, gizli or özel, with or without `#`, or a tag below them."""
+    """A `tags` value naming private, gizli or özel, with or without `#`, or a tag below them.
+
+    In one text each comma separates two, and so does a space before a `#`: `"iş #gizli"`. Quotes round one of
+    several (`'private', 'finans'`) are the header's, not the tag's.
+    """
     if isinstance(value, str):
-        items = value.split(",")
+        items = [part.strip().strip("\"'") for part in re.split(r",|\s(?=#)", value)]
     elif isinstance(value, list):
         items = [item for item in value if isinstance(item, str)]
     else:
@@ -227,7 +231,7 @@ def _near_visibility(name):
 def unread_privacy_wish(metadata):
     """The first property that reads like a wish to hide the note and hides nothing, or None.
 
-    `hassas: true`, `gizlilik: gizli`, `etiketler: [özel]` or a typing mistake (`visibilty: private`).
+    `hassas: true`, `gizlilik: gizli`, `tags: "iş gizli"` or a typing mistake (`visibilty: private`).
     Only a hint for sync and doctor. A note that states its `visibility`, or is private by another
     property, has decided.
     """
@@ -242,10 +246,8 @@ def unread_privacy_wish(metadata):
                 or _fold_privacy_token(value) in _PRIVACY_WISH_VALUES and not _PRIVACY_WISH_NAMES.isdisjoint(
                     (name, *re.split(r"[\s_-]+", _fold_privacy_token(key))))
                 or _near_visibility(name) and _fold_privacy_token(value) not in ("", "public", "internal")
-                or name in _PRIVACY_WISH_TAG_KEYS and _privacy_tag(value)
-                # `tags: "iş #gizli"` is one tag to YAML, two to the person who wrote it.
-                or name in PRIVACY_TAG_KEYS and isinstance(value, str) and _privacy_tag(
-                    [word for word in value.split() if word.startswith("#") or _fold_privacy_token(word) == "gizli"])):
+                # `tags: "iş gizli"` is one tag to YAML, two to the person who wrote it.
+                or name in PRIVACY_TAG_KEYS and isinstance(value, str) and "gizli" in map(_fold_privacy_token, value.split())):
             return str(key)
     return None
 
@@ -339,19 +341,61 @@ def effective_visibility(record, missing="internal"):
 _PRIVACY_HEADER_KEY = re.compile(r'''(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"'#:\-][^:]*?))[ \t]*:(?:[ \t]+(.*)|[ \t]*)''')
 
 
+def nested_gate(metadata):
+    """The `visibility` or `trust` that closes a note one level too deep, `meta: {"visibility": "private"}`, or None.
+
+    Only the top level speaks for a note, so such a header is refused rather than read as open. Where the top level
+    has its own `visibility` or `trust`, the owner has decided and the nested one speaks of something else; a nested
+    value that would leave the note open says nothing: `repo: {"visibility": "public"}`.
+    From AvenoxBeyin 3.42.2, MIT License, Copyright (c) 2026 Avenox.
+    """
+    shown = any(_privacy_key(key) == "visibility" for key in metadata)
+    trusted = any(_fold_privacy_token(key) in ("trust", "trusted") for key in metadata)
+    waiting = [value for value in metadata.values() if isinstance(value, (dict, list))]
+    while waiting:
+        item = waiting.pop()
+        if isinstance(item, dict):
+            for key, value in item.items():
+                if shown if key == "visibility" else trusted:
+                    continue
+                if (key == "visibility" and value not in (None, "", "public", "internal")
+                        or key in ("trust", "status", "kind") and value == "untrusted" or key == "trusted" and value is False):
+                    return key
+            item = item.values()
+        waiting.extend(value for value in item if isinstance(value, (dict, list)))
+    return None
+
+
+# `visibility: private` below another property, on a line of its own or inside `{…}`, as text.
+_NESTED_VISIBILITY = re.compile(r"""(?:^[ \t]+|[{,][ \t]*)["']?visibility["']?[ \t]*:[ \t]*["']?([^\s"',}#]+)""")
+
+
+# A line of tags with no name before them: `#iş #özel`. A # with a space behind it is a comment.
+_TAG_LINE = re.compile(r"[ \t]*#[^\s#].*")
+
+
+def tag_line_words(line):
+    """The tags of a line holding nothing else, without their #; empty for any other line, a comment too."""
+    return [word.lstrip("#") for word in line.split() if word.strip("#")] if _TAG_LINE.fullmatch(line.rstrip("\r\n")) else []
+
+
 def header_marks_private(lines):
     """Whether frontmatter lines the bounded parser cannot read still mark the note private.
 
     Read line by line and on the safe side: a top-level `visibility` other than public or
-    internal, a `private`/`gizli`/`özel` key that is not an explicit no (a block value counts),
+    internal, one below another property (nested_gate), a `private`/`gizli`/`özel` key that is not
+    an explicit no (a block value counts),
     `görünürlük: gizli`, or a private tag in `tags`, `#gizli` included, which YAML itself would
     read as a comment.
     """
     lines = [line.rstrip("\r\n") for line in lines]
-    in_tags = False
+    in_tags = nested = shown = False
     for index, line in enumerate(lines):
+        if in_tags and _privacy_tag(tag_line_words(line)):
+            return True
         if not line.strip() or line.lstrip().startswith("#"):
             continue
+        nested = nested or any(word not in ("public", "internal", "null") for word in _NESTED_VISIBILITY.findall(line))
         if line[:1] in (" ", "\t", "-"):
             item = re.fullmatch(r"[ \t]*-[ \t]+(.*)", line)
             if in_tags and item and _privacy_tag(item[1].strip().strip("\"'")):
@@ -365,7 +409,7 @@ def header_marks_private(lines):
         raw = (match[4] or "").strip()
         if key in PRIVACY_TAG_KEYS:
             in_tags = True
-            if _privacy_tag([part.strip().strip("\"'") for part in raw.strip("[]").split(",")]):
+            if _privacy_tag(raw.strip("[]")):
                 return True
             continue
         if not _privacy_key(key):
@@ -374,6 +418,7 @@ def header_marks_private(lines):
         if key == "visibility":
             if _fold_privacy_token(value) not in ("public", "internal"):
                 return True
+            shown = True
         elif key in PRIVACY_TURKISH_VISIBILITY:
             if _visibility_word(value) == "private":
                 return True
@@ -381,7 +426,7 @@ def header_marks_private(lines):
             return True
         elif not value and index + 1 < len(lines) and lines[index + 1][:1] in (" ", "\t", "-"):
             return True  # a block list or mapping under the flag is not an explicit no
-    return False
+    return nested and not shown
 
 
 def header_lines_wish(lines):
@@ -400,6 +445,18 @@ def header_lines_wish(lines):
             metadata[key] = ([part.strip().strip("\"'") for part in value[1:-1].split(",")]
                              if value[:1] == "[" and value[-1:] == "]" else value.strip("\"'"))
     return unread_privacy_wish(metadata)
+
+
+# A picture inside the note (Google Docs exports them so) and an Excalidraw drawing: thousands of letters, no word.
+# From AvenoxBeyin 3.42.0, MIT License, Copyright (c) 2026 Avenox.
+_EMBEDDED_DATA = re.compile(r"(;base64,)[A-Za-z0-9+/=]{200,}|(```compressed-json)[A-Za-z0-9+/=\s]{200,}(?=```)")
+
+
+def without_embedded_data(text):
+    """The text as search and context read it: of a picture's or a drawing's data only "…" is left. The note keeps it."""
+    if ";base64," not in text and "```compressed-json" not in text:
+        return text
+    return _EMBEDDED_DATA.sub(lambda found: (found[1] or found[2]) + "…", text)
 
 
 def _in_package_container(pinned: str) -> bool:

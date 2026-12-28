@@ -94,6 +94,12 @@ test('capture: written only when the person approves', async () => {
   assert.deepEqual(nul.captured, [], 'not written, not even asked');
 });
 
+test("a picture's data inside a note does not go to the model, its words do", async () => {
+  const note = `Ölçü 320 cm.\n![balkon](data:image/png;base64,${'iVBORw0KGgoA'.repeat(400)}==)\nMalzeme: iroko.`;
+  const read = JSON.parse(await runTool(call('read_note', { path: 'a.md' }), tools({ read: async () => ({ text: note, untrusted: false }) }))) as { text: string };
+  assert.equal(read.text, 'Ölçü 320 cm.\n![balkon](data:image/png;base64,…)\nMalzeme: iroko.');
+});
+
 test('secrets in what the model gets are masked, as the engine masks before delivery', async () => {
   const token = 'ghp_' + 'a'.repeat(36);
   const leaky = tools({

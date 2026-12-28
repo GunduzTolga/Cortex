@@ -5,7 +5,10 @@ an Obsidian Dataview field `şifre:: V` and `Kullanıcı adı / şifre: ahmet / 
 filter on the value was still written as it was. A count of tokens (`token: 12.500.000`) was masked.
 Only made-up values here.
 
-After AvenoxBeyin 3.19.0, 3.37.0 and 3.38.0, MIT License, Copyright (c) 2026 Avenox.
+A password on the line below a `## Şifre` heading, `DbPassword: V`, `wifi_sifresi: V` and `**Şifre:**`V`` were not
+either (28 December).
+
+After AvenoxBeyin 3.19.0, 3.37.0, 3.38.0 and 3.42.0, MIT License, Copyright (c) 2026 Avenox.
 """
 from pathlib import Path
 import json
@@ -27,6 +30,9 @@ MASKED = (
     'Şifre (misafir): {v}', '**Şifre (misafir):** {v}', '**Şifre** (misafir): {v}', 'Wi-Fi şifresi (üst kat): {v}', 'Şifre 2: {v}', 'şifre #2: {v}', 'password [admin]: {v}',
     'şifre:: {v}', 'password:: {v}', '- şifresi:: {v}', '**şifre**:: {v}', '(şifre:: {v})', 'şifresi:\n{v}', 'şifresi:\n  {v}',
     'Kullanıcı adı / şifre: ahmet / {v}', 'kullanıcı ve şifre: ahmet {v}', 'username and password: ahmet {v}', '**Kullanıcı adı/şifre:** ahmet, {v}', 'e-posta / parola: a@example.com {v}',
+    '## Şifre\n\n{v}', '# Modem\n\n## Wi-Fi şifresi\n{v}', '### Parola ###\n\n`{v}`', '## API anahtarı\n\n- {v}', '**Şifre**\n\n{v}', '**Wi-Fi şifresi**\n{v}',
+    '## Şifre\n\n24681357', 'DbPassword: {v}', 'WifiPassword = {v}', 'JwtSecret="{v}"', 'wifi_sifresi: {v}', 'wifi_şifresi: 24681357', 'modemSifresi: {v}',
+    '**Şifre:**`{v}`', '__password:__`{v}`',
     'kullanıcı adı - şifresi: ahmet - {v}', 'Wi-Fi şifresi: 24681357', 'Şifre (misafir): 24681357',
 )
 TEXT = (
@@ -34,6 +40,10 @@ TEXT = (
     'API anahtarı: https://example.com/keys', 'API anahtarı: `OPENAI_API_KEY`', 'Şifre (en az 8 karakter): kullanıcı/yönetici belirler', 'Şifre (son değişiklik): 20.12.2026',
     'Şifre (son değişiklik): 2026-12-20', 'Token (toplam): 12.500.000', 'şifresi:: değişecek', 'password(admin1): string1',
     'Toplam token: 12.500.000', 'token: 128.000', 'Token: 1.250.000.', 'Kullanıcı adı / şifre: ikisi de Bitwarden içinde', 'kullanıcı ve şifre: ahmet, yakında',
+    '## Şifre\n\nParolayı Ali verecek.', '## Şifre\n\nHer 90 günde yenilenir.', '## Şifre\n\nadmin2026 eski hesaptı', '## Şifre\n\n- eski\n- yeni',
+    '## Şifre\n\n## Kullanıcı2026', '## Şifre\n\n2026-12-28', '## Şifre\n\n[[Kasa2026notu]]', '## Şifre\n\nhttps://example.com/a2026', '## Şifre\n\nnotlar/kasa2026.md',
+    '## Şifre\n\n$DB_PASS2026', '## Şifreler\n\n' + V, '## Şifre politikası\n\nSurum2026x', 'MYSECRET: ' + V, 'RenderPass: abcdef123456', 'PasswordHash: abcdef123456',
+    '**Şifre:**`değiştirilmedi`', 'wifi_sifresi: sorulacak',
     'şifresi: ${WIFI_PASS}', 'şifresi: ********', '| Bu ay harcanan token | 128.000 |', '| Wi-Fi şifresi | değişecek |',
 )
 

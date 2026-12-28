@@ -94,6 +94,8 @@ export function parseNote(text: string): ParsedNote {
   const front: Front = [];
   for (let at = 1; at < end; at += 1) {
     const line = lines[at];
+    // `visibility: private` indented below another property: kept as a nested value, for isPrivate.
+    if (/^\s/.test(line) && nestedPrivate(line)) front.push(['', `{${line.trim()}}`]);
     const found = /^([^\s:#][^:]*?)\s*:(?:\s+(.*))?$/.exec(line);
     if (!found) continue;
     const key = found[1];
@@ -101,10 +103,15 @@ export function parseNote(text: string): ParsedNote {
     if (rest.trim() === '' || rest.trim() === '|' || rest.trim() === '>') {
       // A list on the following lines (`- item`), or an empty value.
       const items: FrontValue[] = [];
-      while (at + 1 < end && /^\s*-\s+/.test(lines[at + 1])) {
+      const below: string[] = [];
+      const tags = TAG_KEYS.includes(foldToken(key));
+      while (at + 1 < end && (/^\s*-\s+/.test(lines[at + 1]) || (tags && /^\s*(#|$)/.test(lines[at + 1])))) {
         at += 1;
-        items.push(scalar(lines[at].replace(/^\s*-\s+/, '')));
+        // `#iş #özel` on a line of its own: a comment to YAML, tags to the person who wrote it. Read only where it hides the note.
+        if (/^\s*#[^\s#]/.test(lines[at])) below.push(...lines[at].trim().split(/\s+/));
+        else if (/^\s*-/.test(lines[at])) items.push(scalar(lines[at].replace(/^\s*-\s+/, '')));
       }
+      if (tagMarks(below)) items.push(...below);
       front.push([key, items.length ? items : '']);
       continue;
     }
@@ -141,7 +148,7 @@ const VISIBILITIES = ['public', 'internal', 'private'];
 // An explicit no; anything else on a private/gizli/özel flag keeps the note private (fail closed). As folded: `hayır` is
 // "hayir", `yanlış` is "yanliş" (the engine's PRIVACY_FALSY_VALUES).
 const PRIVACY_FALSY = ['', 'false', 'no', 'n', 'off', '0', 'hayir', 'yok', 'yanlis', 'yanliş'];
-const TAG_KEYS = ['tags', 'tag'];
+const TAG_KEYS = ['tags', 'tag', 'etiketler', 'etiket'];
 
 const flagOn = (value: FrontValue): boolean => {
   if (value === null || value === false) return false;
@@ -151,24 +158,35 @@ const flagOn = (value: FrontValue): boolean => {
   return true;
 };
 
+/** In one text a comma separates two tags, and so does a space before a `#`; quotes round one of several are not the tag's. */
 const tagMarks = (value: FrontValue): boolean => {
-  const items = typeof value === 'string' ? value.split(',') : Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+  const items = typeof value === 'string' ? value.split(/,|\s(?=#)/).map((part) => part.trim().replace(/^["']+|["']+$/g, '')) : Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
   return items.some((item) => {
     const token = foldToken(item.trim().replace(/^#+/, ''));
     return PRIVACY_ALIAS_KEYS.includes(token.split('/', 1)[0]);
   });
 };
 
+/** A `visibility` other than public or internal below another property, or inside `{…}` (beyin_v3 nested_gate). */
+const nestedPrivate = (text: string): boolean =>
+  [...text.matchAll(/(?:^\s+|[{,]\s*)["']?visibility["']?\s*:\s*["']?([^\s"',}#]+)/g)].some((found) => !['public', 'internal', 'null'].includes(found[1]));
+
+const nestedIn = (value: FrontValue): boolean =>
+  Array.isArray(value) ? value.some(nestedIn) : typeof value === 'string' && value.startsWith('{') && nestedPrivate(value);
+
 /**
  * Whether a note is private, by the engine's fail-closed rule (beyin_v3 effective_visibility, from AvenoxBeyin 3.19,
- * #963, and 3.37), key for key: a `visibility` (in any case) that is not the text public or internal, two visibility
+ * #963, 3.37 and 3.42), key for key: a `visibility` (in any case) that is not the text public or internal, two visibility
  * keys that disagree, a `private`/`gizli`/`özel` flag that is not an explicit no, `görünürlük: gizli`, or a
- * private/gizli/özel tag (`private`, `#gizli`, `private/finans`). A private note never reaches the phone: not its text,
+ * private/gizli/özel tag (`private`, `#gizli`, `private/finans`), or a `visibility: private` inside another property
+ * where the note says none of its own. A private note never reaches the phone: not its text,
  * not its title.
  */
 export function isPrivate(front: Front): boolean {
   const visibilities: Array<string | null> = [];
+  let nested = false;
   for (const [key, value] of front) {
+    nested ||= nestedIn(value);
     const name = foldToken(key);
     if (name === 'visibility') {
       const folded = foldToken(value);
@@ -182,7 +200,7 @@ export function isPrivate(front: Front): boolean {
     }
   }
   if (visibilities.includes(null) || new Set(visibilities).size > 1) return true;
-  return visibilities[0] === 'private';
+  return visibilities.length ? visibilities[0] === 'private' : nested;
 }
 
 /**

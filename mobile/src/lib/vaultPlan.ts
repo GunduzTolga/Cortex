@@ -17,9 +17,10 @@ export interface Kept {
 /**
  * How notes' headers are read; a new number has the notes already on the phone read again (`reread`). 2: a header
  * written as JSON (22 December: every finished task had shown as open, and a private note written so was kept). 3: the
- * Turkish words for private (`özel: true`, `görünürlük: gizli`): a note marked so was kept with its text.
+ * Turkish words for private (`özel: true`, `görünürlük: gizli`): a note marked so was kept with its text. 4: `etiketler:
+ * [özel]`, `#özel` on a line of its own, tags in quotes side by side, and `visibility: private` inside another property.
  */
-export const READER = 3;
+export const READER = 4;
 
 /** What the phone keeps of a note besides its text. */
 export function keptOf(path: string, sha: string, text: string): Kept {

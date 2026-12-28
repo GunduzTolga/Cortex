@@ -77,6 +77,25 @@ test('a note saved with a BOM (Notepad, PowerShell 5.1) keeps its frontmatter, s
   assert.equal(frontText(parsed.front, 'title'), 'Banka');
 });
 
+test('the spellings the engine reads since 1.0.84 hide the note on the phone too', () => {
+  // The engine's own list (tests/v3_privacy_spellings_test.py): a note it hides must not be on the phone.
+  for (const line of ['etiketler: [özel]', 'Etiketler: [iş, Gizli]', 'etiket: gizli', 'etiketler:\n  - özel/aile', 'etiketler: #iş #özel',
+    "tags: 'private', 'finans'", 'tags: "finans", "gizli"', 'tags: "iş #gizli"', 'tags:\n#iş #özel', 'tags:\n  #iş #özel', 'tags:\n#iş\n#özel',
+    'tags:\n  - iş\n#özel', 'tags:\n\n  #gizli', 'title: Zirkon\netiketler:\n#özel\nproje: x',
+    'meta: {"visibility": "private"}', 'meta: {"a": {"visibility": "gizli"}}', 'meta:\n  visibility: private', 'meta: [{"visibility": "private"}]']) {
+    assert.equal(isPrivate(front(line)), true, line);
+  }
+  for (const line of ['etiketler: [iş, özellik]', 'tags:\n# özel olanlar aşağıda\n  - iş', 'tags:\n#iş #ev', 'etiketler:', "tags: 'iş', 'ev'",
+    'repo: {"name": "x", "private": true}', 'repo: {"name": "x", "visibility": "public"}', 'repo:\n  visibility: public',
+    'visibility: internal\nrepo: {"visibility": "private"}', 'repo:\n  visibility: private\nvisibility: public']) {
+    assert.equal(isPrivate(front(line)), false, line);
+  }
+  assert.equal(isPrivate(parseNote('---\n{"meta": {"visibility": "private"}}\n---\nmetin').front), true);
+  assert.equal(isPrivate(parseNote('---\n{"etiketler": ["özel"]}\n---\nmetin').front), true);
+  // What follows the tags is still read: a comment among them ends nothing.
+  assert.deepEqual(parseNote('---\ntags:\n#iş #ev\ntitle: Pano\n---\nx').front, [['tags', ''], ['title', 'Pano']]);
+});
+
 test('private by a private/gizli tag', () => {
   assert.equal(isPrivate(front('tags: [proje, gizli]')), true);
   assert.equal(isPrivate(front('tags:\n  - "#private"')), true);
@@ -119,7 +138,8 @@ test('a private note written as JSON is private: its visibility, a flag, a tag, 
   assert.equal(hidden('{"visibility": "internal", '), true, 'not JSON: who may see it is not known');
   assert.equal(hidden('{"visibility": {"a": 1}}'), true);
   assert.equal(hidden('{"visibility": "internal", "note": "visibility: private"}'), false);
-  assert.equal(hidden('{"sources": [{"visibility": "private"}]}'), false, 'another note’s, not its own');
+  assert.equal(hidden('{"visibility": "internal", "sources": [{"visibility": "private"}]}'), false, 'another note’s, not its own');
+  assert.equal(hidden('{"sources": [{"visibility": "private"}]}'), true, 'it says none of its own: whose it is is not known');
 });
 
 test('outside content written as JSON is marked', () => {

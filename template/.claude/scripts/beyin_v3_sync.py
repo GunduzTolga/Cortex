@@ -272,6 +272,7 @@ def _parse_yaml_value(value):
 # stays excluded with a warning, as before nested mappings were read (#179).
 GATE_KEYS = ('visibility', 'trust', 'trusted', 'remote_allowed')
 COMMA_LIST_KEYS = ('tags', 'aliases')
+_NOT_APPLIED = 'nested {} is not applied; move it to top-level frontmatter'
 # Where a record keeps the name of a property that looks like a wish to hide the note and hides nothing.
 PRIVACY_HINT_KEY = 'privacy_hint'
 
@@ -282,7 +283,7 @@ def _mapping_value(sub_key, value):
     if isinstance(parsed, dict):
         raise ValueError('unsupported YAML metadata; use JSON frontmatter')
     if sub_key in GATE_KEYS or (sub_key in ('status', 'kind') and parsed == 'untrusted'):
-        raise ValueError(f'nested {sub_key} is not applied; move it to top-level frontmatter')
+        raise ValueError(_NOT_APPLIED.format(sub_key))
     return parsed
 
 
@@ -323,7 +324,7 @@ def _frontmatter(text):
 
 
 # From AvenoxBeyin 3.19.0 (#963), MIT License, Copyright (c) 2026 Avenox.
-from beyin_v3 import _fold, _remote_key, effective_visibility, header_lines_wish, header_marks_private, normalize_privacy_metadata, normalize_trust_metadata, unread_privacy_wish  # noqa: E402
+from beyin_v3 import PRIVACY_TAG_KEYS, _fold, _privacy_key, _privacy_tag, _remote_key, effective_visibility, header_lines_wish, header_marks_private, nested_gate, normalize_privacy_metadata, normalize_trust_metadata, tag_line_words, unread_privacy_wish, without_embedded_data  # noqa: E402
 
 
 def parse(text):
@@ -338,6 +339,8 @@ def parse(text):
     """
     pairs = []
     metadata, body = _parse_frontmatter(text, pairs)
+    if gate := nested_gate(metadata):
+        raise ValueError(_NOT_APPLIED.format(gate))
     metadata = _typed_fields(metadata)
     if _nested_remote_no(metadata):
         metadata['remote_allowed'] = False
@@ -395,6 +398,8 @@ UNSUPPORTED = 'unsupported YAML metadata; use JSON frontmatter'
 _LINK = r'\[\[[^\[\]\n]+\]\]'
 _LINKS = re.compile(rf'{_LINK}(?:[ \t]*,[ \t]*{_LINK})*')
 _COMMENT = re.compile(r'(?:^|[ \t])#(?:[ \t]|$).*')
+# `tags: 'iş', 'ev'`: a list whose brackets were forgotten.
+_QUOTED_TAGS = re.compile(r'''(?:"[^"\\]*"|'[^']*')(?:[ \t]*,[ \t]*(?:"[^"\\]*"|'[^']*'))+''')
 _BLOCK_START = re.compile(r'([|>])[-+]?(?:[ \t]+#.*)?')
 # A property name with an emoji, brackets or a slash in it (`📅 tarih`, `Fiyat (TL)`, `km/saat`); also a
 # decomposed `özet`, as text pasted from a macOS file name holds it.
@@ -487,15 +492,20 @@ def _yaml_header(header_lines):
                 raise ValueError(f'unsupported YAML metadata: line {at + 2} repeats the property of line '
                                  f'{lines[key] + 2}; keep the right one')
             lines[key], value = at, match[4]
-            tags = _bare_tags(value) if key.lower() in ('tags', 'tag') else None
+            is_tags = _privacy_key(key) in PRIVACY_TAG_KEYS
+            tags = _bare_tags(value) if is_tags else None
             if not value.strip():
                 # Obsidian writes empty properties as `key:` and lists as indented `- item` blocks;
                 # PyYAML and other tools write the `- item` lines at the key's own column.
                 # Single-level nested mapping (e.g. Claude Code auto-memory `metadata:`) writes indented `key: val` lines.
-                items, mapping = [], {}
+                items, mapping, below = [], {}, []
                 indent, mode = None, None
                 while index < len(header_lines):
                     cur = header_lines[index]
+                    if is_tags and mode != 'mapping' and (not cur.strip() or cur.lstrip().startswith('#')):
+                        below += tag_line_words(cur)
+                        index += 1
+                        continue
                     if not cur.startswith((' ', '\t')) and not (
                             mode in (None, 'list') and indent in (None, '') and re.fullmatch(r'-[ ]+(.+)', cur)):
                         break
@@ -514,15 +524,22 @@ def _yaml_header(header_lines):
                     elif re.fullmatch(_LINK, item):
                         items.append(item)
                         new = True
-                    elif key.lower() in ('tags', 'tag') and re.fullmatch(r'#[^\s#,\[\]{}"\']+', item):
+                    elif is_tags and re.fullmatch(r'#[^\s#,\[\]{}"\']+', item):
                         items.append(item[1:])
                         new = True
                     else:
                         items.append(_yaml_scalar(item))
                     index += 1
+                if _privacy_tag(below):
+                    # `tags:` and `#iş #özel` below it: a comment to YAML, tags to the person who wrote them. Only a
+                    # line that hides the note is read so. From AvenoxBeyin 3.40.0, MIT License, Copyright (c) 2026 Avenox.
+                    items, mode = [*items, *below], 'list'
                 metadata[key] = {'list': items, 'mapping': mapping, None: None}[mode]
             elif tags is not None:
                 metadata[key], new = tags, new or value.startswith('#')
+            elif is_tags and _QUOTED_TAGS.fullmatch(value.strip()):
+                metadata[key] = [item[1:-1] for item in re.findall(r'''"[^"]*"|'[^']*\'''', value)]
+                new = new or value[0] == '"'  # in single quotes it was read before, as one odd text
             elif '[[' in value and (links := _LINKS.fullmatch(_COMMENT.sub('', value).strip())):
                 metadata[key] = links[0]
                 new = new or not links[0][2:-2].strip().isdigit()  # JSON read [[2024]] as a number in two lists
@@ -538,7 +555,7 @@ def _yaml_header(header_lines):
                     if value[0] != '[':
                         raise
                     parsed, new = _yaml_sequence(value.rstrip(), bare=True), True
-                    if key.lower() in ('tags', 'tag'):
+                    if is_tags:
                         parsed = [item.lstrip('#') for item in parsed]
                 # Obsidian reads an unquoted `tags: a, b` or `aliases: a, b` as a list. Other keys keep
                 # their text: `title: Merhaba, dunya` or `project: Acme, Inc` stay one string, and a
@@ -1340,7 +1357,7 @@ class SyncEngine:
                         raise ValueError('task has embedded frontmatter; reconcile metadata and body explicitly')
                     if metadata.get('kind') == 'receipt' or metadata.get('generated') is True:
                         continue
-                    record = dict(metadata, source=relative, text=body)
+                    record = dict(metadata, source=relative, text=without_embedded_data(body))
                     if record.get('id') is None:  # missing, or a property nobody filled in
                         record['id'] = 'md-' + _hash(relative)[:24]
                     if record.get('kind') is None:

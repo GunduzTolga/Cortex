@@ -48,6 +48,11 @@ Durum: sürüyor
 - [x] Tarayıcı açıkken sohbetin sığması (2026-12-26)
 - [ ] Kullanıcının kendi modeliyle deneme: "tarayıcıyı aç, … ara" (bekliyor: Windows'ta deneme)
 
+## 8. Avenox 3.39–3.42.2'den alınanlar
+- [x] Gizlilik yazımları, parola süzgeci ve gömülü resimler, 1.0.84 (2026-12-28)
+- [ ] Yeni arama, 1.0.85: gereksiz not getirme %49'dan %10'un altına, aynı sınavla ölçülerek
+- [ ] Telefonda `şifre: …` satırlarının da maskelenmesi
+
 ## Sonra
 - [ ] Toplantı başlayınca kendiliğinden önermek
 - [ ] Sesle yazmada kasadaki özel adları tanımak
@@ -71,6 +76,9 @@ Durum: sürüyor
 - [x] Tarayıcı araçları OpenCode'a verilmemişti ve uygulama bunu söylemiyordu (mantık, 2026-12-26) → önlem: OpenCode'a verildi; testi eklentiyi gerçekten yükleyip adım attırıyor
 - [x] Pyn "açtım" diyor ama tarayıcı görünmüyor: pencere, tarayıcı bir kez elle açılmadan dinlemiyordu (hata, 2026-12-26) → önlem: ekran testi tarayıcıyı Pyn'in açtığı anı deniyor
 - [x] 1.0.82'de OpenCode, Cortex'e girilen anahtar yerine kendi sakladığı eskisini kullanıyor: tarayıcı eklentisinin ayarı anahtarınkinin üstüne yazılıyordu (hata, 2026-12-27) → önlem: OpenCode'un başladığı ayarda anahtar, eklenti ve tarayıcıyı birlikte arayan test
+- [x] `etiketler: [özel]`, `tags:` altındaki `#özel` satırı ve iç içe `visibility: private` notu gizlemiyor (hata, 2026-12-28) → önlem: motor ve telefon aynı yazım listesiyle sınanıyor
+- [x] `## Şifre` başlığının altındaki parola ve `DbPassword:` süzgeçten geçiyor (hata, 2026-12-28) → önlem: gizlenmesi ve kalması gerekenler testte yan yana
+- [x] Avenox'un yeni süzgeci olduğu gibi alınsaydı tablodaki parolalar açığa çıkacaktı (mantık, 2026-12-28) → önlem: taşınan kod önce bizim testlerimizden geçiyor
 
 ## Yapmayacaklarımız
 - Jira gibi pano, sprint ve Gantt: tek kişi için doldurması yük olur.
