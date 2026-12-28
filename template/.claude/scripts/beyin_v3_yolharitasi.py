@@ -39,6 +39,7 @@ WONT = {'yapmayacaklarimiz', 'yapilmayacaklar', 'yapmayacagiz', 'kapsam disi', "
 TOLD = {'su an': 'simdi', 'guncel durum': 'simdi', 'su anki durum': 'simdi', 'current state': 'simdi', 'where it stands': 'simdi',
         'surumler': 'surumler', 'surum gecmisi': 'surumler', 'releases': 'surumler', 'release history': 'surumler', 'versions': 'surumler'}
 NOW_MOST, RELEASE_MOST, RELEASES_MOST = 700, 300, 5
+RELEASE_DAY = re.compile(r'\s*\((20\d\d-\d\d-\d\d)\)')
 KINDS = {'hata': 'hata', 'bug': 'hata', 'error': 'hata', 'mantik': 'mantik', 'mantiksizlik': 'mantik', 'logic': 'mantik',
          'karar': 'karar', 'decision': 'karar'}
 STATES = {'suruyor': 'suruyor', 'devam ediyor': 'suruyor', 'aktif': 'suruyor', 'active': 'suruyor', 'in progress': 'suruyor',
@@ -47,7 +48,8 @@ STATES = {'suruyor': 'suruyor', 'devam ediyor': 'suruyor', 'aktif': 'suruyor', '
           'birakildi': 'birakildi', 'iptal': 'birakildi', 'dropped': 'birakildi', 'abandoned': 'birakildi'}
 
 ITEM = re.compile(r'^([ \t]*)(?:[-*+]|\d{1,3}[.)])[ \t]+\[([^\]\n])\][ \t]+(\S.*)$')
-BULLET = re.compile(r'^[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+(\S.*)$')
+BULLET = re.compile(r'^[ \t]*[-*+][ \t]+(?:\[[^\]\n]\][ \t]+)?(\S.*)$')
+RULED = re.compile(r'^[ \t]*([-*_])[ \t]*(?:\1[ \t]*){2,}$')
 HEADING = re.compile(r'^ {0,3}(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$')
 FENCE = re.compile(r'^\s*(`{3,}|~{3,})(.*)$')
 FIELD = re.compile(r'^\s*(?:[-*+]\s+)?\**(hedef|durum|goal|status)\**\s*:\**\s*(\S.*)$', re.I)
@@ -65,7 +67,7 @@ Her projenin tek bilgi ve plan dosyası vardır: kökündeki `YOL-HARITASI.md` (
 - Projeye başlarken bütün depoyu değil önce onu oku, koda oradan git. Yoksa oluştur: `# Yol haritası: Ad`, `Hedef:` (bitince ne olacak, tek cümle), `Durum: sürüyor`, aşamalar `## 1. İlk sürüm` gibi başlık, işler `- [ ]` satırı. Tek adımlık küçük iş için dosya açma. Projede önceden yapılmış iş varsa yapılanları koddan ve commit geçmişinden çıkarıp işaretli yaz.
 - Üstte `## Şu an` (en çok 6 cümle: nerede çalışıyor, güncel kod hangi dalda, ne denenmedi; eskisinin üstüne yazılır) ve `## Nerede ne var` (hangi klasör ne işe yarar, test ve yayın komutu) durur. Altta `## Kararlar` (karar, nedeni, tarihi) ve `## Dersler` (yalnız bir sonraki oturumun kararını değiştirecek bilgi).
 - **Sürüm çıkarken** dosya sürümün kendi commit'inde yenilenir; yenilenmeden sürüm çıkmış sayılmaz. `## Sürümler`in başına `- 1.4 (YYYY-AA-GG): kullanan için ne değişti, nereden alınır` yazılır, son 5 sürüm kalır; `Şu an` yenilenir, biten maddeler işaretlenir. Ana dal o sürümün gerisinde kalmaz: birleştirme onay istiyorsa sor, çünkü başka bir oturum ve Cortex yalnız ana dalı görür.
-- Dosya harita olarak kalır, arşiv değil: 8.000 karakteri geçerse eskiyen satırları sil, biten aşamayı tek satıra indir (geçmişi git tutar). Zamanlı ya da yalnız dosya için iş yapma; yenileme, işin commit'iyle olur. Dosya kodla çelişirse kod doğrudur, dosyayı düzelt.
+- Dosya harita olarak kalır, arşiv değil: 8.000 karakteri geçerse önce kapanmış sorunları, eskiyen karar ve dersleri sil, uzun maddeleri kısalt (geçmişi git tutar). Zamanlı ya da yalnız dosya için iş yapma; yenileme, işin commit'iyle olur. Dosya kodla çelişirse kod doğrudur, dosyayı düzelt. Parola, anahtar, kişi ve müşteri bilgisi yazma.
 - Maddeyi ancak çalıştığını deneyip gördükten sonra işaretle: `- [x] … (YYYY-AA-GG)`. İşaret, işin kendisiyle aynı commit'e girer.
 - Yeni iş çıkarsa ilgili aşamaya yaz. Şimdi yapılmayacaksa `## Sonra` altına. Yapılmamasına karar verilen `## Yapmayacaklarımız` altına, nedeniyle. İkinci bir plan, durum, devir ya da TODO dosyası açma.
 - Birini bekleyen maddenin sonuna `(bekliyor: kim ya da ne)` yaz.
@@ -79,7 +81,7 @@ Every project has one file of what it is and what is planned, at its root: `ROAD
 - Read it first, not the whole repository, and go to the code from there. If there is none, make it: `# Roadmap: Name`, `Goal:` (one sentence), `Status: active`, phases as `## 1. First release` headings, work as `- [ ]` lines. Not for a single small step. Where work was done before, find it in the code and the commit history and write it ticked.
 - At the top `## Current state` (six sentences at most: where it runs, which branch holds the newest code, what was not tried; written over, not added to) and `## What is where` (which folder does what, the commands that test and release). At the end `## Decisions` (what, why, when) and `## Lessons` (only what would change the next session's choice).
 - **With a release** the file is brought up to date in the release's own commit; without that the release is not out. `- 1.4 (YYYY-MM-DD): what changed for the user, where to get it` goes on top of `## Releases`, the last 5 stay; `Current state` is rewritten, finished lines are ticked. The main branch does not stay behind that release: ask where a merge needs a yes, since another session and Cortex see the main branch alone.
-- It stays a map, not an archive: past 8,000 characters take out what is outdated and fold a finished phase into one line (git keeps the past). No scheduled work and no work for the file's sake; it changes with the commit of the work. Where it contradicts the code, the code is right: correct the file.
+- It stays a map, not an archive: past 8,000 characters take out closed problems and outdated decisions and lessons first, then shorten long lines (git keeps the past). No scheduled work and no work for the file's sake; it changes with the commit of the work. Where it contradicts the code, the code is right: correct the file. No passwords, keys, or details of people and customers.
 - Tick a line only after seeing it work: `- [x] … (YYYY-MM-DD)`, in the same commit as the work.
 - New work goes under its phase; what is not for now under `## Later`; what was decided against under `## Out of scope`, with why. No second plan, status, handover or TODO file.
 - End a line that waits on someone with `(waiting: who or what)`.
@@ -154,7 +156,8 @@ def fold(text: str) -> str:
 
 
 def _name(title: str) -> str:
-    return re.sub(r"^[^\w]*(?:\d+[.)]?\s*)?|[^\w']+$", '', fold(title))
+    # A digit drawn as a key (1️⃣) carries two marks that `fold` leaves and the phone takes out.
+    return re.sub(r"^[^\w]*(?:\d+[.)]?\s*)?|[^\w']+$", '', fold(re.sub('[\ufe0f\u20e3]', '', str(title))))
 
 
 def section_of(title: str) -> str:
@@ -239,25 +242,43 @@ def _item(mark: str, text: str, number: int, problem: bool) -> dict:
     return item
 
 
+def _release(plan: dict, text: str) -> None:
+    """One release told in the plan: its words, and its day where one stands in brackets."""
+    if len(plan['surumler']) >= RELEASES_MOST:
+        return
+    day = RELEASE_DAY.search(text)
+    words = ' '.join((text[:day.start()] + text[day.end():]).split()) if day else text
+    if words:
+        plan['surumler'].append({'metin': _short(words, RELEASE_MOST), 'tarih': day.group(1) if day else ''})
+
+
 def parse(text: str) -> dict:
     """The plan in the file's text. Never raises: what is not a plan has no phase and no share."""
-    plan = {'ad': '', 'hedef': '', 'durum': '', 'asamalar': [], 'sonra': [], 'sorunlar': [], 'yok': [], 'simdi': '', 'surumler': []}
-    phase, kind, last, told, now = None, 'asama', None, '', []
+    plan = {'ad': '', 'hedef': '', 'durum': '', 'asamalar': [], 'sonra': [], 'sorunlar': [], 'yok': [], 'simdi': '', 'surumler': [], 'yazi': False}
+    phase, kind, last, about, inside, headed, now = None, 'asama', None, '', False, False, []
     for number, line in visible_lines(text.lstrip('\ufeff')):
         heading = HEADING.match(line)
         if heading:
             level, title = len(heading.group(1)), _plain(heading.group(2))
+            headed = headed or level > 1
             last = None
             if level == 1 and not plan['ad'] and not plan['asamalar']:
                 plan['ad'] = re.sub(r'^(?:yol haritası|yol haritasi|roadmap)\s*[:\-–—]\s*', '', title, flags=re.I) or title
                 continue
             if level <= 2:
-                kind, told = section_of(title), TOLD.get(_name(title), '')
+                kind, about, inside = section_of(title), TOLD.get(_name(title), ''), False
                 phase = {'ad': title, 'maddeler': []} if kind == 'asama' else None
                 if phase:
                     plan['asamalar'].append(phase)
+            elif about == 'surumler':
+                _release(plan, title)  # "### 1.4" with what changed in lines under it: the heading is the release
+                inside = True
             continue  # a deeper heading only orders the lines of the part it is in
-        found = ITEM.match(line)
+        found, bullet = ITEM.match(line), BULLET.match(line) if about else None
+        if about == 'surumler' and bullet and not inside and not line[:1].isspace():
+            _release(plan, _plain(bullet.group(1)))
+        elif about == 'simdi' and line.strip() and not RULED.match(line):
+            now.append(_plain(bullet.group(1) if bullet else line))
         if not found:
             field = FIELD.match(line) if not plan['asamalar'] and kind == 'asama' else None
             if field:
@@ -266,13 +287,8 @@ def parse(text: str) -> dict:
                     plan['hedef'] = plan['hedef'] or value
                 else:
                     plan['durum'] = plan['durum'] or STATES.get(fold(value).rstrip('.'), '')
-            bullet = BULLET.match(line) if told else None
-            if told == 'simdi' and line.strip():
-                now.append(_plain(bullet.group(1) if bullet else line))
-            elif told == 'surumler' and bullet and not line[:1].isspace() and len(plan['surumler']) < RELEASES_MOST:
-                given = _item(' ', bullet.group(1), number, False)
-                words = re.sub(r' +(?=[:,;.])', '', given['metin'])  # the day taken out of "1.4 (2026-12-20): …"
-                plan['surumler'].append({'metin': _short(words, RELEASE_MOST), 'tarih': given.get('tarih', '')})
+            if line.strip() and headed and not RULED.match(line):
+                plan['yazi'] = True
             if line.strip() and not line[:1].isspace():
                 last = None
             continue
@@ -500,7 +516,9 @@ def create(folder, title: str = '', goal: str = '', lang: str = 'tr', text: str 
 
 
 def has_work(plan: dict | None) -> bool:
-    return bool(plan and (plan['toplam'] or plan['sonra'] or plan['sorunlar'] or plan['yok']))
+    """Whether something of the person's stands in it: a line of work, or words under a heading (where it stands, a
+    decision, a lesson), which a draft would take away."""
+    return bool(plan and (plan['toplam'] or plan['sonra'] or plan['sorunlar'] or plan['yok'] or plan['yazi']))
 
 
 def rule_files(client: str = '', folder=None) -> list[Path]:
@@ -606,6 +624,15 @@ def rule(path: Path, on: bool | None = None, lang: str = 'tr') -> dict:
     return {'dosya': str(path), 'kural': 'yok', 'degisti': True}
 
 
+def without_secrets(plan: dict, state=None) -> dict:
+    """The plan with no secret left in the words that are told whole, to a screen or to a model."""
+    if not (plan['simdi'] or plan['surumler']):
+        return plan
+    from beyin_v3_gunluk import masked
+    state = state or Path(__file__).parent / 'yok'  # run by itself, with no vault: no patterns of the person's own
+    return {**plan, 'simdi': masked(plan['simdi'], state), 'surumler': [{**one, 'metin': masked(one['metin'], state)} for one in plan['surumler']]}
+
+
 def told(plan: dict) -> list[str]:
     """Where the project stands and its last releases, as lines."""
     lines = ['Şu an: ' + plan['simdi']] if plan['simdi'] else []
@@ -680,6 +707,7 @@ def main(argv=None, vault=None, state=None) -> int:
             result, text = {'ok': True, 'dosyalar': done}, '\n'.join(f"{one['dosya']}: {word[one['kural']]}" for one in done)
         else:
             plan = read(args.klasor)
+            plan = plan and without_secrets(plan, state)
             result = {'ok': True, 'var': plan is not None, **(plan or {})}
             text = human(plan) if plan else 'Bu klasörde yol haritası yok. Kurmak için: beyin.py yol-haritasi kur --hedef "…"'
     except (PlanError, OSError) as error:

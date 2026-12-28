@@ -75,7 +75,9 @@ const STATES: Record<string, Roadmap['state']> = {
 const MARKS: Record<string, State> = { x: 'done', X: 'done', '-': 'dropped', '/': 'active', '~': 'active' };
 
 const ITEM = /^([ \t]*)(?:[-*+]|\d{1,3}[.)])[ \t]+\[([^\]\n])\][ \t]+(\S.*)$/u;
-const BULLET = /^[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+(\S.*)$/;
+const BULLET = /^[ \t]*[-*+][ \t]+(?:\[[^\]\n]\][ \t]+)?(\S.*)$/;
+const RULED = /^[ \t]*([-*_])[ \t]*(?:\1[ \t]*){2,}$/;
+const RELEASE_DAY = /\s*\((20\d\d-\d\d-\d\d)\)/;
 const HEADING = /^ {0,3}(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$/;
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 const FIELD = /^\s*(?:[-*+]\s+)?\**(hedef|durum|goal|status)\**\s*:\**\s*(\S.*)$/i;
@@ -192,8 +194,15 @@ function readItem(mark: string, raw: string, problem: boolean): Item {
 /** The plan in the file's text. What is not a plan has no phase and no share. */
 export function parseRoadmap(text: string): Roadmap {
   const plan: Roadmap = { name: '', goal: '', state: '', phases: [], later: [], problems: [], done: 0, total: 0, percent: null, next: '', waiting: [], now: '', releases: [] };
-  let told: 'now' | 'releases' | undefined;
+  let about: 'now' | 'releases' | undefined;
+  let inside = false;
   const now: string[] = [];
+  const release = (text: string) => {
+    if (plan.releases.length >= RELEASES_MOST) return;
+    const day = RELEASE_DAY.exec(text);
+    const said = day ? words(text.slice(0, day.index) + text.slice(day.index + day[0].length)) : text;
+    if (said) plan.releases.push({ text: short(said, RELEASE_MOST), ...(day ? { day: day[1] } : {}) });
+  };
   let phase: Phase | null = null;
   let kind: ReturnType<typeof sectionOf> = 'phase';
   let last: { indent: number; item: Item } | null = null;
@@ -208,12 +217,19 @@ export function parseRoadmap(text: string): Roadmap {
       }
       if (heading[1].length <= 2) {
         kind = sectionOf(title);
-        told = TOLD.get(nameOf(title));
+        about = TOLD.get(nameOf(title));
+        inside = false;
         phase = kind === 'phase' ? { name: title, items: [], done: 0, total: 0 } : null;
         if (phase) plan.phases.push(phase);
+      } else if (about === 'releases') {
+        release(title); // "### 1.4" with what changed in lines under it: the heading is the release
+        inside = true;
       }
       continue; // a deeper heading only orders the lines of the part it is in
     }
+    const bullet = about ? BULLET.exec(line) : null;
+    if (about === 'releases' && bullet && !inside && !/^\s/.test(line)) release(plain(bullet[1]));
+    else if (about === 'now' && line.trim() && !RULED.test(line)) now.push(plain(bullet ? bullet[1] : line));
     const found = ITEM.exec(line);
     if (!found) {
       const field = !plan.phases.length && kind === 'phase' ? FIELD.exec(line) : null;
@@ -221,13 +237,6 @@ export function parseRoadmap(text: string): Roadmap {
         const value = plain(field[2]);
         if (['hedef', 'goal'].includes(fold(field[1]))) plan.goal ||= value;
         else plan.state ||= STATES[fold(value).replace(/\.+$/, '')] ?? '';
-      }
-      const bullet = told ? BULLET.exec(line) : null;
-      if (told === 'now' && line.trim()) now.push(plain(bullet ? bullet[1] : line));
-      else if (told === 'releases' && bullet && !/^\s/.test(line) && plan.releases.length < RELEASES_MOST) {
-        const given = readItem(' ', bullet[1], false);
-        // The day taken out of "1.4 (2026-12-20): …" leaves a space before the colon.
-        plan.releases.push({ text: short(given.text.replace(/ +(?=[:,;.])/g, ''), RELEASE_MOST), ...(given.day ? { day: given.day } : {}) });
       }
       if (line.trim() && !/^\s/.test(line)) last = null;
       continue;

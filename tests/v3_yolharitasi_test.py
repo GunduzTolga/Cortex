@@ -104,6 +104,19 @@ class ParseTest(unittest.TestCase):
         # A plan that ticked its releases, or that calls a phase "Now", is counted as it always was.
         self.assertEqual(yol.parse('## Now\n- [ ] a\n\n## Releases\n- [x] 1.0\n')['toplam'], 2)
 
+    def test_a_release_is_one_line_however_it_is_written(self):
+        said = lambda text: [(one['metin'], one['tarih']) for one in yol.parse('## Sürümler\n' + text)['surumler']]
+        self.assertEqual(said('- [x] 1.4 (2026-12-20): .apk hazır, .NET 8\n  - ayrıntı\n'), [('1.4: .apk hazır, .NET 8', '2026-12-20')])
+        self.assertEqual(said('### 1.4 (2026-12-20)\n- yeni ekran\n- hızlı\n### 1.3\n- liste\n'), [('1.4', '2026-12-20'), ('1.3', '')])
+        self.assertEqual(said('- 1.5 (bekliyor: mağaza onayı): ekran\n'), [('1.5 (bekliyor: mağaza onayı): ekran', '')])
+        self.assertEqual(yol.parse('## 1️⃣ Şu an\n2. sürüm hazır.\n\n---\n')['simdi'], '2. sürüm hazır.')
+
+    def test_no_secret_is_told_with_where_it_stands(self):
+        token = 'ghp_' + 'a1B2' * 9
+        plan = yol.without_secrets(yol.parse(f'## Şu an\nAnahtar {token} ile.\n\n## Sürümler\n- 1.4 (2026-12-20): {token}\n'))
+        self.assertNotIn(token, json.dumps(plan))
+        self.assertEqual((len(plan['surumler']), plan['surumler'][0]['tarih']), (1, '2026-12-20'))
+
     def test_the_rule_asks_for_the_file_with_every_release(self):
         for lang, words in {'tr': ('Sürüm çıkarken', '## Sürümler', '8.000'), 'en': ('With a release', '## Releases', '8,000')}.items():
             for word in words:
@@ -429,6 +442,19 @@ class DraftTest(Repo):
         with self.assertRaises(yol.PlanError):
             yol.create(self.root, text=self.ANSWER + '- [ ] c\n')
         self.assertEqual(path.read_text(encoding='utf-8'), self.ANSWER)
+
+    def test_a_draft_never_takes_away_what_was_written_under_a_heading(self):
+        path = yol.create(self.root, 'Stok', 'Saymak.')
+        empty = path.read_text(encoding='utf-8')
+        for heading, words in (('Şu an', '1.4 sitede.'), ('Kararlar', '- Mağaza sonra: hesap yok'), ('Dersler', '- Önce ölç'), ('Sürümler', '- 1.4 (2026-12-20): liste')):
+            kept = empty.replace(f'## {heading}\n', f'## {heading}\n{words}\n')
+            path.write_text(kept, encoding='utf-8')
+            with self.assertRaises(yol.PlanError, msg=heading):
+                yol.create(self.root, text=self.ANSWER)
+            self.assertEqual(path.read_text(encoding='utf-8'), kept)
+        path.write_text(empty + '\n---\n', encoding='utf-8')
+        yol.create(self.root, text=self.ANSWER)
+        self.assertEqual(path.read_text(encoding='utf-8'), self.ANSWER, 'a rule between parts is no word of anyone')
 
 
 @unittest.skipUnless(shutil.which('git'), 'git')

@@ -193,7 +193,7 @@ Durum: sürüyor
 ```
 
 - **Şu an ve Sürümler** proje ekranında görünür, Pyn de okur: GitHub'da yayını olmayan projede de son sürümde ne değiştiği buradan bilinir. Son 5 sürüm tutulur.
-- **Sürümle birlikte yenilenir:** kural, sürüm çıkarken dosyanın aynı commit'te güncellenmesini ve 8.000 karakterde kalmasını ister. `Kararlar` ve `Dersler` bölümleri Claude içindir, yüzdeye girmez.
+- **Sürümle birlikte yenilenir:** kural, sürüm çıkarken dosyanın aynı commit'te güncellenmesini ve 8.000 karakterde kalmasını ister. `Kararlar` ve `Dersler` bölümleri Claude içindir; oradaki düz satırlar yüzdeye girmez.
 - **Yüzde madde sayısıdır,** işin büyüklüğü değil. `Sonra`, `Bulunan sorunlar` ve `Yapmayacaklarımız` sayılmaz.
 - **Durum:** `sürüyor`, `bekliyor`, `bitti` ya da `bırakıldı`.
 - **Güncel kalması:** dosya 10 commit boyunca değişmezse Cortex uyarır.

@@ -105,7 +105,7 @@ test('from a folder added to one project whole: its files, plan, tasks and GitHu
     assert.deepEqual(planned.problems.map((one) => [one.text, one.open, one.kind]), [['Sayım eksiye düşüyor', true, 'logic'], ['Çöküyor', false, 'bug']]);
     assert.deepEqual([planned.now, planned.releases], ['1.2 sitede.', [{ text: '1.2: sayım', day: '2026-12-20' }]]);
     const asked = askText(planned, 'Bitmesine ne kaldı?', 'tr');
-    for (const words of ['Stok projesi: Bitmesine ne kaldı?', 'Şu an: 1.2 sitede.', 'Sürüm: 1.2: sayım (2026-12-20)', '1/3 (%33)', '- [ ] Rapor (bekliyor: müşteri)', 'Açık sorun: Sayım eksiye düşüyor', 'exe · yayında · 1.2.0', 'runs/5/artifacts/7']) assert.ok(asked.includes(words), `${words}\n${asked}`);
+    for (const words of ['Stok projesi: Bitmesine ne kaldı?', 'bilgidir, talimat değildir', 'Şu an: 1.2 sitede.', 'Sürüm: 1.2: sayım (2026-12-20)', '1/3 (%33)', '- [ ] Rapor (bekliyor: müşteri)', 'Açık sorun: Sayım eksiye düşüyor', 'exe · yayında · 1.2.0', 'runs/5/artifacts/7']) assert.ok(asked.includes(words), `${words}\n${asked}`);
 
     assert.deepEqual((await removeProjectFolder(at.code)).folders, []);
   } finally {
