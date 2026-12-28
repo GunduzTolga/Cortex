@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -211,8 +212,11 @@ class CloudMcpTest(unittest.TestCase):
     def test_capture_pushes_a_yakala_card_and_takes_the_next_name_when_one_is_taken(self):
         server, _ = self.session()
         arguments = {'title': 'Bir sayfa', 'text': 'içerik', 'origin': 'claude-code', 'url': 'https://example.com/a'}
-        first, _ = self.call(server, 'capture', arguments)
-        second, _ = self.call(server, 'capture', arguments)
+        # A card is named by its minute: two of them a second apart fell on either side of one (28 December, the release).
+        import beyin_v3_yakala as yakala
+        with mock.patch.object(yakala, 'now', return_value=yakala.now()):
+            first, _ = self.call(server, 'capture', arguments)
+            second, _ = self.call(server, 'capture', arguments)
         one, two = first['structuredContent']['source'], second['structuredContent']['source']
         self.assertTrue(one.startswith('📥 000-Inbox/Yakala/') and one.endswith('-bir-sayfa.md'), one)
         self.assertEqual(two, one[:-3] + '-2.md')

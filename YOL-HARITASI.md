@@ -91,6 +91,7 @@ Durum: sürüyor
 - [x] PATH'teki çok eski Codex, Cortex'in kurduğunun önüne geçip anlamsız hatayla kapanıyor (hata, 2026-12-28) → önlem: en eski çalışan sürüm denenip yazıldı, testi var
 - [x] OpenCode'a terminalden giriş yapılmışsa pencere "giriş yok" diyor (hata, 2026-12-28) → önlem: pencere kullanılan girişi söylüyor, testi var
 - [x] Projeler telefonda Kasa sekmesinin içindeydi, kullanan bulamadı (mantık, 2026-12-28) → önlem: her ana ekran kendi sekmesinde
+- [x] 1.0.85 birleşti ama yayınlanmadı: Windows'ta testler 50 dakikalık süreyi aştı, bir test de dakika değişirken koştu (hata, 2026-12-28) → önlem: Windows'ta testler iki koldan koşuyor, notun saati testte sabit
 
 ## Yapmayacaklarımız
 - Jira gibi pano, sprint ve Gantt: tek kişi için doldurması yük olur.
