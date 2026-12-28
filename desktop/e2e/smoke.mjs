@@ -289,7 +289,25 @@ const launchEnv = {
   CORTEX_ENGINE_PACKAGES: enginePackages,
   [pathKey]: `${toolBin}${path.delimiter}${process.env[pathKey] ?? ''}`,
 };
-const launch = () => electron.launch({ args: launchArgs, env: launchEnv });
+/**
+ * The app, whose main process is asked again when Playwright lost its answer ("Resulting promise was garbage collected":
+ * the main CI run of 2 November, and twice in a row on 28 December, on the dialog set before the vault step). What was
+ * asked may have been done all the same, so whatever is asked here must bear being done twice.
+ */
+const launch = async () => {
+  const started = await electron.launch({ args: launchArgs, env: launchEnv });
+  const evaluate = started.evaluate.bind(started);
+  started.evaluate = async (fn, arg) => {
+    for (const end = Date.now() + 15_000; ; await new Promise((done) => setTimeout(done, 100))) {
+      try {
+        return await evaluate(fn, arg);
+      } catch (err) {
+        if (Date.now() > end || !/garbage collected/i.test(String(err))) throw err;
+      }
+    }
+  };
+  return started;
+};
 
 /*
   A run never opens the system's browser. The app hands an address the page
@@ -355,18 +373,6 @@ const takeAway = async (file) => {
   }
 };
 const shownSoon = (locator, timeout = 10_000) => locator.first().waitFor({ timeout }).then(() => true, () => false);
-/**
- * Something set in the main process that can be set twice: asked once more when Playwright lost the answer ("Resulting
- * promise was garbage collected", the main CI run of 2 November, on the dialog set before the vault step).
- */
-const setInMain = async (fn, arg) => {
-  try {
-    return await app.evaluate(fn, arg);
-  } catch (err) {
-    if (!/garbage collected/i.test(String(err))) throw err;
-    return app.evaluate(fn, arg);
-  }
-};
 /** Whether `test` comes true within a while: for what the run sees outside the window (a file). */
 async function soon(test, timeout = 8_000) {
   for (const end = Date.now() + timeout; Date.now() < end; await new Promise((done) => setTimeout(done, 100))) {
@@ -582,7 +588,7 @@ console.log('\nThe vault');
 // The system's dialog answers with the vault for this run; the window names no folder.
 // Documents is a folder of this run's own: the first run makes its vault there without a dialog (services/vault.ts).
 const documentsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-e2e-belgeler-'));
-await setInMain(({ app: electronApp, dialog }, [dir, documents]) => {
+await app.evaluate(({ app: electronApp, dialog }, [dir, documents]) => {
   dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
   electronApp.setPath('documents', documents);
 }, [vaultDir, documentsDir]);
@@ -1115,7 +1121,7 @@ check(
 // Its code: pressing the button puts it on the clipboard. It said so and did not, for the page's own clipboard call is one
 // of the permissions the window is refused (until 23 December). Asked by the app's own code of a stand-in that answers:
 // with the answer made here instead, nobody saw that the app cancelled its own request (1.0.56 to 1.0.77).
-await setInMain(({ clipboard }) => void (globalThis.cortexClipboard = clipboard.readText()));
+await app.evaluate(({ clipboard }) => void (globalThis.cortexClipboard = clipboard.readText()));
 await page.locator('[data-github-start]').click();
 const codeShown = await shownSoon(page.locator('[data-github-code]', { hasText: 'WDJB-MJHT' }));
 check('GitHub is asked for a code by the app itself, and the window’s own ban on the network does not stop it', codeShown && githubAsked[0]?.startsWith('POST /login/device/code client_id='), JSON.stringify(githubAsked));
@@ -1123,7 +1129,7 @@ if (codeShown) await page.locator('[data-github-open]').click();
 await page.waitForTimeout(300);
 check('GitHub’s code is on the screen, and on the clipboard once its button is pressed', codeShown && (await app.evaluate(({ clipboard }) => clipboard.readText())) === 'WDJB-MJHT');
 await page.evaluate(() => window.cortex.github.disconnect());
-await setInMain(({ clipboard }) => clipboard.writeText(globalThis.cortexClipboard));
+await app.evaluate(({ clipboard }) => clipboard.writeText(globalThis.cortexClipboard));
 // "Kodla bağlan" (src/ui/ServerSection.tsx, electron/services/tailnet.ts): nothing paired, the code goes in a field that
 // does not show it; a paste that is not a code is refused in one sentence, before any helper is downloaded or started,
 // and the field is emptied - the code is not kept in the window either.
@@ -1229,7 +1235,7 @@ sys.exit((projeler if sys.argv[1] == 'projeler' else yol).main(sys.argv[2:], vau
 `,
   );
   await app.evaluate(({ dialog, shell }, folder) => {
-    globalThis.cortexPicks = { open: dialog.showOpenDialog, show: shell.showItemInFolder };
+    globalThis.cortexPicks ??= { open: dialog.showOpenDialog, show: shell.showItemInFolder };
     globalThis.cortexShown = [];
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
     shell.showItemInFolder = (file) => void globalThis.cortexShown.push(file);
@@ -1771,7 +1777,7 @@ const sitePort = site.address().port;
 const siteBase = `http://127.0.0.1:${sitePort}`;
 // The pane's page as the main process has it: the view on the window, its session, where it is drawn.
 const panelSeen = () =>
-  setInMain(({ BrowserWindow, session }) => {
+  app.evaluate(({ BrowserWindow, session }) => {
     const win = BrowserWindow.getAllWindows()[0];
     const own = session.fromPartition('persist:pyn-tarayici');
     const view = win.contentView.children.find((one) => one.webContents && one.webContents.session === own);
@@ -1796,13 +1802,13 @@ const panelSoon = async (test, timeout = 15_000) => {
 };
 // Pyn begins to work in it before the person ever opened it: it comes beside the chat by itself. The window listened
 // only from the first press of the button, and Pyn said "opened" with nothing to see (26 December).
-await setInMain(({ BrowserWindow }, state) => BrowserWindow.getAllWindows()[0].webContents.send('browserPanel:state', state), {
+await app.evaluate(({ BrowserWindow }, state) => BrowserWindow.getAllWindows()[0].webContents.send('browserPanel:state', state), {
   made: false, url: '', title: '', loading: false, canGoBack: false, canGoForward: false, failed: null, download: null,
   agent: { driving: true, paused: false, step: null, chatId: 'e2e' },
 });
 check('Pyn begins to work in the browser: it comes beside the chat without its button pressed', await shownSoon(page.locator('[data-browser-pane]')));
 // Beside it in the narrowest window, the chat keeps every button inside: the send button was past the edge.
-const roomy = await setInMain(({ BrowserWindow }) => {
+const roomy = await app.evaluate(({ BrowserWindow }) => {
   const win = BrowserWindow.getAllWindows()[0];
   const before = win.getBounds();
   win.setSize(win.getMinimumSize()[0], before.height);
@@ -1815,7 +1821,7 @@ const cutOff = await page.evaluate(() =>
     .map((one) => one.title || one.textContent),
 );
 check('beside the browser in the narrowest window, no button of the chat is cut off', cutOff.length === 0, cutOff);
-await setInMain(({ BrowserWindow }, bounds) => BrowserWindow.getAllWindows()[0].setBounds(bounds), roomy);
+await app.evaluate(({ BrowserWindow }, bounds) => BrowserWindow.getAllWindows()[0].setBounds(bounds), roomy);
 await page.locator('[data-browser-close]').click();
 await page.locator('[data-browser-pane]').waitFor({ state: 'detached' });
 await page.locator('[data-browser-toggle]').click();
@@ -1845,7 +1851,7 @@ check(
 check('the page is told a browser, never Cortex or Electron', siteAgents.length > 0 && siteAgents.every((agent) => !/Electron|cortex/i.test(agent)));
 await shoot('13c-tarayici.png');
 // A link to a file is not followed; a link asking for a new window opens here, in the pane.
-await setInMain(({ BrowserWindow, session }) => {
+await app.evaluate(({ BrowserWindow, session }) => {
   const own = session.fromPartition('persist:pyn-tarayici');
   const view = BrowserWindow.getAllWindows()[0].contentView.children.find((one) => one.webContents && one.webContents.session === own);
   return view.webContents.executeJavaScript('document.getElementById("dosya").click()', true);
@@ -1853,10 +1859,10 @@ await setInMain(({ BrowserWindow, session }) => {
 await new Promise((done) => setTimeout(done, 600));
 const afterFile = await panelSeen();
 check('a link to a file on this computer is not followed', afterFile.url === `${siteBase}/` && afterFile.windows === 1);
-await setInMain(({ BrowserWindow, session }) => {
+await app.evaluate(({ BrowserWindow, session }) => {
   const own = session.fromPartition('persist:pyn-tarayici');
   const view = BrowserWindow.getAllWindows()[0].contentView.children.find((one) => one.webContents && one.webContents.session === own);
-  return view.webContents.executeJavaScript('document.getElementById("yeni").click()', true);
+  return view.webContents.executeJavaScript('document.getElementById("yeni")?.click()', true);
 });
 const second = await panelSoon((seen) => seen.title === 'İkinci sayfa');
 check('a link asking for a new window opens in the pane, and no window is made', second !== null && second.url === `${siteBase}/ikinci` && second.windows === 1);
@@ -1924,7 +1930,7 @@ await page.locator('[data-note-confirm]').click();
 /** Zero once they are gone: the blank page is on the screen while the data behind it is still being deleted. */
 const cookiesLeft = async () => {
   for (let tries = 0; ; tries += 1) {
-    const left = await setInMain(async ({ session }) => (await session.fromPartition('persist:pyn-tarayici').cookies.get({})).length);
+    const left = await app.evaluate(async ({ session }) => (await session.fromPartition('persist:pyn-tarayici').cookies.get({})).length);
     if (!left || tries >= 40) return left;
     await page.waitForTimeout(100);
   }
@@ -1948,7 +1954,7 @@ console.log('\nPyn drives the browser');
 const shopHits = [];
 const shopMessages = [];
 const picture = Buffer.from(
-  await setInMain(({ nativeImage }) => nativeImage.createFromBitmap(Buffer.alloc(120 * 120 * 4, 0x90), { width: 120, height: 120 }).toPNG().toString('base64')),
+  await app.evaluate(({ nativeImage }) => nativeImage.createFromBitmap(Buffer.alloc(120 * 120 * 4, 0x90), { width: 120, height: 120 }).toPNG().toString('base64')),
   'base64',
 );
 const shop = http.createServer((request, response) => {
@@ -2001,7 +2007,7 @@ const shop = http.createServer((request, response) => {
 await new Promise((done) => shop.listen(0, '127.0.0.1', done));
 const shopBase = `http://127.0.0.1:${shop.address().port}`;
 const pynDownloads = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-e2e-indirilenler-'));
-await setInMain(({ app }, folder) => app.setPath('downloads', folder), pynDownloads);
+await app.evaluate(({ app }, folder) => app.setPath('downloads', folder), pynDownloads);
 const pynFolder = path.join(pynDownloads, 'Pyn');
 await page.locator('[data-chat-new]').click();
 await page.locator('[data-chat-chip="cli"]').click();
@@ -2036,7 +2042,7 @@ check(
   (await shownSoon(orderCard, 20_000)) && ((await orderCard.textContent()) ?? '').includes('This sends the page') && ((await orderCard.textContent()) ?? '').includes(`${shopBase}/sepet`),
 );
 // While the order is asked, the basket is still in the pane, with the password typed in its field.
-const typedPassword = await setInMain(({ BrowserWindow, session }) => {
+const typedPassword = await app.evaluate(({ BrowserWindow, session }) => {
   const own = session.fromPartition('persist:pyn-tarayici');
   const view = BrowserWindow.getAllWindows()[0].contentView.children.find((one) => one.webContents && one.webContents.session === own);
   return view.webContents.executeJavaScript('document.querySelector("input[type=password]")?.value ?? null', true);
@@ -2086,7 +2092,7 @@ check(
     (await page.locator('[data-browser-download-folder]').count()) === 1,
 );
 check('its turn over, the pane no longer says Pyn works', await page.locator('[data-browser-agent]').waitFor({ state: 'detached', timeout: 10_000 }).then(() => true, () => false));
-check('the report window is gone: the app has its one window', (await setInMain(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)) === 1);
+check('the report window is gone: the app has its one window', (await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)) === 1);
 await page.locator('[data-browser-close]').click();
 shop.close();
 fs.rmSync(pynDownloads, { recursive: true, force: true });
@@ -2227,7 +2233,7 @@ check(
   window is left as it was, not brought to the front, and the listener is opened and kept on from then.
 */
 const shownBefore = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible());
-await setInMain(({ app: electronApp }) => {
+await app.evaluate(({ app: electronApp }) => {
   globalThis.cortexSecond = null;
   electronApp.on('second-instance', (_event, argv) => {
     globalThis.cortexSecond = argv;
@@ -2401,7 +2407,7 @@ check(
     (await shownSoon(linkSection.locator('[data-browser-link-turned-off]'))),
 );
 // The browser starts Cortex for the link again, as it does when it finds no pipe: closed by the person, it stays closed.
-await setInMain(() => {
+await app.evaluate(() => {
   globalThis.cortexSecond = null;
 });
 await new Promise((done) => {
@@ -2799,6 +2805,7 @@ await page.waitForLoadState('domcontentloaded');
 const beforeCrash = await shownSoon(page.locator('[data-vault-screen]'), 30_000);
 // Its end and the page loaded after it are heard in the main process: a question put to the dying page is never answered.
 await app.evaluate(({ BrowserWindow }) => {
+  if (globalThis.cortexPage) return; // asked again: it was crashed already
   const contents = BrowserWindow.getAllWindows()[0].webContents;
   globalThis.cortexPage = { gone: null, loaded: 0 };
   contents.on('render-process-gone', (_event, details) => {

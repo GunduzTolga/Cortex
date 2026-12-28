@@ -101,6 +101,7 @@ Durum: sürüyor
 - [x] Yol haritası anahtarı kapalı geliyor ve göz önünde değil, kullanan bilmiyordu (mantık, 2026-12-28) → önlem: Projeler ilk açılışta soruyor
 - [x] Meşgul Windows makinesinde kanca testleri rastgele kırılıyor: eşitleme 1,5 saniyede bitmiyor, dosyası açık kalıyor (hata, 2026-12-28) → önlem: testlerin ortak ortamı kancaya eşitlemeyi bekletiyor; kancayı kullanan 79 dosya beklemesiz kopyada denendi
 - [x] Çıkarılan yol haritası Mac'te TODO satırlarını görmüyor: arama kalıbı her sistemin git'inde yok (hata, 2026-12-28) → önlem: git'in kendi tam kelime seçeneği; test Mac'te de koşuyor
+- [x] Uçtan uca deneme arada bir "garbage collected" diye kırılıyor: Electron'un cevabı kayboluyor, bir kez yeniden sormak yetmiyor (hata, 2026-12-28) → önlem: her istek 15 saniye boyunca yeniden soruluyor; her üç cevabın ikisi kaybedilerek denendi
 
 ## Yapmayacaklarımız
 - Jira gibi pano, sprint ve Gantt: tek kişi için doldurması yük olur.
