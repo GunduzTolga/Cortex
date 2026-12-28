@@ -93,9 +93,13 @@ const fold = (text: string) =>
 const nameOf = (title: string) => fold(title).replace(/^[^\p{L}\p{N}_]*(?:\d+[.)]?\s*)?|[^\p{L}\p{N}_']+$/gu, '');
 
 /** Counted in whole letters, as the engine counts. */
-const short = (text: string, most: number) => {
+/** Cut between two words: half a key would pass the filter for secrets that the whole one meets. */
+const clip = (text: string, most: number) => {
   const letters = [...text];
-  return letters.length <= most ? text : letters.slice(0, most - 1).join('').trimEnd() + '…';
+  if (letters.length <= most) return text;
+  const cut = letters.slice(0, most - 1).join('');
+  const at = letters[most - 1] === ' ' ? -1 : cut.lastIndexOf(' ');
+  return (at < 0 ? cut : cut.slice(0, at)).trimEnd() + '…';
 };
 
 function sectionOf(title: string): 'phase' | 'later' | 'problem' | 'wont' {
@@ -201,7 +205,7 @@ export function parseRoadmap(text: string): Roadmap {
     if (plan.releases.length >= RELEASES_MOST) return;
     const day = RELEASE_DAY.exec(text);
     const said = day ? words(text.slice(0, day.index) + text.slice(day.index + day[0].length)) : text;
-    if (said) plan.releases.push({ text: short(said, RELEASE_MOST), ...(day ? { day: day[1] } : {}) });
+    if (said) plan.releases.push({ text: clip(said, RELEASE_MOST), ...(day ? { day: day[1] } : {}) });
   };
   let phase: Phase | null = null;
   let kind: ReturnType<typeof sectionOf> = 'phase';
@@ -222,8 +226,9 @@ export function parseRoadmap(text: string): Roadmap {
         phase = kind === 'phase' ? { name: title, items: [], done: 0, total: 0 } : null;
         if (phase) plan.phases.push(phase);
       } else if (about === 'releases') {
-        release(title); // "### 1.4" with what changed in lines under it: the heading is the release
-        inside = true;
+        // "### 1.4" with what changed in lines under it is the release; "### Phone" only groups the lines under it.
+        inside = /[0-9]/.test(title);
+        if (inside) release(title);
       }
       continue; // a deeper heading only orders the lines of the part it is in
     }
@@ -260,7 +265,7 @@ export function parseRoadmap(text: string): Roadmap {
       phase.items.push(item);
     }
   }
-  plan.now = short(now.join(' '), NOW_MOST);
+  plan.now = clip(now.join(' '), NOW_MOST);
   plan.phases = plan.phases.filter((one) => one.items.length);
   const counted: Item[] = [];
   for (const one of plan.phases) {

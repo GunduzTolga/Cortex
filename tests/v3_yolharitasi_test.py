@@ -109,6 +109,7 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(said('- [x] 1.4 (2026-12-20): .apk hazır, .NET 8\n  - ayrıntı\n'), [('1.4: .apk hazır, .NET 8', '2026-12-20')])
         self.assertEqual(said('### 1.4 (2026-12-20)\n- yeni ekran\n- hızlı\n### 1.3\n- liste\n'), [('1.4', '2026-12-20'), ('1.3', '')])
         self.assertEqual(said('- 1.5 (bekliyor: mağaza onayı): ekran\n'), [('1.5 (bekliyor: mağaza onayı): ekran', '')])
+        self.assertEqual(said('### Telefon\n- 2.1: hızlı\n### Masaüstü\n- 3.0: yeni\n'), [('2.1: hızlı', ''), ('3.0: yeni', '')])
         self.assertEqual(yol.parse('## 1️⃣ Şu an\n2. sürüm hazır.\n\n---\n')['simdi'], '2. sürüm hazır.')
 
     def test_no_secret_is_told_with_where_it_stands(self):
@@ -116,6 +117,11 @@ class ParseTest(unittest.TestCase):
         plan = yol.without_secrets(yol.parse(f'## Şu an\nAnahtar {token} ile.\n\n## Sürümler\n- 1.4 (2026-12-20): {token}\n'))
         self.assertNotIn(token, json.dumps(plan))
         self.assertEqual((len(plan['surumler']), plan['surumler'][0]['tarih']), (1, '2026-12-20'))
+        half = yol.parse('## Şu an\n' + 'a' * 685 + f' {token} son\n')['simdi']
+        self.assertEqual(half, 'a' * 685 + '…', 'a key is told whole, to be masked, or not at all')
+        with tempfile.TemporaryDirectory() as broken:
+            (Path(broken) / 'secret-patterns.txt').write_bytes(b'\xff\xfe')
+            self.assertEqual(yol.without_secrets(yol.parse('## Şu an\nİyi.\n'), broken)['simdi'], '', 'left out, and no failure')
 
     def test_the_rule_asks_for_the_file_with_every_release(self):
         for lang, words in {'tr': ('Sürüm çıkarken', '## Sürümler', '8.000'), 'en': ('With a release', '## Releases', '8,000')}.items():
@@ -452,6 +458,10 @@ class DraftTest(Repo):
             with self.assertRaises(yol.PlanError, msg=heading):
                 yol.create(self.root, text=self.ANSWER)
             self.assertEqual(path.read_text(encoding='utf-8'), kept)
+        for kept in ('# Roadmap\n- Windows support\n- Dark mode\n', '# Q1\n\nBir paragraf.\n', '## A\n- [-] olmadı\n'):
+            path.write_text(kept, encoding='utf-8')
+            with self.assertRaises(yol.PlanError, msg=kept):
+                yol.create(self.root, text=self.ANSWER)
         path.write_text(empty + '\n---\n', encoding='utf-8')
         yol.create(self.root, text=self.ANSWER)
         self.assertEqual(path.read_text(encoding='utf-8'), self.ANSWER, 'a rule between parts is no word of anyone')

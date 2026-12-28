@@ -91,6 +91,8 @@ export interface ProjectWhole extends ProjectRow {
   /** Where the project stands and its last releases, the newest first, in the plan file's own words. */
   now: string;
   releases: { text: string; day: string | null }[];
+  /** Words of the person's stand in it beside the lines of work: no draft is offered over them. */
+  written: boolean;
   phases: ProjectPhase[];
   problems: ProjectProblem[];
   /** What the plan leaves for later: how many. */
@@ -251,6 +253,7 @@ export function wholeOf(value: unknown): ProjectWhole | null {
     ...row,
     now: text(plan.simdi, 700),
     releases: list(plan.surumler).map((item) => ({ text: text(item.metin, 300), day: day(item.tarih) })).filter((item) => item.text),
+    written: plan.yazi === true,
     phases: list(plan.asamalar).map((phase) => ({
       name: text(phase.ad),
       done: count(phase.biten),

@@ -315,7 +315,7 @@
    "percent": null,
    "next": "",
    "waiting": [],
-   "now": "😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 keli…",
+   "now": "😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀 kelime 😀…",
    "releases": [
     {
      "text": "1.4",
@@ -357,6 +357,36 @@
     },
     {
      "text": "1.3"
+    }
+   ]
+  }
+ },
+ {
+  "text": "## Sürümler\n### Telefon\n- 2.1 (2026-12-20): hızlı\n### 3.0 (2026-12-21)\n- iç satır\n### Daha eski\n- 1.0\n",
+  "plan": {
+   "name": "",
+   "goal": "",
+   "state": "",
+   "phases": [],
+   "later": [],
+   "problems": [],
+   "done": 0,
+   "total": 0,
+   "percent": null,
+   "next": "",
+   "waiting": [],
+   "now": "",
+   "releases": [
+    {
+     "text": "2.1: hızlı",
+     "day": "2026-12-20"
+    },
+    {
+     "text": "3.0",
+     "day": "2026-12-21"
+    },
+    {
+     "text": "1.0"
     }
    ]
   }

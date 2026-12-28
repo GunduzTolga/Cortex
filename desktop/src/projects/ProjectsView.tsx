@@ -401,7 +401,7 @@ function Plan({ project }: { project: ProjectWhole }) {
       {plan.percent === null ? (
         <>
           {drafting ? null : <p className="text-[12.5px] text-zinc-500">{t('projects.plan.empty')}</p>}
-          {project.later || project.problems.length ? null : <PlanDrafting project={project} onOpen={setDrafting} />}
+          {project.later || project.problems.length || project.phases.length || project.written ? null : <PlanDrafting project={project} onOpen={setDrafting} />}
         </>
       ) : (
         <>

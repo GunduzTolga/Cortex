@@ -242,6 +242,16 @@ def _item(mark: str, text: str, number: int, problem: bool) -> dict:
     return item
 
 
+def _clip(text: str, most: int) -> str:
+    """Cut between two words: half a key would pass the filter for secrets (`without_secrets`) that the whole one meets."""
+    if len(text) <= most:
+        return text
+    cut = text[:most - 1]
+    if text[most - 1] != ' ' and ' ' in cut:
+        cut = cut[:cut.rindex(' ')]
+    return cut.rstrip() + '…'
+
+
 def _release(plan: dict, text: str) -> None:
     """One release told in the plan: its words, and its day where one stands in brackets."""
     if len(plan['surumler']) >= RELEASES_MOST:
@@ -249,18 +259,17 @@ def _release(plan: dict, text: str) -> None:
     day = RELEASE_DAY.search(text)
     words = ' '.join((text[:day.start()] + text[day.end():]).split()) if day else text
     if words:
-        plan['surumler'].append({'metin': _short(words, RELEASE_MOST), 'tarih': day.group(1) if day else ''})
+        plan['surumler'].append({'metin': _clip(words, RELEASE_MOST), 'tarih': day.group(1) if day else ''})
 
 
 def parse(text: str) -> dict:
     """The plan in the file's text. Never raises: what is not a plan has no phase and no share."""
     plan = {'ad': '', 'hedef': '', 'durum': '', 'asamalar': [], 'sonra': [], 'sorunlar': [], 'yok': [], 'simdi': '', 'surumler': [], 'yazi': False}
-    phase, kind, last, about, inside, headed, now = None, 'asama', None, '', False, False, []
+    phase, kind, last, about, inside, now = None, 'asama', None, '', False, []
     for number, line in visible_lines(text.lstrip('\ufeff')):
         heading = HEADING.match(line)
         if heading:
             level, title = len(heading.group(1)), _plain(heading.group(2))
-            headed = headed or level > 1
             last = None
             if level == 1 and not plan['ad'] and not plan['asamalar']:
                 plan['ad'] = re.sub(r'^(?:yol haritası|yol haritasi|roadmap)\s*[:\-–—]\s*', '', title, flags=re.I) or title
@@ -271,8 +280,10 @@ def parse(text: str) -> dict:
                 if phase:
                     plan['asamalar'].append(phase)
             elif about == 'surumler':
-                _release(plan, title)  # "### 1.4" with what changed in lines under it: the heading is the release
-                inside = True
+                # "### 1.4" with what changed in lines under it is the release; "### Phone" only groups the lines under it.
+                inside = bool(re.search('[0-9]', title))
+                if inside:
+                    _release(plan, title)
             continue  # a deeper heading only orders the lines of the part it is in
         found, bullet = ITEM.match(line), BULLET.match(line) if about else None
         if about == 'surumler' and bullet and not inside and not line[:1].isspace():
@@ -287,7 +298,7 @@ def parse(text: str) -> dict:
                     plan['hedef'] = plan['hedef'] or value
                 else:
                     plan['durum'] = plan['durum'] or STATES.get(fold(value).rstrip('.'), '')
-            if line.strip() and headed and not RULED.match(line):
+            if line.strip() and not field and not RULED.match(line):
                 plan['yazi'] = True
             if line.strip() and not line[:1].isspace():
                 last = None
@@ -309,7 +320,7 @@ def parse(text: str) -> dict:
             phase = {'ad': '', 'maddeler': []}
             plan['asamalar'].append(phase)
         phase['maddeler'].append(item)
-    plan['simdi'] = _short(' '.join(now), NOW_MOST)
+    plan['simdi'] = _clip(' '.join(now), NOW_MOST)
     plan['asamalar'] = [one for one in plan['asamalar'] if one['maddeler']]
     counted = []
     for one in plan['asamalar']:
@@ -516,9 +527,9 @@ def create(folder, title: str = '', goal: str = '', lang: str = 'tr', text: str 
 
 
 def has_work(plan: dict | None) -> bool:
-    """Whether something of the person's stands in it: a line of work, or words under a heading (where it stands, a
-    decision, a lesson), which a draft would take away."""
-    return bool(plan and (plan['toplam'] or plan['sonra'] or plan['sorunlar'] or plan['yok'] or plan['yazi']))
+    """Whether something of the person's stands in it that a draft would take away: a line of work, or any words but the
+    goal and the status."""
+    return bool(plan and (plan['asamalar'] or plan['sonra'] or plan['sorunlar'] or plan['yok'] or plan['yazi']))
 
 
 def rule_files(client: str = '', folder=None) -> list[Path]:
@@ -630,7 +641,10 @@ def without_secrets(plan: dict, state=None) -> dict:
         return plan
     from beyin_v3_gunluk import masked
     state = state or Path(__file__).parent / 'yok'  # run by itself, with no vault: no patterns of the person's own
-    return {**plan, 'simdi': masked(plan['simdi'], state), 'surumler': [{**one, 'metin': masked(one['metin'], state)} for one in plan['surumler']]}
+    try:
+        return {**plan, 'simdi': masked(plan['simdi'], state), 'surumler': [{**one, 'metin': masked(one['metin'], state)} for one in plan['surumler']]}
+    except (OSError, ValueError):  # the person's own patterns cannot be read: the words are left out, the project still opens
+        return {**plan, 'simdi': '', 'surumler': []}
 
 
 def told(plan: dict) -> list[str]:
