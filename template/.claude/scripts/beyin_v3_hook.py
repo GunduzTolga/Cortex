@@ -471,6 +471,17 @@ def enqueue_event(vault, state, payload, harness):
     return key
 
 
+def patience():
+    """BEYIN_V3_SYNC_WAIT: how many seconds a prompt waits for its sync at least; no client's setting, for the test suite.
+
+    A busy machine's sync outlasts SYNC_WAIT, and the hook answers and leaves it running, as designed. A test then read
+    an answer it did not mean, or could not remove its folder while the sync had it open (Windows, 18 October, 28 December)."""
+    try:
+        return min(60.0, max(0.0, float(os.environ.get('BEYIN_V3_SYNC_WAIT', '0'))))
+    except ValueError:
+        return 0.0
+
+
 def housekeeping(store):
     """Work after a drain that no prompt waits for; each step is best effort.
 
@@ -807,8 +818,8 @@ def main():
                     # the previous index is left to read, so waiting must never cost the search its
                     # time: past the client's own limit the turn would get no context at all.
                     # From AvenoxBeyin 3.29.0 (#1591), MIT License, Copyright (c) 2026 Avenox.
-                    process.wait(timeout=min(SYNC_WAIT, max(0.0, HOOK_BUDGET - SEARCH_RESERVE
-                                                             - (time.monotonic() - started))))
+                    wait = min(SYNC_WAIT, max(0.0, HOOK_BUDGET - SEARCH_RESERVE - (time.monotonic() - started)))
+                    process.wait(timeout=max(wait, patience()))
             except subprocess.TimeoutExpired:
                 pending = True
             if process is not None and not pending and process.returncode:

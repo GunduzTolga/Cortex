@@ -31,6 +31,9 @@ export interface ProjectRow {
   repo: string | null;
   /** Its folder on this computer. */
   folder: string | null;
+  /** Whether the project's own CLAUDE.md or AGENTS.md carries the plan rule, for the Claude that sees only the
+   * repository (cloud, phone); null where that cannot be said (no folder, a file that is not the project's). */
+  rule: 'on' | 'old' | 'off' | null;
   status: ProjectStatus;
   /** Who says so: the plan file, the person, Cortex's guess, or that it is under somebody else's account. */
   statusFrom: 'plan' | 'choice' | 'guess' | 'others';
@@ -112,6 +115,15 @@ export interface PlanRule {
   file: string;
 }
 
+/** A plan drafted by a model from what the project says of itself; nothing is written until it is saved. */
+export interface PlanDraft {
+  text: string;
+  done: number;
+  total: number;
+  /** How many commits it had to go by. */
+  commits: number;
+}
+
 export interface ProjectsApi {
   list(): Promise<ProjectList>;
   /** One project whole, by its key; GitHub is asked for it too. */
@@ -122,6 +134,14 @@ export interface ProjectsApi {
   say(key: string, choice: ProjectChoice): Promise<ProjectList>;
   /** An empty plan file begun in the project's folder. */
   beginPlan(key: string, goal: string): Promise<ProjectWhole>;
+  /** A model of the person's asked to work the plan out of the project's commits and files. One at a time. */
+  draftPlan(key: string, tool: string): Promise<PlanDraft>;
+  /** The draft being written is given up. */
+  dropDraft(): Promise<void>;
+  /** The draft as the person left it, saved as the project's plan, with the rule in the project's own file. */
+  savePlan(key: string, text: string): Promise<ProjectWhole>;
+  /** The rule written into the project's own CLAUDE.md or AGENTS.md. */
+  ruleProject(key: string): Promise<ProjectList>;
   /** Shown in the system's file window: the project's folder, or a built file of the project last opened. */
   reveal(key: string, file?: string): Promise<void>;
   revealPlan(key: string): Promise<void>;
@@ -145,6 +165,7 @@ const STATUS: Record<string, ProjectStatus> = { suruyor: 'active', bekliyor: 'wa
 const FROM: Record<string, ProjectRow['statusFrom']> = { plan: 'plan', secim: 'choice', tahmin: 'guess', baskasi: 'others' };
 const ATTENTION: Record<string, ProjectAttention> = { plan_eskimis: 'stalePlan', acik_sorun: 'problem', geciken: 'late' };
 const LINE: Record<string, ProjectPhase['lines'][number]['state']> = { acik: 'open', suruyor: 'begun', bitti: 'done', birakildi: 'dropped' };
+const RULE: Record<string, 'on' | 'old' | 'off'> = { var: 'on', eski: 'old', yok: 'off' };
 const PROBLEM: Record<string, 'bug' | 'logic' | 'decision'> = { hata: 'bug', mantik: 'logic', karar: 'decision' };
 const WHERE: Record<string, ProjectFile['where']> = { yayin: 'release', derleme: 'build', bilgisayar: 'here' };
 const KINDS: Record<string, FileKind> = { exe: 'exe', apk: 'apk', aab: 'aab', mac: 'mac', linux: 'linux' };
@@ -179,6 +200,7 @@ export function rowOf(value: unknown): ProjectRow | null {
     key: text(one.anahtar, 100),
     repo: /^[\w-]+\/[\w.-]+$/.test(repo) ? repo : null,
     folder: some(one.klasor, 2000),
+    rule: named(RULE, one.kural),
     status,
     statusFrom: named(FROM, one.durum_kaynak) ?? 'guess',
     lastDay: day(one.son),
@@ -257,10 +279,18 @@ export function wholeOf(value: unknown): ProjectWhole | null {
   };
 }
 
+/** Claude's own file says whether it is on; Codex's, where Codex is, only whether something is left to write. */
 export function ruleOf(value: unknown): PlanRule {
-  const [first] = list(raw(value).dosyalar);
-  return { on: first?.kural === 'var' || first?.kural === 'eski', outdated: first?.kural === 'eski', file: text(first?.dosya, 2000) };
+  const files = list(raw(value).dosyalar);
+  const [first] = files;
+  const on = first?.kural === 'var' || first?.kural === 'eski';
+  return { on, outdated: on && files.some((one) => one.kural !== 'var'), file: text(first?.dosya, 2000) };
 }
+
+/** The projects a plan is kept in whose own file does not carry the rule: another computer's, the cloud's and the
+ * phone's Claude know nothing of it there. */
+export const withoutRule = (projects: ProjectRow[]): ProjectRow[] =>
+  projects.filter((one) => one.folder && one.plan && (one.rule === 'off' || one.rule === 'old') && one.status !== 'done' && one.status !== 'dropped');
 
 export type ProjectGroup = 'active' | 'waiting' | 'done' | 'all';
 

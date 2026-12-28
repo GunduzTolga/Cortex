@@ -1,14 +1,16 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { shell } from 'electron';
 import { pythonOf } from '../electron/services/localChat';
-import { addProjectFolder, beginPlan, listProjects, openProject, planRule, removeProjectFolder, revealOfProject, revealPlan, sayOfProject, setPlanRule } from '../electron/services/projects';
+import { addProjectFolder, beginPlan, draftPlan, dropDraft, listProjects, openProject, planRule, removeProjectFolder, revealOfProject, revealPlan, ruleProject, savePlan, sayOfProject, setPlanRule } from '../electron/services/projects';
 import { updateSettings } from '../electron/services/settings';
-import { askText, inGroup, listOf, newerThanRelease, wholeOf } from '../shared/projects';
+import { askText, inGroup, listOf, newerThanRelease, wholeOf, withoutRule } from '../shared/projects';
 
 /**
  * The projects as the window has them (electron/services/projects.ts, shared/projects.ts). The engine is the real one
@@ -151,8 +153,9 @@ test('only what the engine named is ever shown, in its folder, and nothing is op
 
 test('the rule goes into Claude’s own file and comes out of it again', { skip }, async () => {
   const at = world();
-  const before = process.env.CLAUDE_CONFIG_DIR;
-  process.env.CLAUDE_CONFIG_DIR = path.join(at.root, 'claude');
+  const before = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME };
+  const codex = path.join(at.root, 'codex');
+  Object.assign(process.env, { CLAUDE_CONFIG_DIR: path.join(at.root, 'claude'), CODEX_HOME: codex });
   try {
     const file = path.join(at.root, 'claude', 'CLAUDE.md');
     fs.mkdirSync(path.dirname(file));
@@ -162,9 +165,103 @@ test('the rule goes into Claude’s own file and comes out of it again', { skip 
     assert.match(fs.readFileSync(file, 'utf8'), /^Kısa yaz\.\n\n<!-- cortex:yol-haritasi -->\n## Yol haritası/);
     assert.equal((await setPlanRule(false)).on, false);
     assert.equal(fs.readFileSync(file, 'utf8'), 'Kısa yaz.\n');
+    assert.equal(fs.existsSync(codex), false, 'nothing is begun for a Codex that is not here');
+
+    await setPlanRule(true);
+    fs.mkdirSync(codex);
+    assert.deepEqual(await planRule(), { on: true, outdated: true, file }, 'Codex came since: its file is still to be written');
+    assert.deepEqual(await setPlanRule(true), { on: true, outdated: false, file });
+    assert.match(fs.readFileSync(path.join(codex, 'AGENTS.md'), 'utf8'), /cortex:yol-haritasi/);
+    await setPlanRule(false);
+    assert.equal(fs.existsSync(path.join(codex, 'AGENTS.md')), false);
   } finally {
-    if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR;
-    else process.env.CLAUDE_CONFIG_DIR = before;
+    for (const [name, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    at.done();
+  }
+});
+
+/** LM Studio with one model loaded, answering in turn; what it was asked is kept. */
+async function withModel(answers: Array<string | (() => Promise<string>)>, work: (asked: string[]) => Promise<void>): Promise<void> {
+  const asked: string[] = [];
+  const server = http.createServer((request, response) => {
+    let body = '';
+    request.on('data', (chunk) => (body += chunk));
+    request.on('end', () => {
+      const say = (value: object) => {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify(value));
+      };
+      if (request.url === '/api/v0/models') return say({ data: [{ id: 'qwen3-8b', type: 'llm', state: 'loaded', loaded_context_length: 32_768 }] });
+      asked.push((JSON.parse(body) as { messages: Array<{ content: string }> }).messages[1].content);
+      const next = answers.shift() ?? '';
+      void (typeof next === 'string' ? Promise.resolve(next) : next()).then((content) => say({ choices: [{ message: { content } }] }));
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  process.env.CORTEX_TEST_LMSTUDIO = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    await work(asked);
+  } finally {
+    delete process.env.CORTEX_TEST_LMSTUDIO;
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+test('a plan worked out by a model is shown first, saved as the person left it, with the rule in the project’s own file', { skip }, async () => {
+  const at = world();
+  const PLAN = '# Yol haritası: Stok\n\nHedef: Saymak.\nDurum: sürüyor\n\n## 1. İlk sürüm\n- [x] Giriş (2026-12-01)\n- [ ] Barkod\n';
+  try {
+    await addProjectFolder(async () => at.code);
+    const file = path.join(at.stok, 'YOL-HARITASI.md');
+    await withModel(['Bunu yapamam.', `Tamam:\n\n\`\`\`markdown\n${PLAN}\`\`\`\n`], async (asked) => {
+      await assert.rejects(draftPlan('stok', 'lmstudio'), /yapılanları gösteren bir şey yok/, 'nothing to go by: no model is asked');
+      assert.equal(asked.length, 0);
+      fs.writeFileSync(path.join(at.stok, 'README.md'), 'Depo sayımı.\n');
+      const draft = await draftPlan('stok', 'lmstudio');
+      assert.deepEqual([draft.text, draft.done, draft.total], [PLAN, 1, 2]);
+      assert.equal(asked.length, 2, 'asked once more after an answer that is no plan');
+      assert.match(asked[0], /Depo sayımı\./);
+      assert.equal(fs.existsSync(file), false, 'nothing is written before it is saved');
+    });
+    await withModel(['yok', 'yok'], async () => {
+      await assert.rejects(draftPlan('stok', 'lmstudio'), /yol haritası değil/);
+    });
+    await withModel([() => new Promise<string>(() => undefined)], async (asked) => {
+      const waiting = assert.rejects(draftPlan('stok', 'lmstudio'), /draft was given up/);
+      while (!asked.length) await new Promise((resolve) => setTimeout(resolve, 20));
+      dropDraft();
+      await waiting;
+    });
+    await assert.rejects(draftPlan('stok', 'baska'), /Choose who/);
+    await assert.rejects(savePlan('stok', ' '), /plan is empty/);
+    const saved = await savePlan('stok', PLAN.replace('Barkod', 'Barkod okuma'));
+    assert.deepEqual([saved.plan?.percent, saved.plan?.next, saved.rule], [50, 'Barkod okuma', 'on']);
+    assert.match(fs.readFileSync(path.join(at.stok, 'CLAUDE.md'), 'utf8'), /cortex:yol-haritasi/);
+    await assert.rejects(savePlan('stok', PLAN), /zaten var/, 'a plan with work in it is never written over');
+  } finally {
+    at.done();
+  }
+});
+
+test('the rule goes into the project’s own file, beside what is written there', { skip }, async () => {
+  const at = world();
+  try {
+    await addProjectFolder(async () => at.code);
+    fs.writeFileSync(path.join(at.stok, 'ROADMAP.md'), '## 1. A\n- [ ] b\n');
+    fs.writeFileSync(path.join(at.stok, 'AGENTS.md'), 'Türkçe yaz.\n');
+    const before = await listProjects();
+    assert.deepEqual(before.projects.map((one) => [one.name, one.rule]), [['Stok', 'off'], ['Kitaplar', null]]);
+    assert.deepEqual(withoutRule(before.projects).map((one) => one.key), ['stok']);
+    const after = await ruleProject('stok');
+    assert.deepEqual([after.projects[0].rule, withoutRule(after.projects)], ['on', []]);
+    assert.match(fs.readFileSync(path.join(at.stok, 'AGENTS.md'), 'utf8'), /^Türkçe yaz\.\n\n<!-- cortex:yol-haritasi -->/);
+    assert.equal(fs.existsSync(path.join(at.stok, 'CLAUDE.md')), false, 'a CLAUDE.md begun beside AGENTS.md would hide it from Claude');
+    await assert.rejects(ruleProject('kitaplar'), /no folder on this computer/);
+  } finally {
     at.done();
   }
 });

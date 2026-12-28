@@ -153,6 +153,23 @@ class BridgeTest(unittest.TestCase):
         plan.write_bytes(b'\xff' * 600_000)  # a plan that cannot be read costs nothing else
         self.assertIn('receipt --harness codex', self.invoke()['hookSpecificOutput']['additionalContext'])
 
+    def test_a_session_that_committed_and_left_the_plan_is_told_so_once(self):
+        def git(*args):
+            subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', *args], cwd=self.project, check=True, capture_output=True)
+        (self.project / 'YOL-HARITASI.md').write_text('# Yol haritası: Ö\n## 1. A\n- [ ] b\n', encoding='utf-8')
+        git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'plan')
+        stop = dict(self.payload, hook_event_name='Stop', event_id='stop')
+        for harness in ('claude', 'codex'):
+            self.invoke(harness=harness, extra=['--event', 'SessionStart'])
+            self.assertEqual(self.invoke(stop, harness=harness, extra=['--event', 'Stop']), {})
+            (self.project / harness).write_text('a')
+            git('add', '-A'); git('commit', '-qm', 'iş')
+            self.assertEqual(self.invoke(dict(stop, stop_hook_active=True), harness=harness, extra=['--event', 'Stop']), {})
+            said = self.invoke(stop, harness=harness, extra=['--event', 'Stop'])
+            self.assertEqual(said['decision'], 'block')
+            self.assertIn('YOL-HARITASI.md was not touched', said['reason'])
+            self.assertEqual(self.invoke(stop, harness=harness, extra=['--event', 'Stop']), {})
+
     def test_same_event_and_session_ids_in_different_projects_do_not_collide(self):
         self.invoke(); self.invoke()
         other = self.root / 'Projects' / 'second' / self.project.name; other.mkdir(parents=True)

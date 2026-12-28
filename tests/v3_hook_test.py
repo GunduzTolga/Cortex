@@ -1356,6 +1356,14 @@ beyin_v3_duzeltme.record_prompt = lambda *args, **kwargs: time.sleep({late})''')
                 # What is left after the wait is the search's: 2.5 of the hook's 3.8 seconds.
                 self.assertLessEqual(late + timeout, max(late, self.hook.HOOK_BUDGET - 2.5))
 
+    def test_the_suite_can_have_the_hook_wait_for_its_sync_and_nobody_else_does(self):
+        for said, wait in ((None, 0.0), ('45', 45.0), ('600', 60.0), ('-1', 0.0), ('nan', 0.0), ('çok', 0.0)):
+            with self.subTest(said=said), patch.dict(os.environ):
+                os.environ.pop('BEYIN_V3_SYNC_WAIT', None)
+                if said is not None:
+                    os.environ['BEYIN_V3_SYNC_WAIT'] = said
+                self.assertEqual(self.hook.patience(), wait)
+
     def test_user_prompt_submit_pending_sync_lock_stays_inside_hook_budget(self):
         # Maintainer: the read-only store waited SQLite's default 10 s for a sync holding the
         # exclusive lock, past the client's 5 s hook limit. The bounded wait keeps the pending

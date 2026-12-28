@@ -670,6 +670,10 @@ export function registerIpc(): void {
   handle('projects:removeFolder', (folder) => projects.removeProjectFolder(folder));
   handle('projects:say', (key, choice) => projects.sayOfProject(key, choice));
   handle('projects:beginPlan', (key, goal) => projects.beginPlan(key, goal));
+  handle('projects:draftPlan', (key, tool) => projects.draftPlan(key, tool));
+  handle('projects:dropDraft', () => projects.dropDraft());
+  handle('projects:savePlan', (key, text) => projects.savePlan(key, text));
+  handle('projects:ruleProject', (key) => projects.ruleProject(key));
   handle('projects:reveal', (key, file) => projects.revealOfProject(key, file));
   handle('projects:revealPlan', (key) => projects.revealPlan(key));
   handle('projects:rule', () => projects.planRule());

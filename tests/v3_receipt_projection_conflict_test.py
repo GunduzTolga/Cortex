@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from datetime import datetime, timezone
-from v3_package_helpers import inherited_env, once_synced
+from v3_package_helpers import inherited_env
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / 'template/.claude/scripts'
@@ -43,14 +43,14 @@ class ReceiptProjectionConflictTest(unittest.TestCase):
             'cwd': str(vault),
             'prompt': prompt,
         }
-        return once_synced(lambda: subprocess.run(
+        return subprocess.run(
             [sys.executable, str(scripts / 'beyin_v3_hook.py'), '--vault', str(vault), '--state', str(state), '--harness', 'codex'],
             input=json.dumps(payload),
             text=True,
             capture_output=True,
             env=env,
-            timeout=20,
-        ))
+            timeout=60,
+        )
 
     def test_clean_control(self):
         """Clean control: canary note indexed, seed and second receipts succeed, hook contains canary."""

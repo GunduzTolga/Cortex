@@ -32,8 +32,13 @@ _INHERITED = {key: value for key, value in os.environ.items()
 
 
 def inherited_env(**extra):
-    """The current environment without the user Beyin settings the suite inherited, plus extra."""
+    """The current environment without the user Beyin settings the suite inherited, plus extra.
+
+    A prompt hook started with it waits until its source sync is done (beyin_v3_hook.patience). On a busy machine it
+    otherwise answers from the previous index and leaves the sync running, as designed: the test then read an answer
+    it did not mean, or Windows refused to remove its folder with the index still open (18 October, 28 December)."""
     env = {key: value for key, value in os.environ.items() if _INHERITED.get(key) != value}
+    env['BEYIN_V3_SYNC_WAIT'] = '45'
     env.update(extra)
     return env
 
@@ -112,21 +117,6 @@ def rewrite_zip(source, target, mutate):
         for name, content in files.items():
             archive.writestr(name, content)
     return Path(target)
-
-
-def once_synced(ask, seconds=60):
-    """A prompt hook's answer once its source sync was done in time: `ask()` runs the hook and returns it.
-
-    A sync slower than the hook's SYNC_WAIT (GitHub's Windows runner, 18 October and 28 December) is answered from the
-    previous index, "still running", as designed. Asked again once it is done, the hook says what that sync found.
-    Waiting also lets the worker go before the test's folder is removed, which Windows refuses while it is open."""
-    import time
-    deadline = time.monotonic() + seconds
-    hook = ask()
-    while 'V3 source sync is still running' in hook.stdout and time.monotonic() < deadline:
-        time.sleep(0.5)
-        hook = ask()
-    return hook
 
 
 def without_hook_clock(text):
