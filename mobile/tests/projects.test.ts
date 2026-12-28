@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { type DeviceCode, checkSignIn, rememberPendingSignIn, signOut } from '../src/lib/github';
-import { type Project, ago, findProject, forgetProjects, listProjects, missingPermissions, projectStatus, runState, sortProjects } from '../src/lib/projects';
+import { type Project, type Share, ago, findProject, forgetProjects, listProjects, missingPermissions, projectStatus, readRoadmap, readShares, runState, sortProjects } from '../src/lib/projects';
 
 const realFetch = globalThis.fetch;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -155,7 +155,7 @@ test('a project: commits, pull requests, issues without the pull requests, the l
       ['Verify', 'completed'],
     ],
   );
-  assert.deepEqual(status.release, { tag: 'v1.0.69', name: null, prerelease: false, publishedAt: '2026-12-08T00:00:00Z', url: 'r' });
+  assert.deepEqual(status.release, { tag: 'v1.0.69', name: null, prerelease: false, publishedAt: '2026-12-08T00:00:00Z', url: 'r', installers: [] });
   assert.equal(status.readme, '# Cortex\nİkinci beyin');
   assert.deepEqual(status.missing, []);
   assert.ok(asked.some((one) => one === '/repos/me/Cortex/actions/runs?branch=ana%20dal&per_page=30'), asked.join('\n'));
@@ -220,4 +220,49 @@ test('a run in one word', () => {
   assert.equal(runState({ status: 'completed', conclusion: 'timed_out' }), 'failed');
   assert.equal(runState({ status: 'in_progress', conclusion: null }), 'running');
   assert.equal(runState({ status: 'completed', conclusion: 'cancelled' }), 'other');
+});
+
+const entry = (name: string, extra: Record<string, unknown> = {}) => ({ name, type: 'file', size: 100, sha: 'plan1', ...extra });
+const blob = (text: string) => () => json({ content: Buffer.from(text).toString('base64'), encoding: 'base64' });
+
+test("a project's plan: at its root however it is cased, else in docs; a link in its place is not followed", async () => {
+  github({ '/repos/me/Cortex/contents/': () => json([entry('ROADMAP.md', { sha: 'x' }), entry('Yol-Haritasi.md')]), '/repos/me/Cortex/git/blobs/plan1': blob('# Yol haritası: C\n- [x] a\n- [ ] İkinci iş\n') });
+  const plan = await readRoadmap(project());
+  assert.deepEqual([plan?.name, plan?.percent, plan?.next], ['C', 50, 'İkinci iş']);
+
+  forgetProjects();
+  github({ '/repos/me/Cortex/contents/': () => json([entry('docs', { type: 'dir' })]), '/repos/me/Cortex/contents/docs': () => json([entry('ROADMAP.md')]), '/repos/me/Cortex/git/blobs/plan1': blob('- [x] a') });
+  assert.equal((await readRoadmap(project()))?.percent, 100);
+
+  forgetProjects();
+  const asked = github({ '/repos/me/Cortex/contents/': () => json([entry('YOL-HARITASI.md', { type: 'symlink' }), entry('ROADMAP.md', { size: 9_000_000 })]) });
+  assert.equal(await readRoadmap(project()), null);
+  assert.equal(asked.length, 1, 'neither is read');
+});
+
+test("the list's shares: told as they come, asked again only for a project pushed to since", async () => {
+  const kept = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value), removeItem: (key: string) => kept.delete(key) };
+  try {
+    const one = project({ pushedAt: '2026-12-01T00:00:00Z' });
+    const none = project({ fullName: 'me/duz', name: 'duz' });
+    const routes = { '/repos/me/Cortex/contents/': () => json([entry('YOL-HARITASI.md')]), '/repos/me/Cortex/git/blobs/plan1': blob('- [x] a\n- [ ] b\n- [ ] c'), '/repos/me/duz/contents/': () => json([entry('README.md')]) };
+    let asked = github(routes);
+    let last: Record<string, Share> = {};
+    await readShares([one, none, project({ fullName: 'me/eski', archived: true })], (now) => (last = now));
+    assert.deepEqual([last['me/Cortex'].percent, last['me/Cortex'].next, last['me/duz'].percent, last['me/eski']], [33, 'b', null, undefined]);
+    assert.equal(asked.length, 3);
+    asked = github(routes);
+    await readShares([one, none], (now) => (last = now));
+    assert.deepEqual([asked.length, last['me/Cortex'].percent], [0, 33], 'nothing pushed: nothing asked');
+    await readShares([{ ...one, pushedAt: '2026-12-02T00:00:00Z' }, none], (now) => (last = now));
+    assert.equal(asked.length, 2);
+    globalThis.fetch = (async () => {
+      throw new TypeError('offline');
+    }) as typeof fetch;
+    await readShares([{ ...one, pushedAt: '2026-12-03T00:00:00Z' }], (now) => (last = now));
+    assert.equal(last['me/Cortex'].percent, 33, 'offline: what was known stands');
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
 });

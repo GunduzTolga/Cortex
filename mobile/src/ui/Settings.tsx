@@ -5,6 +5,8 @@ import { DEFAULT_BASE, DEFAULT_MODEL, KEY_NAME as KEY, SUGGESTED_MODELS, listMod
 import { getSecret, getSetting, removeSecret, setSecret, setSetting } from '../lib/storage';
 import { Banner, Button, Spinner, inputClass } from './kit';
 import { ModelPicker, describe } from './ModelPicker';
+import { UpdateCard, type Updating } from './Update';
+import { canUpdate } from '../lib/update';
 
 /** The account, the vault's repository and the model: what the phone was set up with, and how to change it. */
 export function Settings(props: {
@@ -17,6 +19,7 @@ export function Settings(props: {
   onChangeRepo: () => void;
   onSignOut: () => void;
   onModel: () => void;
+  updating: Updating;
 }) {
   const [hasKey, setHasKey] = useState<boolean | null>(null);
   const [key, setKey] = useState('');
@@ -159,7 +162,21 @@ export function Settings(props: {
         </Button>
       </section>
 
-      <p className="text-center text-[12px] text-dim">Cortex Telefon {__APP_VERSION__}</p>
+      <section className="space-y-2">
+        <h2 className="label text-muted">Uygulama</h2>
+        <UpdateCard updating={props.updating} />
+        <div className="flex items-center justify-between rounded-xl border border-line bg-paper-2 px-4 py-3">
+          <span>
+            <span className="block font-semibold">Cortex Telefon {__APP_VERSION__}</span>
+            {props.updating.step === 'current' ? <span className="block text-[13px] text-good">Güncel</span> : null}
+          </span>
+          {canUpdate ? (
+            <Button className="min-h-9 px-3 text-[13px]" onClick={props.updating.ask} disabled={['asking', 'downloading'].includes(props.updating.step)}>
+              {props.updating.step === 'asking' ? <Spinner size={14} /> : <RefreshCw size={14} />} Güncellemeyi denetle
+            </Button>
+          ) : null}
+        </div>
+      </section>
     </div>
   );
 }

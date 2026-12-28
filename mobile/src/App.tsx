@@ -1,6 +1,6 @@
 import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as Native } from '@capacitor/app';
-import { Inbox, NotebookText, Plus, Settings as Gear } from 'lucide-react';
+import { FolderGit2, Inbox, NotebookText, Plus, Settings as Gear } from 'lucide-react';
 import { DEFAULT_BASE, DEFAULT_MODEL, KEY_NAME, type Model, type VaultTools } from './lib/chat';
 import { GithubError, type Repo, signOut, signedIn } from './lib/github';
 import { scheduleReminders } from './lib/notify';
@@ -21,6 +21,7 @@ import { Notes } from './ui/Notes';
 import { Projects } from './ui/Projects';
 import { Settings } from './ui/Settings';
 import { Setup } from './ui/Setup';
+import { UpdateCard, useUpdate } from './ui/Update';
 import { PynOrb } from './ui/Orb';
 import { Waiting } from './ui/Waiting';
 import { PynFace } from './ui/icons';
@@ -30,14 +31,14 @@ import { parentOf } from './lib/folders';
  * Cortex on the phone: a thin window on the vault's GitHub repository. The notes are read from GitHub into the phone
  * (never a private one), searched and read here; a capture is written back as a new inbox card; Pyn answers with the
  * person's own OpenCode Go key. Nothing here edits or deletes a note. The person's other repositories are followed
- * read only under Kasa › Projeler.
+ * read only under Projeler.
  *
- * Four tabs, as few as the phone needs: Pyn, Kasa (the notes and the projects), Seni bekleyenler (the open tasks and
- * the inbox cards waiting to be sorted) and Ayarlar.
+ * Five tabs, as few as the phone needs: Pyn, Kasa (the notes), Projeler (the person's repositories and their plans; it
+ * stood inside Kasa until 0.6, where it was not found), Seni bekleyenler (the open tasks and the inbox cards waiting to
+ * be sorted) and Ayarlar.
  */
 
-type Tab = 'pyn' | 'kasa' | 'bekleyen' | 'ayarlar';
-type Shelf = 'notlar' | 'projeler';
+type Tab = 'pyn' | 'kasa' | 'projeler' | 'bekleyen' | 'ayarlar';
 
 /** Back from the background after this long, the vault is synced again. */
 const STALE_MS = 3 * 60 * 1000;
@@ -47,6 +48,7 @@ const PynTab = ({ size }: { size?: number }) => <PynOrb size={size} />;
 const TABS: Array<{ id: Tab; label: string; title: string; Icon: ComponentType<{ size?: number; strokeWidth?: number }> }> = [
   { id: 'pyn', label: 'Pyn', title: 'Cortex', Icon: PynTab },
   { id: 'kasa', label: 'Kasa', title: 'Kasa', Icon: NotebookText },
+  { id: 'projeler', label: 'Projeler', title: 'Projeler', Icon: FolderGit2 },
   { id: 'bekleyen', label: 'Bekleyen', title: 'Seni bekleyenler', Icon: Inbox },
   { id: 'ayarlar', label: 'Ayarlar', title: 'Ayarlar', Icon: Gear },
 ];
@@ -76,7 +78,6 @@ export function App() {
   const [notes, setNotes] = useState<Searchable[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [cards, setCards] = useState<InboxCard[]>([]);
-  const [shelf, setShelf] = useState<Shelf>('notlar');
   const [memory, setMemory] = useState<Memory>(EMPTY_MEMORY);
   const [syncing, setSyncing] = useState(false);
   const [progress, setProgress] = useState<SyncProgress | null>(null);
@@ -90,6 +91,8 @@ export function App() {
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const [model, setModel] = useState<Model | null>(null);
   const busy = useRef(false);
+  const updating = useUpdate(phase === 'main');
+  const [later, setLater] = useState<string | null>(null);
 
   const loadModel = useCallback(async () => {
     const key = await getSecret(KEY_NAME);
@@ -160,8 +163,8 @@ export function App() {
     if (opened.length) setOpened((now) => now.slice(0, -1));
     else if (capturing) setCapturing(false);
     else if (phase === 'setup' && repo) setPhase('main');
-    else if (tab === 'kasa' && shelf === 'notlar' && folder) setFolder(parentOf(folder) ?? '');
-    else if (tab === 'kasa' && shelf === 'projeler' && project) setProject(null);
+    else if (tab === 'kasa' && folder) setFolder(parentOf(folder) ?? '');
+    else if (tab === 'projeler' && project) setProject(null);
     else if (tab !== 'pyn') setTab('pyn');
     else void Native.exitApp();
   };
@@ -292,7 +295,6 @@ export function App() {
   const due = tasks.filter((task) => isMine(task) && task.due && task.due.slice(0, 10) <= today).length;
   const openInbox = () => {
     setTab('kasa');
-    setShelf('notlar');
     setFolder(INBOX);
   };
 
@@ -334,6 +336,12 @@ export function App() {
         </div>
       ) : null}
 
+      {updating.update && updating.update.version !== later && tab !== 'ayarlar' ? (
+        <div className="px-4 pt-3">
+          <UpdateCard updating={updating} onLater={() => setLater(updating.update?.version ?? null)} />
+        </div>
+      ) : null}
+
       <main className="min-h-0 flex-1 overflow-y-auto">
         {firstSync ? (
           <div className="flex flex-col items-center gap-3 px-8 py-16 text-center">
@@ -348,27 +356,9 @@ export function App() {
           <Chat model={model} tools={tools} memory={memory} onSettings={() => setTab('ayarlar')} onOpen={(path) => setOpened([path])} onModel={() => void loadModel()} />
         </div>
         {firstSync || tab === 'pyn' ? null : tab === 'kasa' ? (
-          <>
-            <div className="flex gap-1 px-4 pt-3" role="tablist" aria-label="Kasa">
-              {(['notlar', 'projeler'] as const).map((one) => (
-                <button
-                  key={one}
-                  type="button"
-                  role="tab"
-                  aria-selected={shelf === one}
-                  onClick={() => (shelf === one ? (one === 'notlar' ? setFolder('') : setProject(null)) : setShelf(one))}
-                  className={`label flex-1 rounded-full px-3 py-2 transition-colors ${shelf === one ? 'bg-ink text-paper' : 'bg-panel-2 text-muted'}`}
-                >
-                  {one === 'notlar' ? 'Notlar' : 'Projeler'}
-                </button>
-              ))}
-            </div>
-            {shelf === 'notlar' ? (
-              <Notes notes={notes} folder={folder} onFolder={setFolder} onOpen={(path) => setOpened([path])} />
-            ) : (
-              <Projects vault={repo} selected={project} onSelect={setProject} />
-            )}
-          </>
+          <Notes notes={notes} folder={folder} onFolder={setFolder} onOpen={(path) => setOpened([path])} />
+        ) : tab === 'projeler' ? (
+          <Projects vault={repo} selected={project} onSelect={setProject} />
         ) : tab === 'bekleyen' ? (
           <Waiting tasks={tasks} cards={cards} onOpen={(path) => setOpened([path])} onInbox={openInbox} />
         ) : (
@@ -382,22 +372,23 @@ export function App() {
             onChangeRepo={() => setPhase('setup')}
             onSignOut={() => void leave()}
             onModel={() => void loadModel()}
+            updating={updating}
           />
         )}
       </main>
 
       <nav className="safe-bottom border-t border-line bg-paper">
-        <div className="grid grid-cols-4">
+        <div className="grid grid-cols-5">
           {TABS.map(({ id, label, Icon }) => (
             <button
               key={id}
               type="button"
-              onClick={() => (id === tab && id === 'kasa' ? (shelf === 'notlar' ? setFolder('') : setProject(null)) : setTab(id))}
+              onClick={() => (id !== tab ? setTab(id) : id === 'kasa' ? setFolder('') : id === 'projeler' ? setProject(null) : undefined)}
               aria-current={tab === id ? 'page' : undefined}
               aria-label={id === 'bekleyen' && due ? `${label}, ${due} görev bugün ya da gecikmiş` : undefined}
               className={`label flex flex-col items-center gap-1 pt-2 pb-1.5 ${tab === id ? 'text-ink' : 'text-dim'}`}
             >
-              <span className={`relative rounded-full px-4 py-1 transition-colors ${tab === id ? 'bg-gold/30' : ''}`}>
+              <span className={`relative rounded-full px-3.5 py-1 transition-colors ${tab === id ? 'bg-gold/30' : ''}`}>
                 <Icon size={21} strokeWidth={tab === id ? 2.2 : 1.8} />
                 {id === 'bekleyen' && due ? (
                   <span className="absolute -top-0.5 right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-bad px-1 text-[10px] leading-none font-bold text-paper">

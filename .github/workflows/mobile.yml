@@ -4,21 +4,25 @@ name: mobile
 # (cortex-telefon-apk). Type check and tests first, then the web app, then Capacitor's Android project with Gradle.
 # The APK is a debug build signed with the runner's own debug key, so a newer one installs over an older one only
 # after an uninstall; with the person's own key in two repository secrets (scripts/imza-anahtari.ps1 makes it and hands
-# them over) a signed release APK is built as well, and those install over each other. Not a release: nothing is
-# published. On a push to any branch, as tailnet-helper.yml: an APK of a branch is there to be tried on the phone
-# before it is merged.
+# them over) a signed release APK is built as well, and those install over each other. Nothing is published here: the
+# phone's own updates come from the APK release.yml puts on each release. On a push to any branch, as
+# tailnet-helper.yml: an APK of a branch is there to be tried on the phone before it is merged.
 on:
   push:
     paths:
       - 'mobile/**'
       # The app draws the theme's icons, faces and label font from tema/ananas.
       - 'tema/ananas/**'
+      # The road map read the same here and in the engine.
+      - 'tests/fixtures/v3/yol-haritasi.json'
       - '.github/workflows/mobile.yml'
   pull_request:
     paths:
       - 'mobile/**'
       # The app draws the theme's icons, faces and label font from tema/ananas.
       - 'tema/ananas/**'
+      # The road map read the same here and in the engine.
+      - 'tests/fixtures/v3/yol-haritasi.json'
       - '.github/workflows/mobile.yml'
   workflow_dispatch:
 
@@ -79,7 +83,21 @@ jobs:
         run: npx cap sync android
 
       - name: Surum
-        run: echo "CORTEX_VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+        run: |
+          echo "CORTEX_VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+          echo "CORTEX_VERSION_CODE=$(node scripts/surum-kodu.mjs)" >> "$GITHUB_ENV"
+
+      # The phone looks for a higher version on the releases: a change under the old number would reach nobody.
+      - name: Degisen uygulamanin surumu yukseltilmis mi
+        if: github.event_name == 'pull_request'
+        run: |
+          tag="$(git ls-remote --tags --refs --sort=-v:refname origin 'v*.*.*' | head -n 1 | sed 's,.*/,,')"
+          git fetch --quiet --depth 1 origin tag "$tag"
+          before="$(git show "$tag:mobile/package.json" | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")"
+          if [ "$before" = "$CORTEX_VERSION" ] && ! git diff --quiet "$tag" HEAD -- src android index.html; then
+            echo "::error::Telefon uygulamasi $tag surumunden beri degisti ama surumu ayni ($before): mobile/package.json'daki surumu yukselt." >&2
+            exit 1
+          fi
 
       # Gradle's downloads (the wrapper and every dependency) are kept between runs, so a run asks Maven Central only for
       # what changed. A shared runner is answered with 429 Too Many Requests often enough that three tries in a row
@@ -99,7 +117,7 @@ jobs:
         working-directory: mobile/android
         # Through scripts/gradle-ci.sh: Maven Central through Google's mirror (scripts/maven-mirror.gradle); a 429, a 5xx or
         # a timeout is tried again, up to three times.
-        run: ../scripts/gradle-ci.sh assembleDebug -PcortexVersionCode=${{ github.run_number }} -PcortexVersionName=$CORTEX_VERSION
+        run: ../scripts/gradle-ci.sh assembleDebug -PcortexVersionCode=$CORTEX_VERSION_CODE -PcortexVersionName=$CORTEX_VERSION
 
       - name: Imzali APK (release)
         if: env.HAS_KEY == 'true' && github.event_name != 'pull_request'
@@ -110,7 +128,7 @@ jobs:
           # Neither is needed: the key's name is read from its file, and its password is the file's.
           CORTEX_KEY_ALIAS: ${{ secrets.CORTEX_KEY_ALIAS }}
           CORTEX_KEY_PASSWORD: ${{ secrets.CORTEX_KEY_PASSWORD }}
-        run: ../scripts/imzali-apk.sh assembleRelease -PcortexVersionCode=${{ github.run_number }} -PcortexVersionName=$CORTEX_VERSION
+        run: ../scripts/imzali-apk.sh assembleRelease -PcortexVersionCode=$CORTEX_VERSION_CODE -PcortexVersionName=$CORTEX_VERSION
 
       # Until there is a key, the same step with one made for this run and thrown away: that the signed APK can be built
       # is known before the person adds theirs. Not kept: nothing would install over it.
@@ -120,7 +138,7 @@ jobs:
         run: |
           keytool -genkeypair -storetype PKCS12 -keystore "$RUNNER_TEMP/deneme.pfx" -storepass gecici-anahtar -alias te-deneme -keyalg RSA -keysize 2048 -dname CN=Deneme
           CORTEX_KEYSTORE_BASE64="$(base64 -w0 "$RUNNER_TEMP/deneme.pfx")" CORTEX_KEYSTORE_PASSWORD=gecici-anahtar \
-            ../scripts/imzali-apk.sh assembleRelease -PcortexVersionCode=${{ github.run_number }} -PcortexVersionName=$CORTEX_VERSION
+            ../scripts/imzali-apk.sh assembleRelease -PcortexVersionCode=$CORTEX_VERSION_CODE -PcortexVersionName=$CORTEX_VERSION
           signer="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
           "$signer" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep "CN=Deneme"
           rm -f app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/deneme.pfx"
