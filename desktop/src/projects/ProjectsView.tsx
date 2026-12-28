@@ -450,6 +450,19 @@ function Plan({ project }: { project: ProjectWhole }) {
           ) : null}
         </>
       )}
+      {project.releases.length ? (
+        <details className="mt-2 text-[12.5px]" data-project-releases={project.releases.length}>
+          <summary className="cursor-pointer font-semibold text-zinc-700">{t('projects.plan.releases')}</summary>
+          <ul className="mt-1 space-y-1 text-zinc-600">
+            {project.releases.map((one, at) => (
+              <li key={at}>
+                {one.text}
+                {one.day ? <span className="text-zinc-400"> · {one.day}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
       {project.attention.includes('stalePlan') ? <p className="mt-2 text-[12px] text-red-700">{t('projects.plan.stale', { count: plan.behind ?? 0 })}</p> : null}
       <p className="mt-2 flex items-center gap-3 text-[11.5px] text-zinc-500">
         {project.later ? t('projects.plan.later', { count: project.later }) : null}
@@ -605,6 +618,7 @@ function Detail({ row, whole }: { row: ProjectRow; whole: ProjectWhole | null })
     <div className="@container mx-auto max-w-5xl px-7 py-6" data-project-open={row.key}>
       <h2 className="text-[28px] font-bold leading-tight text-darkDelegation [font-family:var(--font-display)]">{row.name}</h2>
       {whole?.plan?.goal ? <p className="mt-1 max-w-2xl text-[13px] text-zinc-600">{whole.plan.goal}</p> : null}
+      {whole?.now ? <p className="mt-1.5 max-w-2xl text-[13px] text-zinc-800" data-project-now>{whole.now}</p> : null}
       <div className="mt-2.5 flex flex-wrap items-center gap-2">
         {row.statusFrom === 'plan' ? (
           <span className={chip} title={t('projects.status.byPlan', { file: row.plan?.file ?? '' })}>

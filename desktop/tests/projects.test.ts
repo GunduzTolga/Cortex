@@ -98,13 +98,14 @@ test('from a folder added to one project whole: its files, plan, tasks and GitHu
 
     const begun = await beginPlan('stok', '- Depoyu telefondan saymak.');
     assert.deepEqual([begun.plan?.file, begun.plan?.goal, begun.plan?.percent, begun.status, begun.statusFrom], ['YOL-HARITASI.md', '- Depoyu telefondan saymak.', null, 'active', 'plan']);
-    fs.writeFileSync(path.join(at.stok, 'YOL-HARITASI.md'), '## 1. İlk sürüm\n- [x] Giriş\n- [ ] Barkod\n- [ ] Rapor (bekliyor: müşteri)\n\n## Sonra\n- [ ] Web\n\n## Bulunan sorunlar\n- [ ] Sayım eksiye düşüyor (mantık, 2026-12-21)\n- [x] Çöküyor (hata, 2026-12-20)\n');
+    fs.writeFileSync(path.join(at.stok, 'YOL-HARITASI.md'), '## Şu an\n1.2 sitede.\n\n## Sürümler\n- 1.2 (2026-12-20): sayım\n\n## 1. İlk sürüm\n- [x] Giriş\n- [ ] Barkod\n- [ ] Rapor (bekliyor: müşteri)\n\n## Sonra\n- [ ] Web\n\n## Bulunan sorunlar\n- [ ] Sayım eksiye düşüyor (mantık, 2026-12-21)\n- [x] Çöküyor (hata, 2026-12-20)\n');
     const planned = await openProject('stok');
     assert.deepEqual([planned.plan?.done, planned.plan?.total, planned.plan?.percent, planned.plan?.next, planned.plan?.waiting, planned.later, planned.unguarded], [1, 3, 33, 'Barkod', [{ text: 'Rapor', who: 'müşteri' }], 1, 1]);
     assert.deepEqual(planned.phases.map((phase) => [phase.name, phase.done, phase.total]), [['1. İlk sürüm', 1, 3]]);
     assert.deepEqual(planned.problems.map((one) => [one.text, one.open, one.kind]), [['Sayım eksiye düşüyor', true, 'logic'], ['Çöküyor', false, 'bug']]);
+    assert.deepEqual([planned.now, planned.releases], ['1.2 sitede.', [{ text: '1.2: sayım', day: '2026-12-20' }]]);
     const asked = askText(planned, 'Bitmesine ne kaldı?', 'tr');
-    for (const words of ['Stok projesi: Bitmesine ne kaldı?', '1/3 (%33)', '- [ ] Rapor (bekliyor: müşteri)', 'Açık sorun: Sayım eksiye düşüyor', 'exe · yayında · 1.2.0', 'runs/5/artifacts/7']) assert.ok(asked.includes(words), `${words}\n${asked}`);
+    for (const words of ['Stok projesi: Bitmesine ne kaldı?', 'Şu an: 1.2 sitede.', 'Sürüm: 1.2: sayım (2026-12-20)', '1/3 (%33)', '- [ ] Rapor (bekliyor: müşteri)', 'Açık sorun: Sayım eksiye düşüyor', 'exe · yayında · 1.2.0', 'runs/5/artifacts/7']) assert.ok(asked.includes(words), `${words}\n${asked}`);
 
     assert.deepEqual((await removeProjectFolder(at.code)).folders, []);
   } finally {

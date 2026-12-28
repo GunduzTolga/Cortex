@@ -171,10 +171,19 @@ Her projenin planı, kökündeki `YOL-HARITASI.md` dosyasıdır (önceden `ROADM
 Hedef: Depodaki ürünleri telefondan saymak.
 Durum: sürüyor
 
+## Şu an
+1.1 depoda kullanılıyor, güncel kod ana dalda. Barkod gerçek telefonda denenmedi.
+
+## Nerede ne var
+- `app/`: telefon uygulaması. Test: `npm test`
+
 ## 1. İlk sürüm
 - [x] Giriş ekranı (2026-12-20)
 - [ ] Barkod okuma
 - [ ] Rapor (bekliyor: müşterinin örneği)
+
+## Sürümler
+- 1.1 (2026-12-21): sayım artık eksiye düşmüyor
 
 ## Sonra
 - [ ] Çoklu depo
@@ -183,6 +192,8 @@ Durum: sürüyor
 - [x] Sayım eksiye düşüyor (mantık, 2026-12-21) → önlem: eksi sayımı reddeden test
 ```
 
+- **Şu an ve Sürümler** proje ekranında görünür, Pyn de okur: GitHub'da yayını olmayan projede de son sürümde ne değiştiği buradan bilinir. Son 5 sürüm tutulur.
+- **Sürümle birlikte yenilenir:** kural, sürüm çıkarken dosyanın aynı commit'te güncellenmesini ve 8.000 karakterde kalmasını ister. `Kararlar` ve `Dersler` bölümleri Claude içindir, yüzdeye girmez.
 - **Yüzde madde sayısıdır,** işin büyüklüğü değil. `Sonra`, `Bulunan sorunlar` ve `Yapmayacaklarımız` sayılmaz.
 - **Durum:** `sürüyor`, `bekliyor`, `bitti` ya da `bırakıldı`.
 - **Güncel kalması:** dosya 10 commit boyunca değişmezse Cortex uyarır.

@@ -43,6 +43,10 @@ export interface Roadmap {
   percent: number | null;
   next: string;
   waiting: Array<{ text: string; on: string }>;
+  /** Where the project stands, in the file's own words. */
+  now: string;
+  /** The last releases, the newest first, as the file tells them. */
+  releases: Array<{ text: string; day?: string }>;
 }
 
 export const NAMES = ['yol-haritasi.md', 'roadmap.md'];
@@ -53,6 +57,14 @@ const LINE_MOST = 4000;
 const LATER = new Set(['sonra', 'daha sonra', 'ileride', 'fikirler', 'gelecek', 'later', 'backlog', 'ideas', 'future', 'someday', 'icebox']);
 const PROBLEMS = new Set(['bulunan sorunlar', 'bilinen sorunlar', 'sorunlar', 'hatalar', 'found problems', 'known issues', 'known problems', 'problems', 'issues', 'bugs']);
 const WONT = new Set(['yapmayacaklarimiz', 'yapilmayacaklar', 'yapmayacagiz', 'kapsam disi', "won't do", 'wont do', 'out of scope', 'non-goals', 'non goals', 'not doing']);
+/** Told, not counted: where the project stands and what was given out. Their check boxes, if any, count as before. */
+const TOLD = new Map<string, 'now' | 'releases'>([
+  ['su an', 'now'], ['guncel durum', 'now'], ['su anki durum', 'now'], ['current state', 'now'], ['where it stands', 'now'],
+  ['surumler', 'releases'], ['surum gecmisi', 'releases'], ['releases', 'releases'], ['release history', 'releases'], ['versions', 'releases'],
+]);
+const NOW_MOST = 700;
+const RELEASE_MOST = 300;
+const RELEASES_MOST = 5;
 const KINDS: Record<string, string> = { hata: 'hata', bug: 'hata', error: 'hata', mantik: 'mantik', mantiksizlik: 'mantik', logic: 'mantik', karar: 'karar', decision: 'karar' };
 const STATES: Record<string, Roadmap['state']> = {
   suruyor: 'suruyor', 'devam ediyor': 'suruyor', aktif: 'suruyor', active: 'suruyor', 'in progress': 'suruyor',
@@ -63,6 +75,7 @@ const STATES: Record<string, Roadmap['state']> = {
 const MARKS: Record<string, State> = { x: 'done', X: 'done', '-': 'dropped', '/': 'active', '~': 'active' };
 
 const ITEM = /^([ \t]*)(?:[-*+]|\d{1,3}[.)])[ \t]+\[([^\]\n])\][ \t]+(\S.*)$/u;
+const BULLET = /^[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+(\S.*)$/;
 const HEADING = /^ {0,3}(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$/;
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 const FIELD = /^\s*(?:[-*+]\s+)?\**(hedef|durum|goal|status)\**\s*:\**\s*(\S.*)$/i;
@@ -75,8 +88,16 @@ const ASIDE = /\(([^()\n]{1,80})\)/g;
 const fold = (text: string) =>
   text.replace(/ı/g, 'i').replace(/İ/g, 'i').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
 
+const nameOf = (title: string) => fold(title).replace(/^[^\p{L}\p{N}_]*(?:\d+[.)]?\s*)?|[^\p{L}\p{N}_']+$/gu, '');
+
+/** Counted in whole letters, as the engine counts. */
+const short = (text: string, most: number) => {
+  const letters = [...text];
+  return letters.length <= most ? text : letters.slice(0, most - 1).join('').trimEnd() + '…';
+};
+
 function sectionOf(title: string): 'phase' | 'later' | 'problem' | 'wont' {
-  const name = fold(title).replace(/^[^\p{L}\p{N}_]*(?:\d+[.)]?\s*)?|[^\p{L}\p{N}_']+$/gu, '');
+  const name = nameOf(title);
   if (LATER.has(name)) return 'later';
   if (PROBLEMS.has(name)) return 'problem';
   return WONT.has(name) ? 'wont' : 'phase';
@@ -170,7 +191,9 @@ function readItem(mark: string, raw: string, problem: boolean): Item {
 
 /** The plan in the file's text. What is not a plan has no phase and no share. */
 export function parseRoadmap(text: string): Roadmap {
-  const plan: Roadmap = { name: '', goal: '', state: '', phases: [], later: [], problems: [], done: 0, total: 0, percent: null, next: '', waiting: [] };
+  const plan: Roadmap = { name: '', goal: '', state: '', phases: [], later: [], problems: [], done: 0, total: 0, percent: null, next: '', waiting: [], now: '', releases: [] };
+  let told: 'now' | 'releases' | undefined;
+  const now: string[] = [];
   let phase: Phase | null = null;
   let kind: ReturnType<typeof sectionOf> = 'phase';
   let last: { indent: number; item: Item } | null = null;
@@ -185,6 +208,7 @@ export function parseRoadmap(text: string): Roadmap {
       }
       if (heading[1].length <= 2) {
         kind = sectionOf(title);
+        told = TOLD.get(nameOf(title));
         phase = kind === 'phase' ? { name: title, items: [], done: 0, total: 0 } : null;
         if (phase) plan.phases.push(phase);
       }
@@ -197,6 +221,13 @@ export function parseRoadmap(text: string): Roadmap {
         const value = plain(field[2]);
         if (['hedef', 'goal'].includes(fold(field[1]))) plan.goal ||= value;
         else plan.state ||= STATES[fold(value).replace(/\.+$/, '')] ?? '';
+      }
+      const bullet = told ? BULLET.exec(line) : null;
+      if (told === 'now' && line.trim()) now.push(plain(bullet ? bullet[1] : line));
+      else if (told === 'releases' && bullet && !/^\s/.test(line) && plan.releases.length < RELEASES_MOST) {
+        const given = readItem(' ', bullet[1], false);
+        // The day taken out of "1.4 (2026-12-20): …" leaves a space before the colon.
+        plan.releases.push({ text: short(given.text.replace(/ +(?=[:,;.])/g, ''), RELEASE_MOST), ...(given.day ? { day: given.day } : {}) });
       }
       if (line.trim() && !/^\s/.test(line)) last = null;
       continue;
@@ -220,6 +251,7 @@ export function parseRoadmap(text: string): Roadmap {
       phase.items.push(item);
     }
   }
+  plan.now = short(now.join(' '), NOW_MOST);
   plan.phases = plan.phases.filter((one) => one.items.length);
   const counted: Item[] = [];
   for (const one of plan.phases) {

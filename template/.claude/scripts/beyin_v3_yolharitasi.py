@@ -35,6 +35,10 @@ PROBLEMS = {'bulunan sorunlar', 'bilinen sorunlar', 'sorunlar', 'hatalar', 'foun
             'problems', 'issues', 'bugs'}
 WONT = {'yapmayacaklarimiz', 'yapilmayacaklar', 'yapmayacagiz', 'kapsam disi', "won't do", 'wont do', 'out of scope',
         'non-goals', 'non goals', 'not doing'}
+# Told, not counted: where the project stands and what was given out. Their check boxes, if any, count as before.
+TOLD = {'su an': 'simdi', 'guncel durum': 'simdi', 'su anki durum': 'simdi', 'current state': 'simdi', 'where it stands': 'simdi',
+        'surumler': 'surumler', 'surum gecmisi': 'surumler', 'releases': 'surumler', 'release history': 'surumler', 'versions': 'surumler'}
+NOW_MOST, RELEASE_MOST, RELEASES_MOST = 700, 300, 5
 KINDS = {'hata': 'hata', 'bug': 'hata', 'error': 'hata', 'mantik': 'mantik', 'mantiksizlik': 'mantik', 'logic': 'mantik',
          'karar': 'karar', 'decision': 'karar'}
 STATES = {'suruyor': 'suruyor', 'devam ediyor': 'suruyor', 'aktif': 'suruyor', 'active': 'suruyor', 'in progress': 'suruyor',
@@ -43,6 +47,7 @@ STATES = {'suruyor': 'suruyor', 'devam ediyor': 'suruyor', 'aktif': 'suruyor', '
           'birakildi': 'birakildi', 'iptal': 'birakildi', 'dropped': 'birakildi', 'abandoned': 'birakildi'}
 
 ITEM = re.compile(r'^([ \t]*)(?:[-*+]|\d{1,3}[.)])[ \t]+\[([^\]\n])\][ \t]+(\S.*)$')
+BULLET = re.compile(r'^[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+(\S.*)$')
 HEADING = re.compile(r'^ {0,3}(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$')
 FENCE = re.compile(r'^\s*(`{3,}|~{3,})(.*)$')
 FIELD = re.compile(r'^\s*(?:[-*+]\s+)?\**(hedef|durum|goal|status)\**\s*:\**\s*(\S.*)$', re.I)
@@ -55,22 +60,28 @@ RULE_OPEN, RULE_CLOSE = '<!-- cortex:yol-haritasi -->', '<!-- /cortex:yol-harita
 RULE = {
     'tr': '''## Yol haritası
 
-Her projenin tek plan dosyası vardır: kökündeki `YOL-HARITASI.md` (önceden `ROADMAP.md` varsa o).
+Her projenin tek bilgi ve plan dosyası vardır: kökündeki `YOL-HARITASI.md` (önceden `ROADMAP.md` varsa o). Projeyi hiç görmemiş biri yalnız onu okuyunca nerede kalındığını anlar.
 
-- Plan yaparken ya da birden çok adımlı bir işe başlarken önce onu oku. Yoksa oluştur: `# Yol haritası: Ad`, `Hedef:` (bitince ne olacak, tek cümle), `Durum: sürüyor`, aşamalar `## 1. İlk sürüm` gibi başlık, işler `- [ ]` satırı. Tek adımlık küçük iş için dosya açma. Projede önceden yapılmış iş varsa yapılanları koddan ve commit geçmişinden çıkarıp işaretli yaz.
+- Projeye başlarken bütün depoyu değil önce onu oku, koda oradan git. Yoksa oluştur: `# Yol haritası: Ad`, `Hedef:` (bitince ne olacak, tek cümle), `Durum: sürüyor`, aşamalar `## 1. İlk sürüm` gibi başlık, işler `- [ ]` satırı. Tek adımlık küçük iş için dosya açma. Projede önceden yapılmış iş varsa yapılanları koddan ve commit geçmişinden çıkarıp işaretli yaz.
+- Üstte `## Şu an` (en çok 6 cümle: nerede çalışıyor, güncel kod hangi dalda, ne denenmedi; eskisinin üstüne yazılır) ve `## Nerede ne var` (hangi klasör ne işe yarar, test ve yayın komutu) durur. Altta `## Kararlar` (karar, nedeni, tarihi) ve `## Dersler` (yalnız bir sonraki oturumun kararını değiştirecek bilgi).
+- **Sürüm çıkarken** dosya sürümün kendi commit'inde yenilenir; yenilenmeden sürüm çıkmış sayılmaz. `## Sürümler`in başına `- 1.4 (YYYY-AA-GG): kullanan için ne değişti, nereden alınır` yazılır, son 5 sürüm kalır; `Şu an` yenilenir, biten maddeler işaretlenir. Ana dal o sürümün gerisinde kalmaz: birleştirme onay istiyorsa sor, çünkü başka bir oturum ve Cortex yalnız ana dalı görür.
+- Dosya harita olarak kalır, arşiv değil: 8.000 karakteri geçerse eskiyen satırları sil, biten aşamayı tek satıra indir (geçmişi git tutar). Zamanlı ya da yalnız dosya için iş yapma; yenileme, işin commit'iyle olur. Dosya kodla çelişirse kod doğrudur, dosyayı düzelt.
 - Maddeyi ancak çalıştığını deneyip gördükten sonra işaretle: `- [x] … (YYYY-AA-GG)`. İşaret, işin kendisiyle aynı commit'e girer.
-- Yeni iş çıkarsa ilgili aşamaya yaz. Şimdi yapılmayacaksa `## Sonra` altına. Yapılmamasına karar verilen `## Yapmayacaklarımız` altına, nedeniyle. İkinci bir plan ya da TODO dosyası açma.
+- Yeni iş çıkarsa ilgili aşamaya yaz. Şimdi yapılmayacaksa `## Sonra` altına. Yapılmamasına karar verilen `## Yapmayacaklarımız` altına, nedeniyle. İkinci bir plan, durum, devir ya da TODO dosyası açma.
 - Birini bekleyen maddenin sonuna `(bekliyor: kim ya da ne)` yaz.
 - Bulunan hata, mantıksızlık ya da yanlış karar `## Bulunan sorunlar` altına tek satır: `- [ ] Ne oldu (hata|mantık|karar, YYYY-AA-GG)`. Kapanırken sonuna `→ önlem: …` ekle: bir daha olmasını ne engelliyor. Aynı tür sorun ikinci kez çıkarsa önlem bir test ya da denetim olmalı, yazılı kural yetmez. Güvenlik açığını herkese açık repoya yazma.
 - İstenen şey hedefle çelişiyorsa ya da mantıksızsa plana yazmadan önce bunu söyle ve daha iyisini öner.
 ''',
     'en': '''## Roadmap
 
-Every project has one plan file at its root: `ROADMAP.md` (or `YOL-HARITASI.md` where that is there).
+Every project has one file of what it is and what is planned, at its root: `ROADMAP.md` (or `YOL-HARITASI.md` where that is there). Someone who never saw the project knows where it stands from that file alone.
 
-- Read it before planning or starting work of more than one step. If there is none, make it: `# Roadmap: Name`, `Goal:` (one sentence), `Status: active`, phases as `## 1. First release` headings, work as `- [ ]` lines. Not for a single small step. Where work was done before, find it in the code and the commit history and write it ticked.
+- Read it first, not the whole repository, and go to the code from there. If there is none, make it: `# Roadmap: Name`, `Goal:` (one sentence), `Status: active`, phases as `## 1. First release` headings, work as `- [ ]` lines. Not for a single small step. Where work was done before, find it in the code and the commit history and write it ticked.
+- At the top `## Current state` (six sentences at most: where it runs, which branch holds the newest code, what was not tried; written over, not added to) and `## What is where` (which folder does what, the commands that test and release). At the end `## Decisions` (what, why, when) and `## Lessons` (only what would change the next session's choice).
+- **With a release** the file is brought up to date in the release's own commit; without that the release is not out. `- 1.4 (YYYY-MM-DD): what changed for the user, where to get it` goes on top of `## Releases`, the last 5 stay; `Current state` is rewritten, finished lines are ticked. The main branch does not stay behind that release: ask where a merge needs a yes, since another session and Cortex see the main branch alone.
+- It stays a map, not an archive: past 8,000 characters take out what is outdated and fold a finished phase into one line (git keeps the past). No scheduled work and no work for the file's sake; it changes with the commit of the work. Where it contradicts the code, the code is right: correct the file.
 - Tick a line only after seeing it work: `- [x] … (YYYY-MM-DD)`, in the same commit as the work.
-- New work goes under its phase; what is not for now under `## Later`; what was decided against under `## Out of scope`, with why. No second plan or TODO file.
+- New work goes under its phase; what is not for now under `## Later`; what was decided against under `## Out of scope`, with why. No second plan, status, handover or TODO file.
 - End a line that waits on someone with `(waiting: who or what)`.
 - A bug, a flaw in the logic or a wrong decision is one line under `## Found problems`: `- [ ] What happened (bug|logic|decision, YYYY-MM-DD)`. Closing it, add `→ guard: …`: what keeps it from happening again. The second time a kind of problem appears, the guard must be a test or a check. Never write a security hole into a public repository.
 - When a request contradicts the goal or does not make sense, say so and offer something better before writing it down.
@@ -85,13 +96,23 @@ TEMPLATE = {
 Hedef: {hedef}
 Durum: sürüyor
 
+## Şu an
+
+## Nerede ne var
+
 ## 1. İlk sürüm
+
+## Sürümler
 
 ## Sonra
 
 ## Bulunan sorunlar
 
 ## Yapmayacaklarımız
+
+## Kararlar
+
+## Dersler
 ''',
     'en': '''# Roadmap: {ad}
 
@@ -101,13 +122,23 @@ Durum: sürüyor
 Goal: {hedef}
 Status: active
 
+## Current state
+
+## What is where
+
 ## 1. First release
+
+## Releases
 
 ## Later
 
 ## Found problems
 
 ## Out of scope
+
+## Decisions
+
+## Lessons
 ''',
 }
 
@@ -122,9 +153,13 @@ def fold(text: str) -> str:
     return ' '.join(''.join(ch for ch in text if not unicodedata.combining(ch)).lower().split())
 
 
+def _name(title: str) -> str:
+    return re.sub(r"^[^\w]*(?:\d+[.)]?\s*)?|[^\w']+$", '', fold(title))
+
+
 def section_of(title: str) -> str:
     """Which part of the plan a heading opens: 'asama' (counted), 'sonra', 'sorun' or 'yok' (decided against)."""
-    name = re.sub(r"^[^\w]*(?:\d+[.)]?\s*)?|[^\w']+$", '', fold(title))
+    name = _name(title)
     if name in LATER:
         return 'sonra'
     if name in PROBLEMS:
@@ -206,8 +241,8 @@ def _item(mark: str, text: str, number: int, problem: bool) -> dict:
 
 def parse(text: str) -> dict:
     """The plan in the file's text. Never raises: what is not a plan has no phase and no share."""
-    plan = {'ad': '', 'hedef': '', 'durum': '', 'asamalar': [], 'sonra': [], 'sorunlar': [], 'yok': []}
-    phase, kind, last = None, 'asama', None
+    plan = {'ad': '', 'hedef': '', 'durum': '', 'asamalar': [], 'sonra': [], 'sorunlar': [], 'yok': [], 'simdi': '', 'surumler': []}
+    phase, kind, last, told, now = None, 'asama', None, '', []
     for number, line in visible_lines(text.lstrip('\ufeff')):
         heading = HEADING.match(line)
         if heading:
@@ -217,7 +252,7 @@ def parse(text: str) -> dict:
                 plan['ad'] = re.sub(r'^(?:yol haritası|yol haritasi|roadmap)\s*[:\-–—]\s*', '', title, flags=re.I) or title
                 continue
             if level <= 2:
-                kind = section_of(title)
+                kind, told = section_of(title), TOLD.get(_name(title), '')
                 phase = {'ad': title, 'maddeler': []} if kind == 'asama' else None
                 if phase:
                     plan['asamalar'].append(phase)
@@ -231,6 +266,13 @@ def parse(text: str) -> dict:
                     plan['hedef'] = plan['hedef'] or value
                 else:
                     plan['durum'] = plan['durum'] or STATES.get(fold(value).rstrip('.'), '')
+            bullet = BULLET.match(line) if told else None
+            if told == 'simdi' and line.strip():
+                now.append(_plain(bullet.group(1) if bullet else line))
+            elif told == 'surumler' and bullet and not line[:1].isspace() and len(plan['surumler']) < RELEASES_MOST:
+                given = _item(' ', bullet.group(1), number, False)
+                words = re.sub(r' +(?=[:,;.])', '', given['metin'])  # the day taken out of "1.4 (2026-12-20): …"
+                plan['surumler'].append({'metin': _short(words, RELEASE_MOST), 'tarih': given.get('tarih', '')})
             if line.strip() and not line[:1].isspace():
                 last = None
             continue
@@ -251,6 +293,7 @@ def parse(text: str) -> dict:
             phase = {'ad': '', 'maddeler': []}
             plan['asamalar'].append(phase)
         phase['maddeler'].append(item)
+    plan['simdi'] = _short(' '.join(now), NOW_MOST)
     plan['asamalar'] = [one for one in plan['asamalar'] if one['maddeler']]
     counted = []
     for one in plan['asamalar']:
@@ -563,8 +606,14 @@ def rule(path: Path, on: bool | None = None, lang: str = 'tr') -> dict:
     return {'dosya': str(path), 'kural': 'yok', 'degisti': True}
 
 
+def told(plan: dict) -> list[str]:
+    """Where the project stands and its last releases, as lines."""
+    lines = ['Şu an: ' + plan['simdi']] if plan['simdi'] else []
+    return lines + ['Sürüm: ' + one['metin'] + (f" ({one['tarih']})" if one['tarih'] else '') for one in plan['surumler']]
+
+
 def human(plan: dict) -> str:
-    lines = [f"{plan['ad']}", brief(plan)]
+    lines = [f"{plan['ad']}", brief(plan), *told(plan)]
     if plan['hedef']:
         lines.insert(1, 'Hedef: ' + plan['hedef'])
     for one in plan['asamalar']:

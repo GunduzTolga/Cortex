@@ -80,7 +80,8 @@ def as_on_the_phone(plan):
                        for one in plan['asamalar']],
             'later': [item(one) for one in plan['sonra']], 'problems': [item(one) for one in plan['sorunlar']],
             'done': plan['biten'], 'total': plan['toplam'], 'percent': plan['yuzde'], 'next': plan['siradaki'],
-            'waiting': [{'text': one['metin'], 'on': one['kim']} for one in plan['bekleyenler']]}
+            'waiting': [{'text': one['metin'], 'on': one['kim']} for one in plan['bekleyenler']], 'now': plan['simdi'],
+            'releases': [{'text': one['metin'], **({'day': one['tarih']} if one['tarih'] else {})} for one in plan['surumler']]}
 
 
 class ParseTest(unittest.TestCase):
@@ -90,6 +91,25 @@ class ParseTest(unittest.TestCase):
         self.assertGreater(len(cases), 5)
         for case in cases:
             self.assertEqual(as_on_the_phone(yol.parse(case['text'])), case['plan'])
+
+    def test_where_it_stands_and_its_releases_are_told_and_not_counted(self):
+        text = '# Yol haritası: Stok\n\nDurum: sürüyor\n\n## Şu an\n1.4 sitede.\n- Telefonda denenmedi.\n\n## Nerede ne var\n- `site/`: PHP\n\n' \
+               '## 1. İlk\n- [x] a\n- [ ] b\n\n## Sürümler\n' + ''.join(f'- 1.{n} (2026-12-{n + 10}): değişti\n' for n in range(9, 1, -1)) + \
+               '\n## Kararlar\n- Mağaza sonra\n\n## Dersler\n- Günlük boşsa sürüme bak\n'
+        plan = yol.parse(text)
+        self.assertEqual((plan['simdi'], plan['yuzde'], [one['ad'] for one in plan['asamalar']]), ('1.4 sitede. Telefonda denenmedi.', 50, ['1. İlk']))
+        self.assertEqual([len(plan['surumler']), plan['surumler'][0]], [yol.RELEASES_MOST, {'metin': '1.9: değişti', 'tarih': '2026-12-19'}])
+        self.assertIn('Sürüm: 1.9: değişti (2026-12-19)', yol.told(plan))
+        self.assertLessEqual(len(yol.parse('## Şu an\n' + 'uzun ' * 900)['simdi']), yol.NOW_MOST)
+        # A plan that ticked its releases, or that calls a phase "Now", is counted as it always was.
+        self.assertEqual(yol.parse('## Now\n- [ ] a\n\n## Releases\n- [x] 1.0\n')['toplam'], 2)
+
+    def test_the_rule_asks_for_the_file_with_every_release(self):
+        for lang, words in {'tr': ('Sürüm çıkarken', '## Sürümler', '8.000'), 'en': ('With a release', '## Releases', '8,000')}.items():
+            for word in words:
+                self.assertIn(word, yol.RULE[lang])
+            titles = [line[3:] for line in yol.TEMPLATE[lang].splitlines() if line.startswith('## ')]
+            self.assertEqual([yol.TOLD.get(yol._name(one)) for one in titles if yol._name(one) in yol.TOLD], ['simdi', 'surumler'])
 
     def test_the_share_is_a_count_of_the_phases_lines(self):
         plan = yol.parse(PLAN)

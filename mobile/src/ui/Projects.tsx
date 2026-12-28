@@ -153,6 +153,7 @@ function Plan({ plan }: { plan: Roadmap }) {
       </p>
       {plan.percent === null ? null : <Progress percent={plan.percent} />}
       {plan.goal ? <p className="text-[13.5px] leading-snug text-muted">{plan.goal}</p> : null}
+      {plan.now ? <p className="break-words text-[14px] leading-snug" data-plan-now>{plan.now}</p> : null}
       {plan.next ? (
         <div className="rounded-xl border border-gold/60 bg-gold/15 px-3.5 py-3">
           <p className="label text-muted">Sırada</p>
@@ -163,6 +164,7 @@ function Plan({ plan }: { plan: Roadmap }) {
         <PlanPart key={at} phase={{ ...one, note: `${one.done}/${one.total}` }} open={at === current} />
       ))}
       {waiting.length ? <PlanPart phase={{ name: 'Birini ya da bir şeyi bekleyen', items: waiting, note: String(waiting.length) }} open={false} /> : null}
+      {plan.releases.length ? <PlanPart phase={{ name: 'Sürümler', items: plan.releases.map((one) => ({ ...one, state: 'done' as const })), note: String(plan.releases.length) }} open={false} /> : null}
       {problems.length ? <PlanPart phase={{ name: 'Açık sorunlar', items: problems, note: String(problems.length) }} open={false} /> : null}
       {plan.later.length ? <PlanPart phase={{ name: 'Sonra', items: plan.later, note: String(plan.later.length) }} open={false} /> : null}
     </section>
@@ -231,7 +233,7 @@ function Detail({ project, onBack }: { project: Project; onBack: () => void }) {
 
       {status ? (
         <>
-          {status.roadmap && status.roadmap.total + status.roadmap.later.length + status.roadmap.problems.length > 0 ? <Plan plan={status.roadmap} /> : null}
+          {status.roadmap && (status.roadmap.total + status.roadmap.later.length + status.roadmap.problems.length + status.roadmap.releases.length > 0 || status.roadmap.now) ? <Plan plan={status.roadmap} /> : null}
 
           {status.runs.length ? (
             <Section title={failed ? `CI · ${failed} kırmızı` : 'CI'}>
