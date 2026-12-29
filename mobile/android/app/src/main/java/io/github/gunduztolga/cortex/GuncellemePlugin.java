@@ -190,6 +190,8 @@ public class GuncellemePlugin extends Plugin {
         }
         // Before Android 9 the archive's signature is not read this way: there Android's own refusal is the answer.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            // None read is no refusal: Android 9 leaves an archive's certificates out for this flag. Android itself never
+            // installs an unsigned file, nor one signed with another key, over Cortex.
             Set<Signature> theirs = signers(next);
             if (!theirs.isEmpty() && !theirs.equals(signers(own))) {
                 throw new Refusal("key", "Bu kurulum başka bir anahtarla imzalı: yenisi üstüne kurulamaz.");

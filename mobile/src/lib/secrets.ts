@@ -1,9 +1,10 @@
 /**
  * The engine's secret mask (template/.claude/scripts/beyin_v3_secrets.py, BUILTIN_PATTERNS), its fixed-shape token
- * patterns: what the phone writes into the vault goes through it first, as the engine's own writers do. The
- * engine's name=value rules (PASSWORD=…) are not carried over yet; a value with a known token shape is masked
- * wherever it stands. A match becomes `[REDACTED]`, as in the engine.
+ * patterns: what the phone writes into the vault, and what a model reads of it, goes through it first, as the engine's
+ * own writers and readers do. A value with a known token shape is masked wherever it stands; one that only its label
+ * tells (şifre: …) by secretLabels.ts. A match becomes `[REDACTED]`, as in the engine.
  */
+import { labelledValues } from './secretLabels';
 
 const MASK = '[REDACTED]';
 
@@ -187,7 +188,7 @@ function scan(text: string, spans?: Span[]): { text: string; count: number } {
 
 /** The text with every known secret shape replaced by `[REDACTED]`, and how many were. */
 export function redact(text: string): { text: string; count: number } {
-  const early = providerSpans(text);
+  const early = [...providerSpans(text), ...labelledValues(text)];
   if (!early.length) return scan(text);
   const spans: Span[] = [];
   const sequential = scan(text, spans);

@@ -65,9 +65,10 @@ function handle(channel: string, listener: (...args: unknown[]) => unknown): voi
   });
 }
 
+/** To the app's windows; the hidden one that holds the microphone has no use for what a chat says. */
 function broadcast(channel: string, payload: unknown): void {
   for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send(channel, payload);
+    if (!win.isDestroyed() && !isMicWindow(win)) win.webContents.send(channel, payload);
   }
 }
 

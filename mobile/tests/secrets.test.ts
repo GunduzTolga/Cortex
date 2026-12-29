@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { test } from 'node:test';
 import { redact } from '../src/lib/secrets';
 
@@ -121,6 +122,23 @@ test('masks infrastructure and platform tokens', () => {
   // A PlanetScale token may hold dots but does not end in one: a sentence's period stays outside.
   const token = 'pscale_pw_' + 'x.y' + 'a'.repeat(40);
   for (const mark of ['.', '...', '!,', '']) assert.deepEqual(redact(`Use ${token}${mark}`), { text: `Use [REDACTED]${mark}`, count: 1 });
+});
+
+test('a value only its label tells is masked, by the lines the engine is held to as well', () => {
+  const lines = JSON.parse(fs.readFileSync('../tests/fixtures/v3/parola-satirlari.json', 'utf8')) as { gizlenir: Array<[string, string]>; kalir: string[] };
+  for (const [line, value] of lines.gizlenir) {
+    const masked = redact(`önce\n${line}\nsonra`);
+    assert.ok(!masked.text.includes(value) && masked.text.includes('[REDACTED]'), line);
+    assert.ok(masked.text.startsWith('önce\n') && masked.text.endsWith('\nsonra'), line);
+    assert.equal(redact(masked.text).text, masked.text, 'a second pass changes nothing');
+  }
+  for (const line of lines.kalir) assert.deepEqual(redact(line), { text: line, count: 0 }, line);
+});
+
+test('a long line without a value is read once', () => {
+  const begun = Date.now();
+  for (const long of ['şifre '.repeat(20_000), 'a'.repeat(200_000), '| şifre '.repeat(20_000), '*'.repeat(100_000), 'kullanıcı '.repeat(20_000)]) redact(long);
+  assert.ok(Date.now() - begun < 3000, String(Date.now() - begun));
 });
 
 test('masks cloud, commerce, OAuth client and webhook signing secrets', () => {

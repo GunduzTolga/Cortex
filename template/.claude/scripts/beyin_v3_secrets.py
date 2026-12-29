@@ -758,6 +758,53 @@ def _is_status_line(text, start, end):
     return _STATUS_WORD.fullmatch(word) is not None and _STATUS_LABEL.fullmatch(label) is not None
 
 
+# Patterns that find a value by the name beside it. All the others know a credential by its own shape.
+_NAMED_PATTERNS = {BUILTIN_PATTERNS[0], _LOGIN_PAIR, _ASSIGNMENT, _XML_SECRET, _CURL_USER, _SHORT_PASSWORD_FLAG, _MARKED_ASSIGNMENT,
+                   _OTHER_ASSIGNMENT, _QUALIFIED_ASSIGNMENT, _HEADING_ASSIGNMENT, _TABLE_ROW, *VALUE_PATTERNS}
+_VALUE_BEHIND_NAME = re.compile(r"""[^:=>]*(?::=|=>|[:=])\s*""")
+_EXAMPLE = re.compile(r"(?i)x{3}|\.{3}|\u2026|example|[öo]rnek|placeholder|your[_-]|changeme|de[ğg]i[şs]tir")
+_CODE_MARKS = re.compile(r"[(){}<>\[\]]|::|->|\\")
+
+
+def _explains(pattern, value):
+    """Whether what a label names is a word, a type, a date or an address rather than a filled-in value."""
+    if pattern is _TABLE_ROW:
+        return _table_value_is_not_secret(value)
+    text = value.strip(' .,;:!?')
+    return (len(text) < 8 or _qualified_value_is_not_secret(value) or not any(map(str.isalpha, text)) or not any(map(str.isdigit, text))
+            or _WEB_ADDRESS.match(text) is not None or text.startswith(('/', './', '../', '~/')))
+
+
+def credentials(text):
+    """[(where it starts, "key" or "password")] of what in the text is a credential beyond doubt.
+
+    For a check that stops work, as the sync's does before a note goes to GitHub. redact() may mask one word too many
+    and nobody minds; stopping for it does: over a real vault of 121,000 lines nearly all of the 16 places it masks are
+    code and templates. A credential of a known shape counts wherever it stands. A value that only its label tells
+    ("parola: ...") counts when it looks filled in: letters and digits, no code, no example."""
+    found = []
+    for pattern in (*BUILTIN_PATTERNS, *VALUE_PATTERNS, *_PROVIDER_TOKEN_PATTERNS):
+        for match in pattern.finditer(text):
+            span = _mask_span(pattern, text, match, True)
+            if span is None:
+                continue
+            start, stop = span
+            if pattern not in _NAMED_PATTERNS:
+                found.append((start, 'key'))
+                continue
+            value = text[start:stop]
+            if 'value' in pattern.groupindex:
+                value = match['value']
+            elif label := _VALUE_BEHIND_NAME.match(value):
+                start, value = start + label.end(), value[label.end():]
+            value = value.strip('*_~"\'\x60')
+            if pattern is _CURL_USER:
+                value = value.partition(':')[2]
+            if not (_explains(pattern, value) or _EXAMPLE.search(value) or _CODE_MARKS.search(value)):
+                found.append((start, 'password'))
+    return sorted(set(found))
+
+
 def _custom_literals(state):
     """Load bounded literal values, not executable regular expressions."""
     path = Path(state) / 'secret-patterns.txt'

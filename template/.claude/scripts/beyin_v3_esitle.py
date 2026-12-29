@@ -72,6 +72,8 @@ PATTERNS = (
 ASSIGNMENT = re.compile(
     r'\b(?:password|passwd|parola|şifre|sifre|secret|token|api[_-]?key|access[_-]?key)\b["\']?\s*[:=](?![:=])\s*["\']?([^\s"\'`<>]{16,})',
     re.I)
+# Code beside such a name, in a note about code: a call or a dotted name (`password: passwordController.text`).
+CODE_VALUE = re.compile(r'[A-Za-z_][\w.]*\(|(?=[^\d]*$)[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+[,;)]*$')
 PLACEHOLDER = re.compile(r'(\$\{|\$\(|xxx|\.\.\.|<|example|ornek|örnek|placeholder|your[_-]|changeme)', re.I)
 
 
@@ -95,38 +97,88 @@ def secret_in(line: str, literals: tuple[str, ...] = ()) -> str | None:
         if value in line:
             return 'known secret'
     assigned = ASSIGNMENT.search(line)
-    if assigned and not PLACEHOLDER.search(assigned.group(1)) and _entropy(assigned.group(1)) >= 3.5:
+    if assigned and not PLACEHOLDER.search(assigned.group(1)) and not CODE_VALUE.match(assigned.group(1)) and _entropy(assigned.group(1)) >= 3.5:
         return 'password or key'
     return None
 
 
+def _certain(lines: list[str]) -> dict[int, str]:
+    """{line number in this piece: kind} of what the engine's own filter is sure of (beyin_v3_secrets.credentials): the
+    token shapes not named above, and a short "parola: Kedi2024", a table cell or the line under a "## Şifre" heading."""
+    try:
+        from beyin_v3_secrets import credentials
+    except ImportError:
+        return {}
+    text, found = '\n'.join(lines), {}
+    for start, kind in credentials(text):
+        found.setdefault(text.count('\n', 0, start), 'key or token' if kind == 'key' else 'password or key')
+    return found
+
+
 def secrets_added(diff: str, literals: tuple[str, ...] = ()) -> list[dict]:
-    """The secrets in the lines a diff adds (`git diff --cached -U0`): where and what kind, never the secret."""
-    found, file, line = [], '', 0
-    for row in diff.split('\n'):
-        if row.startswith('+++ '):
-            file = row[6:] if row.startswith('+++ b/') else row[4:]
-            continue
-        hunk = re.match(r'^@@ -\d+(?:,\d+)? \+(\d+)', row)
-        if hunk:
-            line = int(hunk.group(1))
-            continue
-        if row.startswith('+') and not row.startswith('+++'):
-            kind = secret_in(row[1:], literals)
+    """The secrets in the lines a diff adds: where and what kind, never the secret. The lines around them (git's
+    context) are read along, for a password whose heading was there before, and never reported themselves."""
+    found, file, line, old, new = [], '', 0, 0, 0
+    piece: list[tuple[str, int, bool]] = []
+
+    def read_piece() -> None:
+        sure = _certain([text for text, _, _ in piece]) if any(added for _, _, added in piece) else {}
+        for at, (text, number, added) in enumerate(piece):
+            kind = secret_in(text, literals) if added else None
+            if added and not kind and SECRET_ALLOWED not in text:
+                kind = sure.get(at)
             if kind:
-                found.append({'file': file, 'line': line, 'kind': kind})
-            line += 1
+                found.append({'file': file, 'line': number, 'kind': kind})
+        piece.clear()
+
+    for row in diff.split('\n'):
+        # How many lines are still to come says what a line is: an added "++ x" is no file name.
+        if old > 0 or new > 0:
+            mark = row[:1]
+            if mark in ('+', ' ', ''):
+                piece.append((row[1:], line, mark == '+'))
+                line, new = line + 1, new - 1
+            if mark in ('-', ' ', ''):
+                old -= 1
+            continue
+        hunk = re.match(r'^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))?', row)
+        if hunk:
+            read_piece()
+            old, line, new = int(hunk[1] or 1), int(hunk[2]), int(hunk[3] or 1)
+        elif row.startswith('+++ '):
+            read_piece()
+            file = row[6:] if row.startswith('+++ b/') else row[4:]
+    read_piece()
     return found
 
 
 def _literals(state: Path | None) -> tuple[str, ...]:
+    """The person's own list of secrets. One that is there and cannot be read is a ValueError: what it holds is not
+    known, and what went to GitHub cannot be taken back."""
     if state is None:
         return ()
     try:
         import beyin_v3_secrets
+    except ImportError:
+        return ()
+    try:
         return tuple(beyin_v3_secrets._custom_literals(state))
-    except Exception:
-        return ()  # no list, or one that is not valid: the built-in kinds still stop a commit
+    except (OSError, ValueError) as exc:  # UnicodeDecodeError is a ValueError
+        raise ValueError('secret-patterns.txt okunamadı, düzeltilene kadar not gönderilmiyor') from exc
+
+
+def _held_back(git: Git, state: Path | None, result: dict) -> dict | None:
+    """The result to give back when what is staged may not be committed; the files stay as they are."""
+    try:
+        literals = _literals(state)
+    except ValueError as exc:
+        git('reset', '-q')
+        return {**result, 'detail': [str(exc)]}
+    found = secrets_added(git('diff', '--cached', '-U3', '--no-color', '--no-ext-diff')[1], literals)
+    if not found:
+        return None
+    git('reset', '-q')
+    return {**result, 'state': 'secret', 'detail': [f"{one['file']}:{one['line']} {one['kind']}" for one in found[:10]]}
 
 
 # ---------- git ----------
@@ -285,10 +337,9 @@ def sync_once(vault: Path, state: Path | None = None, host: str | None = None) -
     if code:
         return {**result, 'detail': [_last(err)]}
     # Only what is new is read; a secret found, nothing is committed and the files stay as they are.
-    found = secrets_added(git('diff', '--cached', '-U0', '--no-color', '--no-ext-diff')[1], _literals(state))
-    if found:
-        git('reset', '-q')
-        return {**result, 'state': 'secret', 'detail': [f"{one['file']}:{one['line']} {one['kind']}" for one in found[:10]]}
+    held = _held_back(git, state, result)
+    if held:
+        return held
     committed = False
     if git('diff', '--cached', '--quiet')[0] == 1:
         code, out, err = git('commit', '-q', '--no-verify', '-m', f'senkron: {host or socket.gethostname()} {_stamp()}')
@@ -442,10 +493,9 @@ def _commit_all(git: Git, state: Path | None, message: str, result: dict) -> dic
     code, _, err = git('add', '-A')
     if code:
         return {**result, 'detail': [_last(err)]}
-    found = secrets_added(git('diff', '--cached', '-U0', '--no-color', '--no-ext-diff')[1], _literals(state))
-    if found:
-        git('reset', '-q')
-        return {**result, 'state': 'secret', 'detail': [f"{one['file']}:{one['line']} {one['kind']}" for one in found[:10]]}
+    held = _held_back(git, state, result)
+    if held:
+        return held
     if git('diff', '--cached', '--quiet')[0] == 1 or git('rev-parse', '-q', '--verify', 'HEAD', timeout=15)[0] != 0:
         code, out, err = git('commit', '-q', '--no-verify', '--allow-empty', '-m', message)
         if code:

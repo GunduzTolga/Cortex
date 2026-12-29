@@ -126,6 +126,50 @@ class EsitleTest(unittest.TestCase):
         result = self.sync(self.a)
         self.assertEqual((result['state'], result['detail']), ('secret', ['n.md:1 known secret']))
 
+    def test_a_list_of_the_persons_values_that_cannot_be_read_holds_the_notes_back(self):
+        self.state.mkdir()
+        (self.state / 'secret-patterns.txt').write_bytes(b'\xff\xfe\x00cok-gizli')
+        (self.a / 'n.md').write_text('yeni not\n', encoding='utf-8')
+        result = self.sync(self.a)
+        self.assertEqual(result['state'], 'error')
+        self.assertIn('secret-patterns.txt', esitle.sentence(result))
+        self.assertEqual(git(self.a, 'rev-list', '--count', 'HEAD').strip(), '1', 'nothing committed')
+        self.assertEqual(git(self.a, 'diff', '--cached', '--name-only'), '', 'nothing left staged')
+        (self.state / 'secret-patterns.txt').write_text('# boş\n', encoding='utf-8')
+        self.assertEqual(self.sync(self.a)['state'], 'synced')
+
+    def test_what_the_engines_filter_is_sure_of_stops_it_too(self):
+        zeros = '0' * 8
+        for number, line in enumerate((
+                'glpat-' + 'Ab3' * 7, 'sk_live_' + 'Ab3' * 8, 'npm_' + 'Ab3' * 12, 'Authorization: Bearer ' + 'Ab3' * 8,
+                'wifi şifresi: Kedi2024x', '**Parola:** Kedi2024x', 'DbPassword=Kedi2024x', '| Wi-Fi şifresi | Kedi2024x |',
+                'postgres://ali:Kedi2024@' + zeros + '.example.com/db')):
+            with self.subTest(line=line[:14]):
+                found = esitle.secrets_added(f'--- /dev/null\n+++ b/n{number}.md\n@@ -0,0 +1,2 @@\n+merhaba\n+{line}\n')
+                self.assertEqual([(one['file'], one['line']) for one in found], [(f'n{number}.md', 2)])
+
+    def test_code_and_templates_in_a_note_do_not_stop_the_sync(self):
+        # Of a real vault: a note about code is no leak, and one false alarm holds back every note.
+        for line in ('`password: passwordController.text`', 'DB_PASSWORD=your_password_here1', 'token = await getToken(user1)',
+                     'parola: en az 8 karakter', 'Şifre: değiştirilmedi.', '| password | varchar(255) |', 'api_key: `OPENAI_API_KEY`',
+                     'şifre: örnek1234', "const token = localStorage.getItem('t1')", 'API anahtarı: Ayarlar sayfasından'):
+            with self.subTest(line=line):
+                self.assertEqual(esitle.secrets_added(f'+++ b/n.md\n@@ -0,0 +1 @@\n+{line}\n'), [])
+
+    def test_a_password_put_under_a_heading_that_was_there(self):
+        note = self.a / 'modem.md'
+        note.write_text('# Modem\n\n## Şifre\n\nsonra\n', encoding='utf-8')
+        self.assertEqual(self.sync(self.a)['state'], 'synced')
+        note.write_text('# Modem\n\n## Şifre\n\nKedi2024x\n\nsonra\n', encoding='utf-8')
+        result = self.sync(self.a)
+        self.assertEqual((result['state'], result['detail']), ('secret', ['modem.md:5 password or key']))
+
+    def test_only_new_lines_are_reported_and_an_added_line_is_never_a_file_name(self):
+        around = f'+++ b/n.md\n@@ -1,2 +1,3 @@\n {TOKEN_LINE}\n+++ b/baska.md\n merhaba\n'
+        self.assertEqual(esitle.secrets_added(around), [], 'the token was there before')
+        hidden = f'+++ b/n.md\n@@ -1 +1,3 @@\n merhaba\n+++ b/baska.md\n+{TOKEN_LINE}\n'
+        self.assertEqual(esitle.secrets_added(hidden), [{'file': 'n.md', 'line': 3, 'kind': 'GitHub token'}])
+
     def test_a_placeholder_and_a_plain_word_are_no_secret(self):
         self.assertIsNone(esitle.secret_in('parola: <buraya-yazin-ornek-deger>'))
         self.assertIsNone(esitle.secret_in('token = aaaaaaaaaaaaaaaaaaaa'))
@@ -216,6 +260,7 @@ class EsitleTest(unittest.TestCase):
             'import sys,time;sys.path.insert(0,sys.argv[1]);import beyin_v3_esitle as e;'
             'h=open(sys.argv[2],"a+b");assert e._lock(h);print("tutuyor",flush=True);time.sleep(30)'),
             str(SCRIPTS), str(self.state / 'esitle.lock')], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(holder.stdout.close)
         self.addCleanup(holder.kill)
         self.assertEqual(holder.stdout.readline().strip(), 'tutuyor')
         self.assertEqual(self.sync(self.a)['state'], 'busy')

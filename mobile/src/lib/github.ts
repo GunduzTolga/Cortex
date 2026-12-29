@@ -150,19 +150,41 @@ export async function signOut(): Promise<void> {
 
 export const signedIn = async () => (await readTokens()) !== null;
 
-/** A token that works now: refreshed without a secret when it has run out. */
+let renewing: Promise<string> | null = null;
+
+/** A token that works now: refreshed without a secret when it has run out, once however many ask for it at the same time. */
 async function token(): Promise<string> {
   const tokens = await readTokens();
   if (!tokens) throw new GithubError('GitHub’a giriş yapılmamış.', 401);
   if (Date.now() < tokens.expires) return tokens.access;
-  if (!tokens.refresh) throw new GithubError('GitHub girişinin süresi doldu; yeniden giriş yap.', 401);
+  renewing ??= renew().finally(() => {
+    renewing = null;
+  });
+  return renewing;
+}
+
+const EXPIRED = 'GitHub girişinin süresi doldu; yeniden giriş yap.';
+
+/** A refresh token works once. What is kept is read again here: whoever asked just before may have renewed it already. */
+async function renew(): Promise<string> {
+  const tokens = await readTokens();
+  if (!tokens) throw new GithubError('GitHub’a giriş yapılmamış.', 401);
+  if (Date.now() < tokens.expires) return tokens.access;
+  if (!tokens.refresh) throw new GithubError(EXPIRED, 401);
   const answer = await postForm('/login/oauth/access_token', { client_id: GITHUB_APP.clientId, grant_type: 'refresh_token', refresh_token: tokens.refresh });
-  if (typeof answer.access_token !== 'string') {
-    await removeSecret(TOKENS);
-    throw new GithubError('GitHub girişinin süresi doldu; yeniden giriş yap.', 401);
+  // Signed out, or signed in anew, while GitHub was asked: that stands.
+  const same = (await readTokens())?.refresh === tokens.refresh;
+  if (typeof answer.access_token === 'string') {
+    if (same) await keepTokens(answer);
+    return answer.access_token;
   }
-  await keepTokens(answer);
-  return answer.access_token;
+  // Only a refusal of the refresh token itself ends the sign-in, as on the desktop (services/github.ts, renew); any
+  // other answer without a token (GitHub busy, too many asks) passes.
+  if (answer.error === 'bad_refresh_token' || answer.error === 'invalid_grant') {
+    if (same) await removeSecret(TOKENS);
+    throw new GithubError(EXPIRED, 401);
+  }
+  throw new GithubError('GitHub girişi şu an yenilenemedi; biraz sonra yeniden dene.', 0);
 }
 
 async function api<T>(path: string, init: RequestInit = {}): Promise<T> {

@@ -66,11 +66,12 @@ export function wanted(entry: TreeEntry): boolean {
 }
 
 /** What to fetch (new or changed) and what to drop (gone from the tree, or no longer wanted). */
-export function plan(kept: Record<string, Kept>, files: TreeEntry[]): { fetch: TreeEntry[]; drop: string[] } {
+export function plan(kept: Record<string, Kept>, files: TreeEntry[], whole = true): { fetch: TreeEntry[]; drop: string[] } {
   const notes = files.filter(wanted);
   const present = new Set(notes.map((one) => one.path));
   return {
     fetch: notes.filter((one) => kept[one.path]?.sha !== one.sha),
-    drop: Object.keys(kept).filter((path) => !present.has(path)),
+    // A list GitHub cut short (a very large vault) does not say what is gone: the notes it lacks stay.
+    drop: whole ? Object.keys(kept).filter((path) => !present.has(path)) : [],
   };
 }

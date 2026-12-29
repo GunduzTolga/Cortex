@@ -93,6 +93,9 @@ test('capture: written only when the person approves', async () => {
   const refused = JSON.parse(await runTool(call('capture_note', { title: 'N\u0000', text: 'metin' }), nul)) as { error: string };
   assert.match(refused.error, /NUL/);
   assert.deepEqual(nul.captured, [], 'not written, not even asked');
+  const offline = tools({ capture: async () => Promise.reject(new Error('GitHub’a ulaşılamadı')) });
+  const told = JSON.parse(await runTool(call('capture_note', { title: 'N', text: 'metin' }), offline)) as { error: string };
+  assert.match(told.error, /GitHub: GitHub’a ulaşılamadı/, 'said to the model, the turn goes on');
 });
 
 test("a picture's data inside a note does not go to the model, its words do", async () => {
