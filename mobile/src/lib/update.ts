@@ -38,6 +38,8 @@ interface Native {
   state(): Promise<Installed>;
   allow(): Promise<void>;
   download(options: { url: string; sha256: string }): Promise<void>;
+  /** Another app of the person's, from a release of their repository; the version its APK says. */
+  downloadProject(options: { repo: string; asset: string; sha256: string; token: string }): Promise<{ version?: string }>;
   install(): Promise<void>;
   addListener(event: 'progress', told: (at: { percent: number }) => void): Promise<PluginListenerHandle>;
 }

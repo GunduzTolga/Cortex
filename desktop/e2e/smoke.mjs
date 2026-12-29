@@ -1267,6 +1267,37 @@ sys.exit((projeler if sys.argv[1] == 'projeler' else yol).main(sys.argv[2:], vau
     `${builtSaid} ${JSON.stringify(revealed)}`,
   );
   await shoot('07h-projects.png');
+  /* A release that can be installed is Windows' and the Mac's: the main process's two answers are stood in for here. */
+  const wholeStock = await page.evaluate(() => window.cortex.projects.open('stoktakip'));
+  const stockLink = 'https://github.com/ayse/Stok/releases/download/v1.4.0/Stok-Setup-1.4.0.exe';
+  await app.evaluate(({ ipcMain, BrowserWindow }, { whole, link }) => {
+    globalThis.cortexInstalls = [];
+    for (const channel of ['projects:open', 'projects:install']) ipcMain.removeHandler(channel);
+    const file = { kind: 'exe', where: 'release', name: 'Stok-Setup-1.4.0.exe', version: '1.4.0', day: '2026-12-20', size: 90_000_000, link, path: null, branch: null, asset: { id: 1, sha256: 'a'.repeat(64) }, installs: true, installed: '1.3.0' };
+    ipcMain.handle('projects:open', () => ({ ...whole, files: [file, ...whole.files] }));
+    ipcMain.handle('projects:install', async (_event, key, wanted) => {
+      globalThis.cortexInstalls.push([key, wanted]);
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send('projects:installing', { key, percent: 43 });
+      await new Promise((resolve) => (globalThis.cortexInstallDone = resolve));
+    });
+  }, { whole: wholeStock, link: stockLink });
+  await page.locator('[data-projects-refresh]').click();
+  const update = page.locator('[data-project-install="update"]');
+  const updateSaid = await saysWords('[data-project-file="release:exe"]');
+  await shoot('07i-project-update.png');
+  if (await shownSoon(update)) await update.click();
+  const askedFirst = await app.evaluate(() => globalThis.cortexInstalls.length);
+  await page.locator('[data-project-install="yes"]').click();
+  await page.locator('[data-project-installing]', { hasText: '43' }).waitFor({ timeout: 10_000 }).catch(() => {});
+  const underWay = await saysWords('[data-project-installing]');
+  await shoot('07j-project-installing.png');
+  await app.evaluate(() => globalThis.cortexInstallDone());
+  check(
+    'a project with a newer release is updated from here: the version on this computer beside it, asked once more, the download told',
+    updateSaid.includes('1.3.0') && askedFirst === 0 && underWay.includes('43') && (await shownSoon(update)) &&
+      JSON.stringify(await app.evaluate(() => globalThis.cortexInstalls)) === JSON.stringify([['stoktakip', stockLink]]),
+    `${updateSaid} | ${askedFirst} | ${underWay}`,
+  );
   await page.locator('[data-projects-remove-folder]').click();
   check('and the folder taken off the list takes its project with it', await stockRow.waitFor({ state: 'detached', timeout: 20_000 }).then(() => true, () => false));
   await page.locator(`[data-app-view="${viewBefore}"]`).click();

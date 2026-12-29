@@ -70,6 +70,14 @@ export interface Run {
   url: string;
 }
 
+export interface Installer {
+  name: string;
+  size: number;
+  url: string;
+  /** An APK this phone can install from here: its number at GitHub and the digest GitHub gives for it. */
+  apk: { asset: string; sha256: string } | null;
+}
+
 export interface Release {
   tag: string;
   name: string | null;
@@ -77,7 +85,7 @@ export interface Release {
   publishedAt: string | null;
   url: string;
   /** What can be installed from it: APK, Windows and Mac installers. */
-  installers: Array<{ name: string; size: number; url: string }>;
+  installers: Installer[];
 }
 
 export type Part = 'commits' | 'pulls' | 'issues' | 'runs' | 'release' | 'readme' | 'roadmap';
@@ -292,6 +300,34 @@ export async function readShares(projects: Project[], tell: (shares: Record<stri
 
 const INSTALLER = /\.(apk|exe|msi|dmg|appimage)$/i;
 
+interface RawAsset {
+  id?: number;
+  name: string;
+  size: number;
+  digest?: string | null;
+  browser_download_url: string;
+}
+
+export function installerOf(one: RawAsset): Installer {
+  const sha256 = /^sha256:([0-9a-f]{64})$/.exec(one.digest ?? '')?.[1];
+  const apk = /\.apk$/i.test(one.name) && sha256 && Number.isSafeInteger(one.id) ? { asset: String(one.id), sha256 } : null;
+  return { name: one.name, size: one.size, url: one.browser_download_url, apk };
+}
+
+const HANDED = 'projects.handed';
+
+/** The release of each project last handed to Android's installer from here: `{repository: tag}`. */
+export function handedOver(): Record<string, string> {
+  try {
+    const kept = JSON.parse(getSetting(HANDED) ?? '{}') as unknown;
+    return kept && typeof kept === 'object' && !Array.isArray(kept) ? (kept as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export const rememberHanded = (repo: string, tag: string): void => setSetting(HANDED, JSON.stringify({ ...handedOver(), [repo]: tag }));
+
 const firstLine = (text: string) => text.split('\n', 1)[0].trim();
 const README_LIMIT = 6000;
 
@@ -360,7 +396,7 @@ export async function projectStatus(project: Project, options: { fresh?: boolean
       return [...latest.values()].slice(0, 8);
     }),
     part<Release | null>('release', missing, null, async () => {
-      const answer = await getJson<Array<{ tag_name: string; name: string | null; draft: boolean; prerelease: boolean; published_at: string | null; html_url: string; assets?: Array<{ name: string; size: number; browser_download_url: string }> }>>(
+      const answer = await getJson<Array<{ tag_name: string; name: string | null; draft: boolean; prerelease: boolean; published_at: string | null; html_url: string; assets?: RawAsset[] }>>(
         `/repos/${repo}/releases?per_page=5`,
       );
       const one = answer.find((each) => !each.draft);
@@ -372,7 +408,7 @@ export async function projectStatus(project: Project, options: { fresh?: boolean
         prerelease: one.prerelease,
         publishedAt: one.published_at,
         url: one.html_url,
-        installers: installers.map((each) => ({ name: each.name, size: each.size, url: each.browser_download_url })),
+        installers: installers.map(installerOf),
       };
     }),
     options.readme

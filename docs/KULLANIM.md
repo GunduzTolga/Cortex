@@ -154,6 +154,8 @@ Bilmen iyi olur:
 1. **Klasör ekle**'ye bas ve projelerinin durduğu klasörü seç. Yol haritaları, son commit ve derlenen dosyalar oradan okunur; hiçbir şey değiştirilmez.
 2. Soldan bir proje seç.
    - **Çıktılar:** yayındaki sürüm, ondan yeni derleme ve bu bilgisayardaki dosya. GitHub'daki bir derlemeyi indirmek için GitHub'a giriş yapmış olman gerekir.
+     - **Kur / Güncelle:** son sürüme eklenmiş Windows kurulumunun (Mac'te `.dmg`) yanında çıkar. Cortex dosyayı indirir, GitHub'ın verdiği özetle karşılaştırır, aynıysa kurulumu açar. Sende hangi sürüm kurulu, yanında yazar. Telefonda aynı düğme APK için vardır; Android her kurulumda sana sorar.
+     - Düğme çıkmıyorsa: dosya GitHub sürümüne eklenmemiştir (yalnız Actions'ta duruyordur), repo başkasınındır ya da GitHub o dosya için özet vermiyordur.
    - **İlerleme:** yol haritasındaki maddelerin kaçı bitti.
    - **Bekleyenler:** birini bekleyen maddeler ve kasandaki görevler.
    - **Sağlık:** açık sorunlar, testler, açık PR'lar.
@@ -205,7 +207,7 @@ Durum: sürüyor
 
 ### Bilmen gerekenler
 
-- Özel repoların yayınları henüz okunmuyor; onlarda bu bilgisayardaki dosyalar görünür.
+- Özel repoların yayınları, **Ayarlar → Eşitleme**'de GitHub'a giriş yaptıysan ve Cortex uygulamasına o repoyu görme izni verdiysen okunur. Bu izin kasanı eşitleyen izindir, yazmayı da kapsar; Cortex projelerine yazmaz.
 - `visibility: private` notlar ve görevler Projeler'e girmez.
 - Terminalden: `beyin.py projeler`, `beyin.py projeler "Proje adı" --github`, `beyin.py yol-haritasi`.
 

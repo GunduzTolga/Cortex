@@ -34,12 +34,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * may install is held here, not in the web page: only an APK from this repository's own releases, whose bytes are the
  * ones GitHub names, that is this very app, newer than the one installed and signed with the same key. Android asks the
  * person before it installs, and refuses another key's APK by itself; that is checked here first to say so in words.
+ * The person's other apps come from their own releases the same way (downloadProject), from the Projects tab.
  */
 @CapacitorPlugin(name = "Guncelleme")
 public class GuncellemePlugin extends Plugin {
 
     private static final String RELEASES = "https://github.com/GunduzTolga/Cortex/releases/download/";
     private static final long MOST = 200L * 1024 * 1024;
+    private static final long MOST_PROJECT = 1024L * 1024 * 1024;
 
     private final AtomicBoolean busy = new AtomicBoolean(false);
     /** Checked by the last download; nothing else is ever handed to the installer. */
@@ -82,6 +84,42 @@ public class GuncellemePlugin extends Plugin {
             call.reject("Bu dosya Cortex'in yayınından değil.", "source");
             return;
         }
+        take(call, "cortex.apk", MOST, sha256, () -> url, apk -> {
+            check(apk);
+            return new JSObject();
+        });
+    }
+
+    /**
+     * Another app of the person's, from a release of one of their repositories (src/lib/projects.ts), private ones too.
+     * Never Cortex itself, which has its own way above. The sign-in is shown to api.github.com alone.
+     */
+    @PluginMethod
+    public void downloadProject(PluginCall call) {
+        String repo = call.getString("repo", "");
+        String asset = call.getString("asset", "");
+        String token = call.getString("token", "");
+        String sha256 = call.getString("sha256", "");
+        if (
+            !repo.matches("[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}") || !asset.matches("[0-9]{1,15}") ||
+            !token.matches("[\\x21-\\x7e]{1,500}") || !sha256.matches("[0-9a-f]{64}")
+        ) {
+            call.reject("Bu dosya bir GitHub sürümünden değil.", "source");
+            return;
+        }
+        take(call, "proje.apk", MOST_PROJECT, sha256, () -> addressOf(repo, asset, token), this::other);
+    }
+
+    private interface Address {
+        String find() throws IOException, Refusal;
+    }
+
+    private interface Check {
+        JSObject of(File apk) throws Refusal;
+    }
+
+    /** Downloaded, held against the digest and checked; only then is it what install() opens. */
+    private void take(PluginCall call, String name, long most, String sha256, Address address, Check check) {
         if (!busy.compareAndSet(false, true)) {
             call.reject("Güncelleme zaten iniyor.", "busy");
             return;
@@ -90,17 +128,17 @@ public class GuncellemePlugin extends Plugin {
         // Not Capacitor's execute(): that is one thread for every plugin, and the vault's sync would wait for the download.
         new Thread(() -> {
             File folder = new File(getContext().getCacheDir(), "guncelleme");
-            File part = new File(folder, "cortex.apk.part");
-            File apk = new File(folder, "cortex.apk");
+            File part = new File(folder, name + ".part");
+            File apk = new File(folder, name);
             try {
                 if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("folder");
                 apk.delete();
-                String found = fetch(url, part);
+                String found = fetch(address.find(), part, most);
                 if (!found.equals(sha256)) throw new Refusal("digest", "İnen dosya GitHub'dakiyle aynı değil; yeniden dene.");
-                check(part);
+                JSObject answer = check.of(part);
                 if (!part.renameTo(apk)) throw new IOException("rename");
                 ready = apk;
-                call.resolve();
+                call.resolve(answer);
             } catch (Refusal refusal) {
                 call.reject(refusal.getMessage(), refusal.code);
             } catch (IOException error) {
@@ -110,6 +148,34 @@ public class GuncellemePlugin extends Plugin {
                 busy.set(false);
             }
         }, "cortex-guncelleme").start();
+    }
+
+    /** Where GitHub keeps a release's file: an address of its own that works for a few minutes, without the sign-in. */
+    private String addressOf(String repo, String asset, String token) throws IOException, Refusal {
+        HttpURLConnection connection = (HttpURLConnection) new URL("https://api.github.com/repos/" + repo + "/releases/assets/" + asset).openConnection();
+        connection.setInstanceFollowRedirects(false);
+        connection.setConnectTimeout(20_000);
+        connection.setReadTimeout(30_000);
+        connection.setRequestProperty("Accept", "application/octet-stream");
+        connection.setRequestProperty("Authorization", "Bearer " + token);
+        try {
+            int status = connection.getResponseCode();
+            String to = connection.getHeaderField("Location");
+            if (status == HttpURLConnection.HTTP_MOVED_TEMP && to != null && to.startsWith("https://")) return to;
+            if (status >= 400 && status < 500) throw new Refusal("access", "GitHub bu dosyayı vermedi; projeyi yenileyip yeniden dene.");
+            throw new IOException("status " + status);
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    /** What the downloaded app calls itself. Its key is Android's to judge: the app it goes over is not ours to look at. */
+    private JSObject other(File apk) throws Refusal {
+        PackageManager packages = getContext().getPackageManager();
+        PackageInfo next = packages.getPackageArchiveInfo(apk.getPath(), 0);
+        if (next == null) throw new Refusal("package", "İnen dosya bir Android uygulaması değil.");
+        if (getContext().getPackageName().equals(next.packageName)) throw new Refusal("package", "Cortex buradan değil, Ayarlar'dan güncellenir.");
+        return new JSObject().put("version", next.versionName);
     }
 
     /** Opens Android's installer on what was downloaded; the person confirms there. */
@@ -137,13 +203,13 @@ public class GuncellemePlugin extends Plugin {
     }
 
     /** Downloads into the file and returns its sha256. GitHub sends a release's file on to its own storage. */
-    private String fetch(String url, File target) throws IOException, Refusal {
+    private String fetch(String url, File target, long most) throws IOException, Refusal {
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
         connection.setConnectTimeout(20_000);
         connection.setReadTimeout(30_000);
         try {
             if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) throw new IOException("status " + connection.getResponseCode());
-            if (!"https".equals(connection.getURL().getProtocol())) throw new Refusal("source", "Bu dosya Cortex'in yayınından değil.");
+            if (!"https".equals(connection.getURL().getProtocol())) throw new Refusal("source", "Dosya güvenli bir adresten gelmedi.");
             long total = connection.getContentLengthLong();
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             long done = 0;
@@ -153,7 +219,7 @@ public class GuncellemePlugin extends Plugin {
                 int read;
                 while ((read = in.read(buffer)) != -1) {
                     done += read;
-                    if (done > MOST) throw new Refusal("size", "Dosya beklenenden büyük; indirilmedi.");
+                    if (done > most) throw new Refusal("size", "Dosya beklenenden büyük; indirilmedi.");
                     out.write(buffer, 0, read);
                     digest.update(buffer, 0, read);
                     int percent = total > 0 ? (int) (done * 100 / total) : 0;

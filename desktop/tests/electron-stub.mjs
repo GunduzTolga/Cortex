@@ -59,6 +59,7 @@ export const dialog = { showOpenDialog: async () => dialogAnswer.value };
 export const shellCalls = [];
 export const shell = {
   openExternal: async (url) => void shellCalls.push(['openExternal', url]),
+  openPath: async (file) => (shellCalls.push(['openPath', file]), ''),
   showItemInFolder: (file) => void shellCalls.push(['showItemInFolder', file]),
   trashItem: async (file) => {
     shellCalls.push(['trashItem', file]);

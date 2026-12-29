@@ -4,6 +4,8 @@ import { shell } from 'electron';
 import { MEETING_TOOLS, type MeetingTool } from '../../shared/meeting';
 import { CHOICE_WORD, listOf, type PlanDraft, type PlanRule, type ProjectChoice, type ProjectList, type ProjectRow, ruleOf, type ProjectWhole, wholeOf } from '../../shared/projects';
 import { askOnce } from './askOnce';
+import { githubToken } from './github';
+import { forgetInstalled, installable, installedVersion, installRelease } from './projectInstall';
 import { readSettings } from './settings';
 import { EngineFailure, runPython } from './setup';
 
@@ -13,7 +15,8 @@ import { EngineFailure, runPython } from './setup';
  * picks folders, and shows files and folders in the system's own window.
  *
  * The window names a project by its key and a built file by the path the engine gave: only what the engine named in its
- * last answer is ever shown, and shown is all it is: a file in its folder, never opened by its own program.
+ * last answer is ever shown, and shown is all it is: a file in its folder, never opened by its own program. The one thing
+ * opened is the installer of a release, when the person presses for it (projectInstall.ts).
  */
 
 const LIST_MS = 60_000;
@@ -37,11 +40,11 @@ function vaultNow(): string {
 }
 
 /** One question to the engine: its answer, or its own sentence as the refusal. */
-async function ask(args: string[], timeout: number, input?: string): Promise<Record<string, unknown>> {
+async function ask(args: string[], timeout: number, input?: string, env?: Record<string, string>): Promise<Record<string, unknown>> {
   const vault = vaultNow();
   let answer: Record<string, unknown>;
   try {
-    answer = await runPython([path.join(vault, 'beyin.py'), ...args, '--json'], { cwd: vault, timeout, input });
+    answer = await runPython([path.join(vault, 'beyin.py'), ...args, '--json'], { cwd: vault, timeout, input, env });
   } catch (err) {
     const words = err instanceof Error ? err.message : String(err);
     // An engine from before the projects takes the command for a word it does not know.
@@ -73,8 +76,14 @@ async function rowNamed(key: unknown): Promise<ProjectRow> {
 
 export async function openProject(key: unknown): Promise<ProjectWhole> {
   const row = await rowNamed(key);
-  const whole = wholeOf(await ask(['projeler', 'goster', row.key, ...(row.repo ? ['--github'] : [])], ONE_MS));
+  // The person's own sign-in, where there is one: a private repository's releases are read with it, by the engine.
+  const token = row.repo ? await githubToken().catch(() => null) : null;
+  const whole = wholeOf(await ask(['projeler', 'goster', row.key, ...(row.repo ? ['--github'] : [])], ONE_MS, undefined, token ? { CORTEX_GIT_TOKEN: token } : undefined));
   if (!whole) throw new ProjectsRefusal('The project could not be read.');
+  for (const file of whole.files) {
+    file.installs = installable(whole, file);
+    if (file.installs) file.installed = await installedVersion(whole.name, file.name);
+  }
   opened = whole;
   return whole;
 }
@@ -184,6 +193,31 @@ export async function revealOfProject(key: unknown, file?: unknown): Promise<voi
   const { folder } = await rowNamed(key);
   if (!folder || !fs.existsSync(folder)) throw new ProjectsRefusal("The project's folder is no longer there.");
   shell.showItemInFolder(folder);
+}
+
+const TROUBLE = {
+  network: 'It could not be downloaded: check the internet connection.',
+  mismatch: 'What was downloaded is not the file GitHub has. It was not opened.',
+  place: 'The downloaded file could not be written.',
+  open: 'The installer could not be opened.',
+};
+let installing = false;
+
+/** The installer of the project last opened: named by its link, which only the engine's answer has. */
+export async function installOfProject(key: unknown, link: unknown, percent?: (at: number) => void): Promise<void> {
+  const project = opened?.key === key ? opened : null;
+  const file = project?.files.find((one) => one.installs && one.link === link);
+  if (!project || !file) throw new ProjectsRefusal('That file is no longer on offer.');
+  if (installing) throw new ProjectsRefusal('Another program is being downloaded.');
+  installing = true;
+  try {
+    const token = project.github?.hidden ? await githubToken() : null;
+    const trouble = await installRelease(project, file, { token, percent });
+    if (trouble) throw new ProjectsRefusal(TROUBLE[trouble]);
+    forgetInstalled();
+  } finally {
+    installing = false;
+  }
 }
 
 /** The plan file shown where it is, by the name the engine found it under. */

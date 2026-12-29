@@ -104,6 +104,57 @@ function Card({ title, children, data, wide = false }: { title: string; children
 const line = 'flex items-center gap-2.5 border-t border-zinc-100 py-2 text-[13px] text-zinc-700 first:border-t-0';
 const act = 'ml-auto shrink-0 text-[12px] font-semibold text-darkDelegation underline underline-offset-2 hover:text-zinc-600';
 
+/** A released program put on this computer from here: asked once more, then downloaded, checked and its installer opened. */
+function Install({ project, file, link }: { project: ProjectWhole; file: ProjectFile; link: string }) {
+  const t = useT();
+  const toast = useApp((state) => state.toast);
+  const [step, setStep] = useState<'rest' | 'sure' | number>('rest');
+  useEffect(() => window.cortex.projects.onInstall((at) => setStep((now) => (typeof now === 'number' && at.key === project.key ? at.percent : now))), [project.key]);
+  const same = Boolean(file.installed && file.version && file.installed === file.version);
+  const install = async () => {
+    setStep(0);
+    try {
+      await window.cortex.projects.install(project.key, link);
+      toast({ tone: 'success', title: t('projects.install.opened', { name: project.name }) });
+    } catch (err) {
+      toast({ tone: 'error', title: t('projects.install.failed'), detail: refusal(messageOf(err)) });
+    }
+    setStep('rest');
+  };
+  if (typeof step === 'number') {
+    return (
+      <span className="ml-auto shrink-0 text-[12px] tabular-nums text-zinc-500" role="status" data-project-installing>
+        {step < 100 ? t('projects.install.percent', { percent: String(step) }) : t('projects.install.opening')}
+      </span>
+    );
+  }
+  if (step === 'sure') {
+    return (
+      <span className="ml-auto flex shrink-0 items-baseline gap-2.5">
+        <button type="button" autoFocus onClick={() => void install()} className="text-[12px] font-semibold text-darkDelegation underline underline-offset-2 hover:text-zinc-600" data-project-install="yes">
+          {t('projects.install.sure')}
+        </button>
+        <button type="button" onClick={() => setStep('rest')} className="text-[12px] text-zinc-500 hover:text-zinc-700">
+          {t('projects.install.no')}
+        </button>
+      </span>
+    );
+  }
+  return (
+    <span className="ml-auto flex shrink-0 items-baseline gap-2.5">
+      {file.installed ? <span className="text-[11.5px] text-zinc-500">{same ? t('projects.install.same') : t('projects.install.has', { version: file.installed })}</span> : null}
+      <button
+        type="button"
+        onClick={() => setStep('sure')}
+        className={file.installed && !same ? 'rounded-md border border-darkDelegation bg-gold px-2.5 py-0.5 text-[12px] font-semibold text-onGold hover:bg-signal' : 'text-[12px] font-semibold text-darkDelegation underline underline-offset-2 hover:text-zinc-600'}
+        data-project-install={same ? 'again' : file.installed ? 'update' : 'first'}
+      >
+        {t(same ? 'projects.install.again' : file.installed ? 'projects.install.update' : 'projects.install.first')}
+      </button>
+    </span>
+  );
+}
+
 function FileRow({ project, file }: { project: ProjectWhole; file: ProjectFile }) {
   const t = useT();
   const day = useDay();
@@ -122,7 +173,9 @@ function FileRow({ project, file }: { project: ProjectWhole; file: ProjectFile }
       <span className="min-w-0 truncate" title={file.name}>
         {said}
       </span>
-      {file.link ? (
+      {file.installs && file.link ? (
+        <Install project={project} file={file} link={file.link} />
+      ) : file.link ? (
         <a href={file.link} target="_blank" rel="noreferrer" className={act} title={file.where === 'build' ? t('projects.file.signIn') : undefined}>
           {t('projects.file.get')}
         </a>
@@ -784,7 +837,7 @@ export function ProjectsView({ visible }: { visible: boolean }) {
       <aside className="flex w-80 shrink-0 flex-col border-r border-zinc-100">
         <div className="flex items-center gap-2 px-4 pb-2 pt-4">
           <h1 className="text-[22px] font-bold leading-none text-darkDelegation [font-family:var(--font-display)]">{t('projects.title')}</h1>
-          <button type="button" onClick={() => void useProjects.getState().refresh()} disabled={loading} aria-label={t('projects.refresh')} title={t('projects.refresh')} className="ml-auto rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-darkDelegation">
+          <button type="button" onClick={() => void useProjects.getState().refresh()} disabled={loading} aria-label={t('projects.refresh')} title={t('projects.refresh')} data-projects-refresh className="ml-auto rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-darkDelegation">
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           </button>
         </div>

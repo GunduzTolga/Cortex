@@ -252,6 +252,12 @@ const RULES: Rule[] = [
   { pattern: /^That built file is no longer there\.$/, say: () => 'Bu dosya artık yerinde değil.' },
   { pattern: /^The project's folder is no longer there\.$/, say: () => 'Projenin klasörü artık yerinde değil.' },
   { pattern: /^The roadmap is no longer there\.$/, say: () => 'Yol haritası artık yerinde değil.' },
+  { pattern: /^That file is no longer on offer\.$/, say: () => 'Bu sürüm artık listede değil. Projeyi yeniden aç.' },
+  { pattern: /^Another program is being downloaded\.$/, say: () => 'Başka bir program indiriliyor; o bitince yeniden dene.' },
+  { pattern: /^It could not be downloaded: check the internet connection\.$/, say: () => 'İndirilemedi: internet bağlantını kontrol et.' },
+  { pattern: /^What was downloaded is not the file GitHub has\. It was not opened\.$/, say: () => 'İnen dosya GitHub’dakiyle aynı değil. Açılmadı.' },
+  { pattern: /^The downloaded file could not be written\.$/, say: () => 'İnen dosya yazılamadı. Diskte yer var mı bak.' },
+  { pattern: /^The installer could not be opened\.$/, say: () => 'Kurulum açılamadı.' },
   { pattern: /^Opened in Obsidian or shown in its folder, nothing else\.$/, say: () => 'Yalnız Obsidian’da açılır ya da klasöründe gösterilir.' },
 ];
 

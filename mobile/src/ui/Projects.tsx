@@ -22,7 +22,9 @@ import {
 import { GITHUB_APP, GithubError } from '../lib/github';
 import { type Project, type ProjectList, type ProjectStatus, type Run, type Share, ago, keptShares, listProjects, missingPermissions, projectStatus, readShares, runState } from '../lib/projects';
 import type { Item, Phase, Roadmap } from '../lib/roadmap';
+import { canUpdate } from '../lib/update';
 import { Banner, Button, Spinner } from './kit';
+import { InstallProject } from './InstallProject';
 
 /**
  * The person's projects on GitHub, followed from the phone (lib/projects): the list, newest push first, each with how
@@ -254,9 +256,14 @@ function Detail({ project, onBack }: { project: Project; onBack: () => void }) {
                   title={status.release.name && status.release.name !== status.release.tag ? `${status.release.tag} · ${status.release.name}` : status.release.tag}
                   below={`${status.release.prerelease ? 'ön sürüm · ' : ''}${ago(status.release.publishedAt)}`}
                 />
-                {status.release.installers.map((one) => (
-                  <Row key={one.name} url={one.url} icon={<Download size={18} className="shrink-0 text-menekse" />} title={one.name} below={`indir · ${megabytes(one.size)}`} />
-                ))}
+                {status.release.installers.map((one) =>
+                  // Cortex itself is brought up to date in Ayarlar.
+                  canUpdate && one.apk && status.release && status.project.fullName.toLowerCase() !== 'gunduztolga/cortex' ? (
+                    <InstallProject key={one.name} repo={status.project.fullName} tag={status.release.tag} name={one.name} size={megabytes(one.size)} apk={one.apk} />
+                  ) : (
+                    <Row key={one.name} url={one.url} icon={<Download size={18} className="shrink-0 text-menekse" />} title={one.name} below={`indir · ${megabytes(one.size)}`} />
+                  ),
+                )}
               </Rows>
             </Section>
           ) : null}
