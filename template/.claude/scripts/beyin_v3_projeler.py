@@ -6,9 +6,10 @@ its GitHub repository's releases and builds. The same project spelled two ways (
 one. The one thing asked of the person is what no file says: whether a silent project is done, waiting or dropped.
 
 `projeler` lists them; `projeler AD` answers "where is the last exe": the release people have, the newer build waiting
-behind it, the file on this computer. GitHub is asked only for one named project and only with `--github`, without a
-token, so of public repositories only; the answer is kept for ten minutes, because sixty questions an hour is all a
-computer without a token is given.
+behind it, the file on this computer. GitHub is asked only for one named project and only with `--github`; the answer is
+kept for ten minutes, because sixty questions an hour is all a computer without a token is given. The desktop app gives
+the person's own sign-in in the environment (CORTEX_GIT_TOKEN, as for the sync): their private repositories are read
+with it where the Cortex app may see them. It goes to api.github.com alone and is written nowhere.
 
 What a repository says is data: names and links are cut short and checked, never run, and a build made from a
 stranger's fork is never offered as the project's own.
@@ -307,10 +308,23 @@ class _GithubOnly(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _token() -> str:
+    token = os.environ.get('CORTEX_GIT_TOKEN', '').strip()
+    return token if re.fullmatch(r'[\x21-\x7e]{1,500}', token) else ''
+
+
 def _get(path: str):
     """GitHub's answer, or an error word: 'yok' (private, or not there), 'sinir' (asked too often), 'ag'."""
+    token = _token()
+    answer = _ask(path, token) if token else 'yok'
+    # What the sign-in may not see (the app is not on that repository, or lacks that permission) anybody may, if it is public.
+    return _ask(path, '') if answer == 'yok' else answer
+
+
+def _ask(path: str, token: str):
     request = urllib.request.Request('https://api.github.com/' + path, headers={
-        'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'cortex-projeler'})
+        'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'cortex-projeler',
+        **({'Authorization': 'Bearer ' + token} if token else {})})
     try:
         with urllib.request.build_opener(_GithubOnly()).open(request, timeout=HTTP_SN) as response:
             raw = response.read(HTTP_MOST + 1)
@@ -354,6 +368,10 @@ def releases_of(repo: str, answer) -> tuple[dict | None, list[dict]]:
             continue
         one = {'tur': kind, 'yer': 'yayin', 'ad': name[:200], 'surum': version_in(tag) or version_in(stem), 'tarih': _local_day(pick.get('published_at')),
                'boyut': asset.get('size') if type(asset.get('size')) is int else None, 'link': link}
+        # What the file has to be, for an app that installs it: GitHub's own digest, and its number for a private repository.
+        digest = re.fullmatch(r'sha256:([0-9a-f]{64})', str(asset.get('digest') or ''))
+        if digest and type(asset.get('id')) is int:
+            one.update(ozet=digest[1], kimlik=asset['id'])
         # Of several files of a kind the installer comes first, and the phone's common one.
         better = bool(re.search(r'(?i)setup|install|universal|arm64|x64', stem))
         if kind not in files or (better and not files[kind][0]):
@@ -413,13 +431,16 @@ def ask_github(state: Path, repo: str, now: float | None = None) -> dict:
     path = Path(state) / CACHE_FILE
     cache = _read_json(path)
     held = cache.get(repo.casefold()) if isinstance(cache.get(repo.casefold()), dict) else None
-    if held and 0 <= now - (held.get('an') if type(held.get('an')) in (int, float) else 0) < CACHE_SN:
+    signed = bool(_token())
+    # "Private" said before the person signed in is asked again with the sign-in.
+    if held and 0 <= now - (held.get('an') if type(held.get('an')) in (int, float) else 0) < CACHE_SN and not (
+            signed and held.get('durum') == 'yok' and not held.get('girisli')):
         return held
     about = _get('repos/' + repo)
     if isinstance(about, str):
         if about != 'yok' and held:
             return {**held, 'eski': True}  # not reached now: what it said last, and that it is not today's
-        result = {'an': now, 'durum': about}
+        result = {'an': now, 'durum': about, **({'girisli': True} if signed else {})}
     else:
         branch = str(about.get('default_branch') or 'main')
         with ThreadPoolExecutor(4) as pool:
@@ -428,13 +449,14 @@ def ask_github(state: Path, repo: str, now: float | None = None) -> dict:
                 f'repos/{repo}/commits/{urllib.parse.quote(branch, safe="")}/check-runs?per_page=100', f'repos/{repo}/pulls?state=open&per_page=100'))
         release, files = releases_of(repo, released)
         waiting = _entries(pulls)
-        result = {'an': now, 'durum': 'tamam', 'repo': repo, 'son': _local_day(about.get('pushed_at')), 'arsiv': about.get('archived') is True,
+        result = {'an': now, 'durum': 'tamam', 'repo': repo, 'gizli': about.get('private') is True, 'son': _local_day(about.get('pushed_at')), 'arsiv': about.get('archived') is True,
                   'yayin': release, 'ciktilar': files + builds_of(repo, artifacts, branch),
                   'testler': checks_of(repo, checks),
                   'pr': {'acik': len(waiting), 'bot': sum(isinstance(one.get('user'), dict) and one['user'].get('type') == 'Bot' for one in waiting),
                          'link': f'https://github.com/{repo}/pulls'} if isinstance(pulls, list) else None,
                   'eksik': sorted({one for one in (released, artifacts, checks, pulls) if isinstance(one, str)})}
-    if result['durum'] in ('tamam', 'yok') and not result.get('eksik'):
+    # A part the sign-in may not see is no reason to ask everything again.
+    if result['durum'] in ('tamam', 'yok') and not set(result.get('eksik') or ()) - {'yok'}:
         kept = {name: one for name, one in cache.items() if isinstance(one, dict) and 0 <= now - (one.get('an') or 0) < 30 * 86_400}
         try:
             _write_json(path, {**kept, repo.casefold(): result})
@@ -519,7 +541,7 @@ def gather(vault: Path, state: Path, today: date | None = None) -> list[dict]:
             if late:
                 why.append('geciken')
         found.append({'ad': name, 'anahtar': key, 'repo': repo, 'klasor': place['klasor'] if place else None, 'kural': place['kural'] if place else '',
-                      'durum': status, 'durum_kaynak': source, 'son': day, 'gun': age, 'dikkat': why,
+                      'yabanci': others, 'durum': status, 'durum_kaynak': source, 'son': day, 'gun': age, 'dikkat': why,
                       'plan': plan and {part: plan[part] for part in ('dosya', 'hedef', 'biten', 'toplam', 'yuzde', 'siradaki', 'bekleyenler', 'commit_gecti', 'uyarilar')},
                       'gorev': {'acik': open_tasks, 'bekleyen': sum(one['bekliyor'] for one in note['acik']) if note else 0, 'geciken': late,
                                 'biten': note['biten'] if note else 0}, 'not': len(note['notlar']) if note else 0})

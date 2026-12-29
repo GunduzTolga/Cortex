@@ -664,7 +664,8 @@ export function registerIpc(): void {
   handle('dailyWork:now', () => dailyWork.dailyNow());
   dailyWork.onDailyWork((status) => broadcast('dailyWork:status', status));
 
-  // The person's projects (services/projects.ts, the Projects view): read by the engine; a file or folder only shown.
+  // The person's projects (services/projects.ts, the Projects view): read by the engine; a file or folder only shown, a
+  // release's installer opened when it is pressed for.
   handle('projects:list', () => projects.listProjects());
   handle('projects:open', (key) => projects.openProject(key));
   handle('projects:addFolder', () => projects.addProjectFolder(pickFolder));
@@ -677,6 +678,7 @@ export function registerIpc(): void {
   handle('projects:ruleProject', (key) => projects.ruleProject(key));
   handle('projects:reveal', (key, file) => projects.revealOfProject(key, file));
   handle('projects:revealPlan', (key) => projects.revealPlan(key));
+  handle('projects:install', (key, link) => projects.installOfProject(key, link, (percent) => broadcast('projects:installing', { key, percent })));
   handle('projects:rule', () => projects.planRule());
   handle('projects:setRule', (on) => projects.setPlanRule(on));
 

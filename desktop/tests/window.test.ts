@@ -76,8 +76,10 @@ test("the main process reaches the network through Chromium's stack, which keeps
   }
 });
 
-test('nothing is opened by its own program: a file is shown in its folder', () => {
-  for (const file of ['electron'].flatMap(sources)) assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /shell\.openPath\(/, file);
+test('nothing is opened by its own program: a file is shown in its folder, but for one installer', () => {
+  // A project's installer, asked for twice and held against GitHub's digest (tests/projectInstall.test.ts).
+  const opens = ['electron'].flatMap(sources).filter((file) => /shell\.openPath\(/.test(fs.readFileSync(file, 'utf8')));
+  assert.deepEqual(opens.map((file) => path.basename(file)), ['projectInstall.ts']);
 });
 
 test("on Windows the window's icon is the seal's .ico, every small size in it smoothed, and it ships with the app", () => {

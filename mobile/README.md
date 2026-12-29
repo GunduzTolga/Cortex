@@ -46,6 +46,8 @@ temadaysa uygulama da koyu açılır. Uygulama ikonu Android'in temalı ikonlar�
 - **Not metni değiştirmez, silmez:** telefon gelen kutusuna yeni dosya açar ve bir görevin yalnız durumunu ve tarihini
   değiştirir. Görev başka bir cihazda değiştiyse GitHub yazmayı reddeder: üstüne yazılmaz, telefon yenilenir. Kanıtla
   kapanan görevler (`completion_contract: strict`) telefonda bitirilemez.
+- **Projelerinin APK'larını kurar:** Projeler'de son sürümdeki APK'nın yanında **Kur** ya da **Güncelle**; dosya GitHub'ın
+  özetiyle doğrulanır, Android her kurulumda sorar. APK hep aynı anahtarla imzalı olmalı.
 - **Projelere yazmaz:** Projeler ekranı ve Pyn'in proje araçları GitHub'a yalnız okuma isteği gönderir. Pyn bir
   projenin kod dosyalarını okumaz; durumunu ve README'sini görür. GitHub'dan gelen metin (konu başlığı, commit
   mesajı) maskelenir ve modele "dışarıdan gelen veri" olarak çitli gider. Cortex Kasa'nın Contents izni yazmalıdır

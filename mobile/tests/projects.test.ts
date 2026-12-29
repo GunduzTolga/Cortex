@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { afterEach, beforeEach, test } from 'node:test';
 import { type DeviceCode, checkSignIn, rememberPendingSignIn, signOut } from '../src/lib/github';
-import { type Project, type Share, ago, findProject, forgetProjects, listProjects, missingPermissions, projectStatus, readRoadmap, readShares, runState, sortProjects } from '../src/lib/projects';
+import { type Project, type Share, ago, findProject, forgetProjects, handedOver, installerOf, listProjects, missingPermissions, projectStatus, readRoadmap, readShares, rememberHanded, runState, sortProjects } from '../src/lib/projects';
 
 const realFetch = globalThis.fetch;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -265,4 +266,35 @@ test("the list's shares: told as they come, asked again only for a project pushe
   } finally {
     delete (globalThis as { localStorage?: unknown }).localStorage;
   }
+});
+
+test('an APK of a release can be installed from here only with its number and digest; what was last installed is remembered', async () => {
+  const page = 'https://github.com/me/Oyun/releases/download/v2/';
+  const asset = (name: string, extra: Record<string, unknown> = {}) => ({ id: 9, name, size: 5, digest: `sha256:${'a'.repeat(64)}`, browser_download_url: page + name, ...extra });
+  assert.deepEqual(installerOf(asset('oyun.apk')), { name: 'oyun.apk', size: 5, url: page + 'oyun.apk', apk: { asset: '9', sha256: 'a'.repeat(64) } });
+  for (const other of [asset('oyun.exe'), asset('oyun.apk', { digest: null }), asset('oyun.apk', { digest: 'sha256:kisa' }), asset('oyun.apk', { id: undefined }), asset('oyun.apk', { id: 1.5 })]) {
+    assert.equal(installerOf(other).apk, null, JSON.stringify(other));
+  }
+  const kept = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value), removeItem: (key: string) => kept.delete(key) };
+  try {
+    assert.deepEqual(handedOver(), {});
+    rememberHanded('me/Oyun', 'v1');
+    rememberHanded('me/Oyun', 'v2');
+    rememberHanded('me/Not', 'v5');
+    assert.deepEqual(handedOver(), { 'me/Oyun': 'v2', 'me/Not': 'v5' });
+    for (const [key] of kept) kept.set(key, '[1');
+    assert.deepEqual(handedOver(), {});
+  } finally {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+});
+
+test('the Android side shows the sign-in to GitHub alone, and never installs Cortex this way', () => {
+  const plugin = fs.readFileSync('android/app/src/main/java/io/github/gunduztolga/cortex/GuncellemePlugin.java', 'utf8');
+  assert.equal(plugin.split('"Authorization"').length, 2, 'one request carries it');
+  const address = plugin.slice(plugin.indexOf('private String addressOf('), plugin.indexOf('private JSObject other('));
+  assert.match(address, /"https:\/\/api\.github\.com\/repos\/"/);
+  assert.match(address, /setInstanceFollowRedirects\(false\)[\s\S]*"Authorization"/, 'and is not followed on with it');
+  assert.match(plugin, /getPackageName\(\)\.equals\(next\.packageName\)\) throw/);
 });

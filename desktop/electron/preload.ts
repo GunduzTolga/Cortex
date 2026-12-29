@@ -212,6 +212,8 @@ const api: CortexApi = {
     ruleProject: (key) => invoke('projects:ruleProject', key),
     reveal: (key, file) => invoke('projects:reveal', key, file),
     revealPlan: (key) => invoke('projects:revealPlan', key),
+    install: (key, link) => invoke('projects:install', key, link),
+    onInstall: (listener) => listen('projects:installing', listener),
     rule: () => invoke('projects:rule'),
     setRule: (on) => invoke('projects:setRule', on),
   },

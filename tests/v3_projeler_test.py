@@ -273,6 +273,38 @@ class GithubTest(Case):
                 opener.return_value.open.side_effect = urllib.error.HTTPError('https://api.github.com/x', code, '', headers, io.BytesIO())
                 self.assertEqual(REAL_GET('x'), word)
 
+    def test_the_installers_digest_is_told_so_it_can_be_held_against_it(self):
+        page = 'https://github.com/me/app/releases/download/v1/'
+        asset = lambda name, **more: {'name': name, 'size': 5, 'browser_download_url': page + name, **more}
+        answer = [{'tag_name': 'v1', 'draft': False, 'published_at': '2026-12-20T10:00:00Z', 'assets': [
+            asset('App-Setup-1.exe', id=7, digest='sha256:' + 'a' * 64), asset('app.apk', id=8, digest='md5:1'), asset('app.dmg', digest='sha256:' + 'b' * 64)]}]
+        files = {one['tur']: (one.get('ozet'), one.get('kimlik')) for one in projeler.releases_of('me/app', answer)[1]}
+        self.assertEqual(files, {'exe': ('a' * 64, 7), 'apk': (None, None), 'mac': (None, None)})
+
+    def test_the_sign_in_reads_a_private_repository_and_anybodys_answer_does_for_the_rest(self):
+        asked = []
+
+        def ask(path, token):
+            asked.append((path.split('?')[0], token))
+            if path == 'repos/me/gizli':
+                return {'default_branch': 'main', 'private': True} if token else 'yok'
+            return [] if path.startswith('repos/me/gizli/releases') and token else 'yok'
+        with mock.patch.object(projeler, '_get', REAL_GET), mock.patch.object(projeler, '_ask', ask), \
+                mock.patch.dict(projeler.os.environ, {'CORTEX_GIT_TOKEN': ''}):
+            self.assertEqual(projeler.ask_github(self.state, 'me/gizli', now=1000)['durum'], 'yok')
+            self.assertEqual({token for _, token in asked}, {''})
+            projeler.os.environ['CORTEX_GIT_TOKEN'] = 'ghu_deneme'
+            said = projeler.ask_github(self.state, 'me/gizli', now=1001)
+            self.assertEqual((said['durum'], said['gizli'], said['yayin']), ('tamam', True, None), 'asked again with the sign-in')
+            self.assertIn(('repos/me/gizli/pulls', ''), asked, 'what it may not see is asked as anybody')
+            asked.clear()
+            projeler.ask_github(self.state, 'me/gizli', now=1002)
+            self.assertEqual(asked, [], 'kept, though a part was not to be seen')
+            for bad in ('a b', 'x\r\nHost: kotu', 'ş'):
+                projeler.os.environ['CORTEX_GIT_TOKEN'] = bad
+                self.assertEqual(projeler._token(), '')
+        self.assertNotIn('ghu_deneme', (self.state / projeler.CACHE_FILE).read_text(encoding='utf-8'))
+
     def test_only_githubs_own_address_is_followed(self):
         handler = projeler._GithubOnly()
         with self.assertRaises(urllib.error.HTTPError) as refused:

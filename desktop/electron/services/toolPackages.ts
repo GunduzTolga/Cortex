@@ -408,7 +408,7 @@ export type PinnedDownload = { ok: true; file: string } | { ok: false; reason: '
  * then renamed into place (executable on macOS and Linux). Anything else leaves nothing behind. Says why rather than
  * throwing, so the caller words it in the window's language. Nothing is fetched while the pin is UNPUBLISHED.
  */
-export async function downloadPinned(url: string, pin: Pin, target: string, options: { fetch?: (url: string, init?: RequestInit) => Promise<Response>; limit?: number } = {}): Promise<PinnedDownload> {
+export async function downloadPinned(url: string, pin: Pin, target: string, options: { fetch?: (url: string, init?: RequestInit) => Promise<Response>; limit?: number; onBytes?: (size: number) => void } = {}): Promise<PinnedDownload> {
   if (!pinned(pin)) return { ok: false, reason: 'unpublished' };
   const part = `${target}.indiriliyor`;
   fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -436,6 +436,7 @@ export async function downloadPinned(url: string, pin: Pin, target: string, opti
         return done(new Error('longer than the pinned file'));
       }
       hash.update(chunk);
+      options.onBytes?.(size);
       done(null, chunk);
     },
   });

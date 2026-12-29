@@ -305,6 +305,9 @@ export async function blobText(repo: string, sha: string): Promise<string> {
 /** One read of the REST API (GET, nothing else): what the projects screen and Pyn's project tools are given. */
 export const getJson = <T>(path: string): Promise<T> => api<T>(path);
 
+/** The sign-in itself, for the Android side's own request to GitHub (GuncellemePlugin.java, downloadProject). */
+export const accessToken = (): Promise<string> => token();
+
 const toBase64 = (text: string) => {
   const bytes = new TextEncoder().encode(text);
   let binary = '';

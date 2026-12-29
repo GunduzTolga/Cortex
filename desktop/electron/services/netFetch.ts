@@ -1,4 +1,4 @@
-import { session } from 'electron';
+import { net, session } from 'electron';
 
 /** The main process's own session, in memory only: no page is ever opened in it. */
 const OWN = 'cortex-own-requests';
@@ -20,4 +20,26 @@ export function netFetch(url: string, init?: RequestInit): Promise<Response> {
   // downloads (Git, tool packages) are not written to it either.
   // `cache` is Chromium's (seen in Electron 43); Node's RequestInit type does not name it.
   return session.fromPartition(OWN).fetch(url, { ...init, cache: 'no-store' } as Parameters<Electron.Session['fetch']>[1]);
+}
+
+/**
+ * Where a request with a sign-in is sent on to, not followed; null when it is not sent on, or not answered. Electron takes
+ * the Authorization header along to the address a redirect names, another company's or not (tried in Electron, 29
+ * December), so a file behind a sign-in is asked for here first and then fetched from its address with netFetch, without it.
+ */
+export function whereTo(url: string, headers: Record<string, string>): Promise<string | null> {
+  return new Promise((resolve) => {
+    const request = net.request({ url, session: session.fromPartition(OWN), redirect: 'manual', cache: 'no-store' });
+    const end = (to: string | null) => {
+      clearTimeout(timer);
+      resolve(to);
+      request.abort();
+    };
+    const timer = setTimeout(() => end(null), 30_000);
+    for (const [name, value] of Object.entries(headers)) request.setHeader(name, value);
+    request.on('redirect', (_status, _method, to) => end(to));
+    request.on('response', () => end(null));
+    request.on('error', () => end(null));
+    request.end();
+  });
 }

@@ -29,6 +29,8 @@ export interface ProjectRow {
   key: string;
   /** `owner/name` on GitHub. */
   repo: string | null;
+  /** Under somebody else's GitHub account, whatever the person says of its status. */
+  foreign: boolean;
   /** Its folder on this computer. */
   folder: string | null;
   /** Whether the project's own CLAUDE.md or AGENTS.md carries the plan rule, for the Claude that sees only the
@@ -60,6 +62,18 @@ export interface ProjectFile {
   path: string | null;
   /** The branch it was built from, when that is not the main one. */
   branch: string | null;
+  /** A release file's number at GitHub and the digest GitHub gives for it; null where it gives none. */
+  asset: { id: number; sha256: string } | null;
+  /** Cortex can put it on this computer from here (electron/services/projectInstall.ts). */
+  installs: boolean;
+  /** The version of it on this computer, as Windows lists it. */
+  installed: string | null;
+}
+
+/** A project's program on its way to this computer. */
+export interface ProjectInstall {
+  key: string;
+  percent: number;
 }
 
 export interface ProjectPhase {
@@ -82,6 +96,8 @@ export interface ProjectGithub {
   state: 'ok' | 'private' | 'limit' | 'offline';
   /** GitHub was not reached now: this is what it said last. */
   old: boolean;
+  /** A private repository, read with the person's sign-in. */
+  hidden: boolean;
   release: { version: string; day: string | null; trial: boolean; link: string } | null;
   checks: { state: 'passed' | 'broken' | 'running' | 'partial'; broken: string[]; day: string | null; link: string } | null;
   pulls: { open: number; bots: number; link: string } | null;
@@ -149,6 +165,9 @@ export interface ProjectsApi {
   ruleProject(key: string): Promise<ProjectList>;
   /** Shown in the system's file window: the project's folder, or a built file of the project last opened. */
   reveal(key: string, file?: string): Promise<void>;
+  /** The release file of the project last opened downloaded, checked and its installer opened. */
+  install(key: string, link: string): Promise<void>;
+  onInstall(listener: (at: ProjectInstall) => void): () => void;
   revealPlan(key: string): Promise<void>;
   rule(): Promise<PlanRule>;
   setRule(on: boolean): Promise<PlanRule>;
@@ -204,6 +223,7 @@ export function rowOf(value: unknown): ProjectRow | null {
     name: text(one.ad, 100),
     key: text(one.anahtar, 100),
     repo: /^[\w-]+\/[\w.-]+$/.test(repo) ? repo : null,
+    foreign: one.yabanci === true,
     folder: some(one.klasor, 2000),
     rule: named(RULE, one.kural),
     status,
@@ -236,6 +256,7 @@ function githubOf(value: unknown): ProjectGithub | null {
   return {
     state,
     old: said.eski === true,
+    hidden: said.gizli === true,
     release: releaseLink && text(release.surum) ? { version: text(release.surum, 80), day: day(release.tarih), trial: release.deneme === true, link: releaseLink } : null,
     checks: checksLink && how
       ? { state: how, broken: (Array.isArray(checks.kirik) ? checks.kirik : []).filter((one): one is string => typeof one === 'string').slice(0, 5), day: day(checks.tarih), link: checksLink }
@@ -279,8 +300,9 @@ export function wholeOf(value: unknown): ProjectWhole | null {
     files: list(one.ciktilar)
       .map((file): ProjectFile | null => {
         const [kind, where, to, path] = [named(KINDS, file.tur), named(WHERE, file.yer), link(file.link), some(file.yol, 2000)];
+        const [id, sha256] = [maybe(file.kimlik), text(file.ozet, 64)];
         if (!kind || !where || !(where === 'here' ? path : to)) return null;
-        return { kind, where, name: text(file.ad), version: some(file.surum, 40), day: day(file.tarih), size: maybe(file.boyut), link: where === 'here' ? null : to, path: where === 'here' ? path : null, branch: some(file.dal, 120) };
+        return { kind, where, name: text(file.ad), version: some(file.surum, 40), day: day(file.tarih), size: maybe(file.boyut), link: where === 'here' ? null : to, path: where === 'here' ? path : null, branch: some(file.dal, 120), asset: where === 'release' && id && /^[0-9a-f]{64}$/.test(sha256) ? { id, sha256 } : null, installs: false, installed: null };
       })
       .filter((file) => file !== null),
     github: githubOf(one.github),
