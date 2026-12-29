@@ -169,7 +169,7 @@ try {
   );
   tell('dışarıdan arama', outside(['beyin.py', 'context', 'Kuvars taşınması ne zaman', '--json']));
   // The very command Claude Code runs, as the engine wrote it into the vault's settings.
-  const claudeSettings = path.join(vault, '.claude', 'settings.json');
+  const claudeSettings = path.join(vault, '.claude', 'settings.local.json');
   const hook = fs.existsSync(claudeSettings) ? JSON.parse(fs.readFileSync(claudeSettings, 'utf8')).hooks?.UserPromptSubmit?.[0]?.hooks?.[0]?.command : null;
   tell('Claude Code’un komutu', hook ?? 'yok');
   if (hook) {
@@ -180,11 +180,28 @@ try {
   tell('dışarıdan doctor', outside(['beyin.py', 'doctor', '--json']));
   tell('sonra, dışarıda beyin-v3', listed(path.join(LOCAL, 'beyin-v3')));
   tell('sonra, kutuda beyin-v3', listed(path.join(inside, 'Local', 'beyin-v3')));
-  await attempt('gelen Python kuruldu mu', async () => {
-    const before = listed(path.join(LOCAL, 'Programs', 'Python'));
-    const said = await page.evaluate(() => window.cortex.setup.installPython().then((s) => ({ python: s.python }), (err) => ({ hata: String(err).slice(0, 400) })));
-    return { before, said, disarida: listed(path.join(LOCAL, 'Programs', 'Python')), kutuda: listed(path.join(inside, 'Local', 'Programs', 'Python')) };
-  }, 420_000);
+  // The app does not install its Python where the machine has one, as this one has: its installer is run from the app's own process instead.
+  await attempt('gelen Python’un kurucusu (uygulamanın içinden)', () =>
+    app.evaluate((_electron, dir) => {
+      const f = process.getBuiltinModule('node:fs');
+      const p = process.getBuiltinModule('node:path');
+      const { spawnSync } = process.getBuiltinModule('node:child_process');
+      const from = p.join(process.resourcesPath, 'python');
+      const name = f.readdirSync(from).find((one) => one.endsWith('.exe.paket'));
+      const exe = p.join(dir, 'python-kur.exe');
+      f.copyFileSync(p.join(from, name), exe);
+      const done = spawnSync(exe, ['/quiet', 'InstallAllUsers=0', 'PrependPath=0', 'Include_launcher=0', 'Include_test=0'], { timeout: 300_000 });
+      return `${name} → ${done.status} ${done.error ?? ''}`.trim();
+    }, documents), 360_000);
+  tell('Python dışarıda', listed(path.join(LOCAL, 'Programs', 'Python')));
+  tell('Python kutuda', listed(path.join(inside, 'Local', 'Programs', 'Python')));
+  const pythonOutside = fs.existsSync(path.join(LOCAL, 'Programs', 'Python')) ? fs.readdirSync(path.join(LOCAL, 'Programs', 'Python')).map((one) => path.join(LOCAL, 'Programs', 'Python', one, 'python.exe')).find((one) => fs.existsSync(one)) : null;
+  const pythonInside = fs.existsSync(path.join(inside, 'Local', 'Programs', 'Python')) ? fs.readdirSync(path.join(inside, 'Local', 'Programs', 'Python')).map((one) => path.join(inside, 'Local', 'Programs', 'Python', one, 'python.exe')).find((one) => fs.existsSync(one)) : null;
+  const which = pythonOutside ?? pythonInside;
+  if (which) {
+    const done = spawnSync(which, ['-c', 'import sys, sqlite3, ssl; print(sys.version.split()[0], sys.prefix)'], { encoding: 'utf8', timeout: 60_000 });
+    tell('o Python dışarıdan çalışıyor mu', `${done.status} ${(done.stdout || done.stderr || '').trim().slice(0, 300)}`);
+  }
   await page.screenshot({ path: path.join(out, 'son.png') }).catch(() => undefined);
 } catch (err) {
   tell('DURDU', String(err?.stack ?? err).slice(0, 2500));
