@@ -46,6 +46,7 @@ class PromptSignatureTest(unittest.TestCase):
         self.second = self.write('second', 'Nebula kalibrasyon planı için yedek ayna listesi hazır.')
         self.engine = sync.SyncEngine(self.vault, root / 'state')
         self.store = self.engine.store
+        self.store.PASSAGE_INDEX = False  # these signatures are the older search's
         self.minutes = 0
         self.sync()
         self.sync()
@@ -127,6 +128,16 @@ class PromptSignatureTest(unittest.TestCase):
         result, read = self.search()
         self.assertEqual((self.ids(result), result['stale_count'], read), ({'second'}, 1, ['second']))
         self.same_as_full(result)
+
+    def test_the_search_before_it_sees_the_same_changes(self):
+        self.store.PASSAGE_INDEX = True
+        found = lambda: self.ids(self.store.context_for('claude', QUERY, strict=True))
+        self.assertEqual(found(), {'target', 'second'})
+        # Size and times as they were: only the bytes say that the note is private now, or says something else.
+        self.rewrite(self.note, 'visibility: internal', 'visibility: private ')
+        self.assertEqual(found(), {'second'})
+        self.second.unlink()
+        self.assertEqual(found(), set())
 
     def test_a_note_deleted_during_the_search_is_not_delivered(self):
         original = passage.build

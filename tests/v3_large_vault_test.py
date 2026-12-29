@@ -23,6 +23,7 @@ SCRIPTS = ROOT / 'template/.claude/scripts'
 sys.path.insert(0, str(SCRIPTS))
 import beyin_v3 as runtime  # noqa: E402
 import beyin_v3_hook as hook  # noqa: E402
+import beyin_v3_arama as arama  # noqa: E402
 import beyin_v3_passage as passage  # noqa: E402
 from beyin_v3_sync import SyncEngine  # noqa: E402
 
@@ -85,6 +86,7 @@ class TurnTest(Vault):
 
     def test_a_turn_never_reads_or_decodes_the_excluded_imports(self):
         engine = self.seed()
+        arama.fill(engine.store)  # as the housekeeping behind a sync does; a search someone asks for reads the imports too
         store = runtime.MemoryStore(self.state, self.vault, read_only=True)
         reads, original = [], Path.read_bytes
 
@@ -236,6 +238,7 @@ class WarmIndexTest(Vault):
 
     def test_a_large_pool_still_building_answers_nothing_instead_of_counting_every_note(self):
         store = runtime.MemoryStore(self.state, self.vault)
+        store.PASSAGE_INDEX = False  # the search behind beyin_v3_arama is what is looked at here
         pending = passage.IndexPending('passage index pending: 1/900 records', pending_total=900)
         with patch.object(passage, 'context_for', side_effect=pending), \
                 patch.object(runtime, 'shared_context', side_effect=AssertionError('note-level fallback')):

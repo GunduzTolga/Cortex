@@ -1588,7 +1588,7 @@ def main(argv=None, return_result=False):
                       # Damaged queue entries a drain set aside, bytes intact (beyin_v3_hook._read_queue_event).
                       "quarantined_hook_events": sum(1 for _ in (state / "hook-queue").glob("*.invalid")),
                       **done}
-            for filename in ("hook-health.json", "hook-error.json", "receipt-gaps.json"):
+            for filename in ("hook-health.json", "hook-error.json", "search-error.json", "receipt-gaps.json"):
                 path = state / filename
                 result[filename] = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
             result['legacy_external_schedules'] = 'not_inspected; review custom OS/compiler schedules before migration'
@@ -1771,7 +1771,7 @@ def main(argv=None, return_result=False):
                 result['project_scopes'] = projects.check_project_scopes(vault)
             except Exception as exc:
                 result['project_scopes'] = {'status': 'unavailable', 'error': type(exc).__name__}
-            result['status'] = ('needs_attention' if health.get('sync', {}).get('status') in ('conflict', 'degraded') or result['hook_paths'].get('status') == 'stale' or result['skill_conflicts'] or result.get('instruction_conflicts') or result['hook-error.json'] or result['quarantined_hook_events'] or result['task_completion']['strict_issue_count'] or result['task_completion'].get('error') or result['validity']['ignored_rejection_count'] or result['validity'].get('error') or result.get('project_scopes', {}).get('status') in ('error', 'warning') else 'pending' if result['pending_events'] else 'observed_metadata' if result['acknowledged_events'] else 'never_seen')
+            result['status'] = ('needs_attention' if health.get('sync', {}).get('status') in ('conflict', 'degraded') or result['hook_paths'].get('status') == 'stale' or result['skill_conflicts'] or result.get('instruction_conflicts') or result['hook-error.json'] or result['search-error.json'] or result['quarantined_hook_events'] or result['task_completion']['strict_issue_count'] or result['task_completion'].get('error') or result['validity']['ignored_rejection_count'] or result['validity'].get('error') or result.get('project_scopes', {}).get('status') in ('error', 'warning') else 'pending' if result['pending_events'] else 'observed_metadata' if result['acknowledged_events'] else 'never_seen')
             # Information only: a leftover global OMP hook copy predates the vault-owned plan
             # (OMP.md says the installer never updates or removes it). After an engine update the
             # copy can be older than the installed vault hook, so a session outside the vault can
@@ -1827,6 +1827,12 @@ def main(argv=None, return_result=False):
         elif args.command in ("sync", "recover-views"):
             recover = getattr(args, "recover_views", False) or args.command == "recover-views"
             result = sync.sync(full=getattr(args, "full", False), recover_views=recover)
+            try:
+                # The search's index too: an MCP client may be the only one to ask, and it writes nothing itself.
+                from beyin_v3_arama import fill
+                fill(sync.store, 20.0)
+            except Exception:
+                pass  # the older search answers meanwhile
         elif args.command == "recap":
             days = 7 if args.days is None else args.days
             if not 1 <= days <= 366 or not 1 <= args.limit <= 100:
@@ -1881,7 +1887,7 @@ def main(argv=None, return_result=False):
             if not isinstance(params["query"], str) or not params["query"].strip():
                 raise ValueError("context requires a nonempty query")
             if read_only_context:
-                result = store.context_for(args.harness, explicit=True, **params)
+                result = store.context_for(args.harness, explicit=True, write_passages=False, **params)
                 result['source_sync'] = {'status': 'skipped', 'reason': 'explicit_no_sync'}
             else:
                 refreshed = sync.sync()

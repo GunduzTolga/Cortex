@@ -170,8 +170,10 @@ class TurkishVaultBenchmarkTest(unittest.TestCase):
 
     def test_the_questions_the_search_was_tuned_on(self):
         found, quiet = self.measure("sorular.json")
-        self.assertGreaterEqual(found, 0.66)  # 0.49 before #hafiza
-        self.assertGreaterEqual(quiet, 0.85)
+        self.assertGreaterEqual(found, 0.74)  # 0.49 before #hafiza, 0.71 before beyin_v3_arama
+        # 0.89 before beyin_v3_arama: of nine questions one more is answered, "banka şifremin ipucunu unuttum neydi" with
+        # the vault's rule about passwords (no password in it). On 160 such prompts of another set silence went from 51 to 84 %.
+        self.assertGreaterEqual(quiet, 0.77)
 
     def test_the_held_out_questions(self):
         # Written blind after the tuning (sorular_yedek.json); the honest number. Main: 0.50 / 0.83.

@@ -188,8 +188,12 @@ class WithHelper(Base):
         store = self.ready()
         words = lambda query: [source for source, _ in self.turn(store, query)]
         self.assertEqual(words('şimdi testleri çalıştır'), [])
+        far = lambda state, query, wait, keys=(), **more: {'en': [], 'puan': {key: anlam.WORD_FLOOR - 0.03 for key in keys}}
+        with mock.patch.object(anlam, 'nearest', side_effect=far) as asked:
+            self.assertEqual(words('Pamuk veteriner dediler'), [])
+            self.assertEqual(len(asked.call_args.kwargs['keys']), 1, 'the passage the words chose is the one judged')
         with mock.patch.object(anlam, 'installed', return_value=False):
-            self.assertEqual(words('şimdi testleri çalıştır'), ['notes/test.md'], 'as it was without meaning search')
+            self.assertEqual(words('Pamuk veteriner dediler'), ['notes/test.md'], 'as it was without meaning search')
         self.assertEqual(words('CRTX-4471 hatası ne zaman düzelecek'), ['notes/surum.md'], 'a code matched is trusted to the words')
         self.assertEqual(self.search(store, 'otomobil hatası CRTX-4471')[0], 'notes/surum.md')
 
@@ -204,10 +208,24 @@ class WithHelper(Base):
         with mock.patch.object(anlam, 'refresh', side_effect=AssertionError('nothing changed')):
             self.assertEqual(anlam.refresh_if_due(store), 0)
 
+    def test_a_note_moved_is_found_where_it_is_now_without_being_read_again(self):
+        store = self.ready()
+        before = anlam.held(self.state)
+        (self.vault / 'arsiv').mkdir()
+        (self.vault / 'notes/araba.md').rename(self.vault / 'arsiv/araba.md')
+        store = self.sync()
+        self.assertEqual(anlam.refresh_if_due(store), 0, 'no passage to read')
+        until = time.monotonic() + 20
+        while time.monotonic() < until and any(record != anlam._passages(store)[key][0] for key, record in anlam.placed(self.state).items()):
+            time.sleep(0.1)
+        self.assertEqual(anlam.held(self.state), before)
+        self.assertEqual([source for source, _ in self.turn(store, 'otomobil servise ne zaman girdi')], ['arsiv/araba.md'])
+        self.assertEqual(self.search(store, 'otomobil servise ne zaman girdi')[0], 'arsiv/araba.md')
+
     def test_near_but_not_sure_is_given_as_a_short_hint(self):
         self.write('notes/uzun.md', '# Kedi\n\n' + 'Pamuk uyudu. ' * 60)
         store = self.ready()
-        near = {'en': [(key, 'x', 0.10) for key, one in anlam._passages(store).items()], 'puan': {}}
+        near = {'en': [(key, one[0], 0.10) for key, one in anlam._passages(store).items()], 'puan': {}}
         with mock.patch.object(anlam, 'nearest', return_value=near):
             found = self.turn(store, 'hayvanın sağlık takvimi')
         self.assertEqual(len(found), anlam.MOST)

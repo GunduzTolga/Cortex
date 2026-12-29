@@ -80,6 +80,7 @@ class VaultTestCase(unittest.TestCase):
         self.vault = self.root / 'vault'
         self.vault.mkdir()
         self.store = self.module.MemoryStore(self.root / 'runtime', self.vault)
+        self.store.PASSAGE_INDEX = False  # the search behind beyin_v3_arama is what is looked at here
         self.addCleanup(lambda: evaluator.close_store(self.store))
 
     def ingest(self, id, text, source, updated_at='2026-09-18T10:00:00Z'):

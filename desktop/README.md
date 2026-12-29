@@ -152,6 +152,7 @@ scripts/    derleme, geliştirme, test ve e2e betikleri
 - **Microsoft Store denemesi (29 Aralık 2026, 1.0.87, GitHub'ın Windows makinesinde):** paket kuruluyor, açılıyor, kasayı ve motoru kuruyor; dışarıdan `beyin.py context` notu buluyor. Betiği ve iş akışı `a4f4ecb` commit'inde (`desktop/store/`). Karar ertelendi.
   - Olağan pakette `%LOCALAPPDATA%` ve kayıt defteri uygulamaya özel: hafıza `Packages\…\LocalCache` altında durur ve uygulama kaldırılınca silinir, Windows'la başlama kaydı işlemez (`desktop:StartupTask` ister), indirilen araçları dışarıdakiler görmez.
   - `unvirtualizedResources` yetkisiyle her şey bugünkü yerinde kalıyor; Store'a gönderirken bu yetkinin gerekçesi istenir.
+  - İki türde de Claude Code'un kancası pakettekine dışarıdan ulaşıp notu alıyor; uygulamanın kurduğu Python paketin içinde kalmıyor, bilgisayara kuruluyor ve dışarıdan çalışıyor.
   - Geçilirse bakılacaklar: güncelleyici kapanmalı (`process.windowsStore`), EXE ile kurulmuş Cortex'le yan yana durmamalı.
 - **Sertifika alınınca:** `.pfx` dosyasını base64 yapıp deponun Secrets'ına `WIN_CSC_LINK`, parolasını `WIN_CSC_KEY_PASSWORD` olarak koy. desktop iş akışı kurulum dosyasını kendiliğinden imzalar. Python kurucusu uygulamanın içinde `.paket` olarak durduğu için yeniden imzalanmaz, özeti bozulmaz.
 - **Kendi kendine imzalı sertifika** yalnız onu güvenilir köklere eklediğin bilgisayarda işe yarar; başkalarına dağıtımda SmartScreen'i geçmez.

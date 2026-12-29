@@ -34,7 +34,7 @@ def installed_runtime(vault):
     try:
         yield tuple(importlib.import_module(name) for name in (
             'beyin_v3', 'beyin_v3_sync', 'beyin_v3_hook',
-            'beyin_v3_continuity', 'beyin_v3_passage'))
+            'beyin_v3_continuity', 'beyin_v3_passage', 'beyin_v3_arama'))
     finally:
         sys.dont_write_bytecode = old_bytecode
         sys.path.remove(directory)
@@ -190,7 +190,7 @@ class PerfBudgetTest(unittest.TestCase):
         for fixture in self.fixtures:
             count, vault, _, env = fixture
             with clean_environ(**env), installed_runtime(vault) as modules:
-                with operations(vault, modules[0], modules[3], modules[4]) as stats:
+                with operations(vault, modules[0], modules[3], modules[5]) as stats:
                     text = self.invoke(fixture, modules[2], 'SessionStart', 'opening')
                 self.assert_no_scan('SessionStart', count, stats)
                 self.assert_delivery('SessionStart', count, text, 'SYNTHETIC_HANDOFF')
@@ -205,7 +205,7 @@ class PerfBudgetTest(unittest.TestCase):
             count, vault, _, env = fixture
             with clean_environ(**env), installed_runtime(vault) as modules:
                 self.anchor(fixture, modules, 'concrete')
-                with operations(vault, modules[0], modules[3], modules[4]) as stats:
+                with operations(vault, modules[0], modules[3], modules[5]) as stats:
                     text = self.invoke(fixture, modules[2], 'UserPromptSubmit', 'concrete', CONCRETE)
                 self.assert_no_scan('concrete followup', count, stats)
                 self.assert_delivery('concrete followup', count, text, 'notes/note-0000.md')
@@ -229,7 +229,7 @@ class PerfBudgetTest(unittest.TestCase):
             count, vault, _, env = fixture
             with clean_environ(**env), installed_runtime(vault) as modules:
                 self.anchor(fixture, modules, 'vague')
-                with operations(vault, modules[0], modules[3], modules[4]) as stats:
+                with operations(vault, modules[0], modules[3], modules[5]) as stats:
                     text = self.invoke(fixture, modules[2], 'UserPromptSubmit', 'vague', CONTINUATION)
                 self.assert_no_scan('vague continuation', count, stats)
                 self.assert_delivery('vague continuation', count, text, 'notes/note-0000.md')
@@ -291,7 +291,7 @@ class PerfBudgetTest(unittest.TestCase):
             with clean_environ(**env), installed_runtime(vault) as modules:
                 for event in ('PostToolUse', 'Stop', 'SessionEnd'):
                     with self.subTest(notes=count, event=event):
-                        with operations(vault, modules[0], modules[3], modules[4]) as stats:
+                        with operations(vault, modules[0], modules[3], modules[5]) as stats:
                             self.invoke(fixture, modules[2], event, 'metadata', CONCRETE)
                         calls = dict(retrieve=stats['retrieve'].call_count,
                                      passage=stats['passage'].call_count)

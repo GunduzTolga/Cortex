@@ -118,6 +118,14 @@ class CloudMcpTest(unittest.TestCase):
             self.assertNotIn(TOKEN, answer)
         self.copy_is_githubs()
 
+    def test_the_searchs_index_is_made_behind_the_copy_not_at_every_question(self):
+        import beyin_v3_arama as arama
+        server, _ = self.session()
+        self.found(server, 'kombi')
+        self.assertFalse(arama.missing(server.open_store()))
+        with mock.patch.object(arama, '_step', side_effect=AssertionError('indexed for a question')):
+            self.found(server, 'kombi')
+
     def test_the_copy_follows_github_a_minute_or_a_write_later(self):
         server, _ = self.session()
         commit(self.origin, {'knowledge/yeni.md': 'Zirkon kararı: masaüstü sürümü cuma çıkar.\n'})

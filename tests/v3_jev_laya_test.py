@@ -550,6 +550,7 @@ class StoreCase(LayaCase):
         self.vault = self.root / 'vault'
         self.vault.mkdir()
         self.store = runtime.MemoryStore(self.state, self.vault)
+        self.store.PASSAGE_INDEX = False  # the notes here share a word or two with the question: what the older search brings
         self.state = self.store.state_dir
 
     def record(self, ident, text, **extra):
