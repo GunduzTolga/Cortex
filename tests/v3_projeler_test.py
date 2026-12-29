@@ -281,7 +281,7 @@ class GithubTest(Case):
 
     def test_one_project_whole(self):
         self.note('projects/Stok/Kimlik.md', title='Kimlik', project='Stok', text='https://github.com/ayse/stok')
-        folder = self.repo('Stok', 'https://github.com/ayse/stok', plan='## A\n- [ ] b\n')
+        folder = self.repo('Stok', 'https://github.com/ayse/stok', plan='## Şu an\n1.2 sitede, ghp_' + 'a1B2' * 9 + ' ile.\n\n## A\n- [ ] b\n\n## Sürümler\n- 1.2 (2026-11-25): sayım\n')
         (folder / 'dist').mkdir()
         (folder / 'dist' / 'Stok-Setup-1.3.exe').write_bytes(b'\0' * 20_000)
         projeler.set_root(self.state, self.code, True)
@@ -290,8 +290,9 @@ class GithubTest(Case):
         one = projeler.detail(self.vault, self.state, 'stok', github=True)
         self.assertEqual([(file['yer'], file['surum']) for file in one['ciktilar']], [('yayin', '1.2'), ('bilgisayar', '1.3')])
         said = projeler.human_one(one)
-        for words in ('https://github.com/ayse/stok/releases/download/v1.2/Stok-Setup-1.2.exe', str(folder / 'dist' / 'Stok-Setup-1.3.exe'), '0/1 bitti'):
+        for words in ('https://github.com/ayse/stok/releases/download/v1.2/Stok-Setup-1.2.exe', str(folder / 'dist' / 'Stok-Setup-1.3.exe'), '0/1 bitti', '1.2 sitede', 'Sürüm: 1.2: sayım (2026-11-25)'):
             self.assertIn(words, said)
+        self.assertNotIn('a1B2a1B2', said + json.dumps(one, ensure_ascii=False, default=str))
 
 
 class NameTest(Case):

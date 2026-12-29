@@ -6,6 +6,14 @@
 Hedef: Bütün yapay zeka asistanlarının paylaştığı, notları kişinin kendi bilgisayarında kalan, sesle de kullanılan ikinci beyin.
 Durum: sürüyor
 
+## Şu an
+Güncel kod ana dalda, birleşen her sürüm kendiliğinden yayınlanır ve kurulu uygulamalara gider. Windows'ta kullanılıyor; "bekliyor: Windows'ta deneme" yazan maddeler gerçek Windows'ta denenmedi. Telefon uygulamasının kendini güncellemesi imza sırlarını bekliyor.
+
+## Nerede ne var
+- `template/.claude/scripts/`: motor (Python, yalnız standart kütüphane). `desktop/`: Windows, Mac ve Linux uygulaması (Electron). `mobile/`: Android uygulaması.
+- Test: `python3 scripts/run_v3_tests.py --each`, `desktop` ve `mobile` içinde `npm test`; üç işletim sisteminde GitHub koşar.
+- Yayın: `VERSION`, `desktop/package.json` ve kilidi, `docs/v3/releases/<sürüm>.md` birlikte değişir; ana dala birleşince `release.yml` yayınlar.
+
 ## 1. Pyn her gün işe yarasın
 - [x] Sohbetin yanında tarayıcı ve sesli sohbet, 1.0.70
 - [x] Günlük işler: gelen kutusu, haftalık not, sabah özeti, 1.0.71
@@ -28,6 +36,7 @@ Durum: sürüyor
 
 ## 4. Yayın
 - [x] 1.0.68'den sonraki sürümleri yayımla: 1.0.81 kendiliğinden çıktı (2026-12-26)
+- [ ] Windows kurulum dosyasının imzası (bekliyor: sertifika kararı)
 - [ ] Telefon uygulamasının imza sırları (bekliyor: GitHub'a eklenmesi)
 
 ## 5. Kurulum ve ses, 1.0.80
@@ -49,7 +58,8 @@ Durum: sürüyor
 
 ## 8. Avenox 3.39–3.42.2'den alınanlar
 - [x] Gizlilik yazımları, parola süzgeci ve gömülü resimler, 1.0.84 (2026-12-28)
-- [x] Yeni arama, 1.0.88: gereksiz not getirme %49'dan %17'ye, doğru not ilk sırada %48'den %61'e, aynı sınavla ölçülerek (2026-12-29)
+- [x] Yeni arama, 1.0.89: doğru not ilk sırada %48'den %61'e, gereksiz not %49'dan %17'ye, aynı sınavla (2026-12-29)
+- [ ] Yeni aramayı kullanıcının kendi sorularıyla deneme (bekliyor: Windows'ta deneme)
 - [ ] Telefonda `şifre: …` satırlarının da maskelenmesi
 
 ## 9. Giriş sorunları, 1.0.85
@@ -67,45 +77,38 @@ Durum: sürüyor
 - [x] Commit atılıp yol haritası unutulunca oturum sonunda bir kez hatırlatma (2026-12-28)
 - [ ] Çıkarılan yol haritasını gerçek bir projede ve gerçek modelle deneme (bekliyor: Windows'ta deneme)
 
+## 12. Sürümle birlikte güncellenen dosya, 1.0.88
+- [x] Kural: sürüm çıkarken yol haritası aynı commit'te yenilenir, son 5 sürüm yazılır, dosya 8.000 karakterde kalır (2026-12-29)
+- [x] Bilgisayar ve telefon "Şu an" ile "Sürümler"i okuyor, Pyn'e de veriyor (2026-12-29)
+- [ ] Telefonda ve Windows'ta gerçek bir projeyle deneme (bekliyor: deneme)
+
+## Sürümler
+- 1.0.89 (2026-12-29): hafıza doğru notu daha sık buluyor, gereksiz not çok daha az geliyor
+- 1.0.88 (2026-12-29): yol haritası her sürümde yenileniyor, projenin son hâli ve sürümleri ekranda
+- 1.0.87 (2026-12-28): yol haritası kuralı projenin kendi dosyasında, eski projeninkini yapay zeka çıkarıyor
+- 1.0.86 (2026-12-28): telefonda Projeler kendi sekmesinde, uygulama kendini güncelliyor
+- 1.0.85 (2026-12-28): son yapılan giriş geçerli, eski araçlar tanınıyor; 1.0.86 ile çıktı
+
+## Kararlar
+- Eski arama yeninin arkasında duruyor (2026-12-29): Avenox'unki tek başına kendi sınavında iyi, bizim Türkçe sınavımızda doğru notu %71'den %41'e indiriyordu.
+- Kod imzası, Microsoft Store ve tolgagunduz.com sayfası ertelendi, önce Cortex'in sorunları (2026-12-29). Store denemesi çalıştı: `desktop/README.md`, İmza.
+
 ## Sonra
-- [ ] Uyarısız kurulum: Microsoft Store paketi (ilk deneme çalıştı, 2026-12-29; ayrıntısı desktop/README.md, İmza)
+- [ ] Uyarısız kurulum: Microsoft Store paketi
 - [ ] tolgagunduz.com'da Cortex sayfası ve indirme düğmesi
 - [ ] Toplantı başlayınca kendiliğinden önermek
 - [ ] Sesle yazmada kasadaki özel adları tanımak
 - [ ] "Pyn, not al" sözünü de kendi sesinle öğretmek
 
 ## Bulunan sorunlar
-- [x] Dinleme, uygulama açılınca çalışmıyor; Windows mikrofonu "Python" gösteriyor (hata, 2026-12-23) → önlem: açılış yarışını kuran test
-- [x] "Hey Pyn" ölçümünde aynı sesler iki kez sayıldı, oran yüksek çıktı (mantık, 2026-12-23) → önlem: daha geniş bir sınavla yeniden ölçüldü, sayılar belgede
-- [x] Sesi dene testi Windows'ta kapanmakta olan yardımcının klasörünü siliyor (hata, 2026-12-26) → önlem: testler yardımcıyı silinecek klasörün içinde başlatmıyor
-- [x] Not bulucuda Enter, yazılan not yerine duran farenin altındakini açıyor (hata, 2026-12-26) → önlem: ekran testinde duran ve oynatılan fare denetimi
-- [x] Mac işi durdurulunca GitHub bütün testleri kırık gösteriyor (mantık, 2026-12-26) → önlem: Projeler işlerin kendi sonucuna bakıyor, testi var
-- [x] `özel: true` gibi yazımlar notu gizlemiyor (hata, 2026-12-26) → önlem: her okuyucuyu aynı yazımlarla sınayan testler
-- [x] Kurulum sürerken basılan ses seçimi sessizce kayboluyor (hata, 2026-12-26) → önlem: düğme iş bitene kadar basılamıyor, ekran testi seçimi deniyor
-- [x] Uygulama kendi ağ isteklerini engelliyor, "GitHub'a ulaşılamadı" diyor (hata, 2026-12-26) → önlem: ekran testi gerçek uygulamadan gerçekten istek atıyor
-- [x] Sesli sohbette kişinin sözü yerine uygulamanın eklediği not kasada aranıyor (hata, 2026-12-26) → önlem: uygulamanın notlarını kaynağından okuyup motorla sınayan test
-- [x] Hız karşılaştırmasında iki kopya da aynı motoru çalıştırdı, fark yok göründü (mantık, 2026-12-26) → önlem: ölçümden önce her kopyanın kendi motorunu çalıştırdığına bakıldı
-- [x] "Hey Pyn" konuşurken kendiliğinden açılıyor, sesini öğretende 5-10 dakikada bir (hata, 2026-12-26) → önlem: sınav artık saatlerce gerçek karşılıklı konuşma; öğretmenin sınırını deneyen test
-- [x] Sağ alttaki simgeye çift tıklayınca uygulama açılmıyor: ilk tıkta açılan menü ikincisini yutuyor (hata, 2026-12-26) → önlem: simgenin tıklarını deneyen test
-- [x] Tarayıcı açılınca sohbet daralıyor, gönder ve mikrofon düğmesi pencerenin dışında kalıyor (hata, 2026-12-26) → önlem: ekran testi en dar pencerede taşan düğme arıyor
-- [x] Tarayıcı araçları OpenCode'a verilmemişti ve uygulama bunu söylemiyordu (mantık, 2026-12-26) → önlem: OpenCode'a verildi; testi eklentiyi gerçekten yükleyip adım attırıyor
-- [x] Pyn "açtım" diyor ama tarayıcı görünmüyor: pencere, tarayıcı bir kez elle açılmadan dinlemiyordu (hata, 2026-12-26) → önlem: ekran testi tarayıcıyı Pyn'in açtığı anı deniyor
-- [x] 1.0.82'de OpenCode, Cortex'e girilen anahtar yerine kendi sakladığı eskisini kullanıyor: tarayıcı eklentisinin ayarı anahtarınkinin üstüne yazılıyordu (hata, 2026-12-27) → önlem: OpenCode'un başladığı ayarda anahtar, eklenti ve tarayıcıyı birlikte arayan test
-- [x] `etiketler: [özel]`, `tags:` altındaki `#özel` satırı ve iç içe `visibility: private` notu gizlemiyor (hata, 2026-12-28) → önlem: motor ve telefon aynı yazım listesiyle sınanıyor
-- [x] `## Şifre` başlığının altındaki parola ve `DbPassword:` süzgeçten geçiyor (hata, 2026-12-28) → önlem: gizlenmesi ve kalması gerekenler testte yan yana
-- [x] Avenox'un yeni süzgeci olduğu gibi alınsaydı tablodaki parolalar açığa çıkacaktı (mantık, 2026-12-28) → önlem: taşınan kod önce bizim testlerimizden geçiyor
-- [x] Bilgisayarda kalmış ANTHROPIC_API_KEY, Claude hesabının yerine kullanılıyor; giriş yapmak düzeltmiyor (hata, 2026-12-28) → önlem: son yapılan girişin kazandığını deneyen test
-- [x] PATH'teki çok eski Codex, Cortex'in kurduğunun önüne geçip anlamsız hatayla kapanıyor (hata, 2026-12-28) → önlem: en eski çalışan sürüm denenip yazıldı, testi var
-- [x] OpenCode'a terminalden giriş yapılmışsa pencere "giriş yok" diyor (hata, 2026-12-28) → önlem: pencere kullanılan girişi söylüyor, testi var
 - [x] Projeler telefonda Kasa sekmesinin içindeydi, kullanan bulamadı (mantık, 2026-12-28) → önlem: her ana ekran kendi sekmesinde
 - [x] 1.0.85 birleşti ama yayınlanmadı: Windows'ta testler 50 dakikalık süreyi aştı, bir test de dakika değişirken koştu (hata, 2026-12-28) → önlem: Windows ve Mac'te testler iki koldan koşuyor, notun saati testte sabit
 - [x] Yol haritası anahtarı kapalı geliyor ve göz önünde değil, kullanan bilmiyordu (mantık, 2026-12-28) → önlem: Projeler ilk açılışta soruyor
 - [x] Meşgul Windows makinesinde kanca testleri rastgele kırılıyor: eşitleme 1,5 saniyede bitmiyor, dosyası açık kalıyor (hata, 2026-12-28) → önlem: testlerin ortak ortamı kancaya eşitlemeyi bekletiyor; kancayı kullanan 79 dosya beklemesiz kopyada denendi
 - [x] Çıkarılan yol haritası Mac'te TODO satırlarını görmüyor: arama kalıbı her sistemin git'inde yok (hata, 2026-12-28) → önlem: git'in kendi tam kelime seçeneği; test Mac'te de koşuyor
 - [x] Uçtan uca deneme arada bir "garbage collected" diye kırılıyor: Electron'un cevabı kayboluyor, bir kez yeniden sormak yetmiyor (hata, 2026-12-28) → önlem: her istek 15 saniye boyunca yeniden soruluyor; her üç cevabın ikisi kaybedilerek denendi
-
-- [x] Avenox'un araması kendi sınavında çok iyi, bizim Türkçe sınavımızda eskisinden kötü: doğru not %71'den %41'e iniyordu (mantık, 2026-12-29) → önlem: eski arama arkasında duruyor; motor testi bizim sınavın sonucunu tutuyor
 - [x] Yeni aramada uzun bir anahtar yapıştırılınca soru dakikalarca sürebilirdi (hata, 2026-12-29) → önlem: 300 bin harflik soruyu süreyle sınayan test
+- [x] İki oturum aynı sürüm numarasını kullandı, 1.0.88 (mantık, 2026-12-29) → önlem: PR açmadan önce ana dal alınıyor, çakışma orada görülüyor
 
 ## Yapmayacaklarımız
 - Jira gibi pano, sprint ve Gantt: tek kişi için doldurması yük olur.

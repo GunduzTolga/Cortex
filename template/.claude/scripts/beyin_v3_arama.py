@@ -42,7 +42,7 @@ from beyin_v3 import (HARNESSES, MemoryStore, _allowed_statuses, _is_task, _json
 _pattern = re.compile
 stored_record = json.loads
 # Goes up when passages or words are read otherwise: the index is then made again.
-VERSION = '1.0.88'
+VERSION = '1.0.89'
 PERSON_TEMPLATE = "📋 Templates/Kisi.md"  # the blank form the installer puts there is no person
 
 

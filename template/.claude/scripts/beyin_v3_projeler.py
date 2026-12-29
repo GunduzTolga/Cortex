@@ -29,7 +29,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from beyin_v3_yolharitasi import PlanError, brief, find as find_plan, fold, read as read_plan, rule_state
+from beyin_v3_yolharitasi import PlanError, brief, find as find_plan, fold, read as read_plan, rule_state, told as plan_told, without_secrets
 
 CHOICES = {'suruyor': 'sürüyor', 'bekliyor': 'bekliyor', 'bitti': 'bitti', 'birakildi': 'bırakıldı'}
 CHOICE_FILE = '.beyin-projeler.json'  # in the vault: every computer of the person knows a project is done
@@ -569,6 +569,7 @@ def detail(vault: Path, state: Path, name: str, github: bool = False) -> dict:
     files.sort(key=lambda file: (list(KIND_NAME).index(file['tur']), rank[file['yer']]))
     notes = sorted(note['notlar'], key=lambda found: (not found['ev'], found['baslik'].casefold())) if note else []
     plan = _plan_or_none(Path(one['klasor'])) if one['klasor'] else None
+    plan = plan and without_secrets(plan, state)
     if said:
         said = {part: value for part, value in said.items() if part not in ('ciktilar', 'an')}
     return {**one, 'plan': plan, 'gorevler': note['acik'] if note else [], 'notlar': [{'baslik': n['baslik'], 'kaynak': n['kaynak']} for n in notes[:60]],
@@ -606,6 +607,7 @@ def human_one(one: dict) -> str:
     lines = [f"{one['ad']} · {STATUS[one['durum']]}" + (f" · son hareket {one['son']}" if one['son'] else '')]
     if one['plan']:
         lines.append(brief(one['plan']))
+        lines.extend(plan_told(one['plan']))
     places = {'yayin': 'yayında', 'derleme': 'son derleme', 'bilgisayar': 'bu bilgisayarda'}
     for file in one['ciktilar']:
         parts = [places[file['yer']], file.get('surum') or '', file.get('tarih') or '', _size(file.get('boyut'))]
