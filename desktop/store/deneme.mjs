@@ -33,8 +33,10 @@ const tell = (name, value) => {
   found[name] = value;
   log(`  ${name}: ${typeof value === 'string' ? value : JSON.stringify(value)}`);
 };
+// Without the module path PowerShell 7 (the runner's shell) left behind: Windows PowerShell finds no certificate drive with it.
+const psEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== 'PSMODULEPATH'));
 const ps = (script, timeout = 300_000) => {
-  const done = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; ${script}`], { encoding: 'utf8', timeout });
+  const done = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; ${script}`], { encoding: 'utf8', timeout, env: psEnv });
   if (done.status !== 0) throw new Error(`PowerShell: ${(done.stderr || done.stdout || String(done.error)).slice(0, 1500)}`);
   return done.stdout.trim();
 };
@@ -166,7 +168,15 @@ try {
     }, [python, vault]),
   );
   tell('dışarıdan arama', outside(['beyin.py', 'context', 'Kuvars taşınması ne zaman', '--json']));
-  tell('dışarıdan kanca (Claude Code gibi)', outside([path.join('.claude', 'scripts', 'beyin_v3_hook.py'), '--harness', 'claude'], JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 'deneme', cwd: vault, prompt: 'Kuvars taşınması ne zaman' })));
+  // The very command Claude Code runs, as the engine wrote it into the vault's settings.
+  const claudeSettings = path.join(vault, '.claude', 'settings.json');
+  const hook = fs.existsSync(claudeSettings) ? JSON.parse(fs.readFileSync(claudeSettings, 'utf8')).hooks?.UserPromptSubmit?.[0]?.hooks?.[0]?.command : null;
+  tell('Claude Code’un komutu', hook ?? 'yok');
+  if (hook) {
+    const input = JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 'deneme', cwd: vault, prompt: 'Kuvars taşınması ne zaman' });
+    const done = spawnSync(hook, { shell: true, cwd: vault, encoding: 'utf8', input, timeout: 60_000, env: { ...env, CLAUDE_PROJECT_DIR: vault, PYTHONUTF8: '1' } });
+    tell('dışarıdan kanca (Claude Code gibi)', `${done.status} ${(done.stdout || '').slice(0, 1200)} ${(done.stderr || '').slice(-500)}`.trim());
+  }
   tell('dışarıdan doctor', outside(['beyin.py', 'doctor', '--json']));
   tell('sonra, dışarıda beyin-v3', listed(path.join(LOCAL, 'beyin-v3')));
   tell('sonra, kutuda beyin-v3', listed(path.join(inside, 'Local', 'beyin-v3')));
