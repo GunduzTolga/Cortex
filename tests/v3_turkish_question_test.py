@@ -30,6 +30,7 @@ class Vault(unittest.TestCase):
         self.vault.mkdir()
         self.engine = SyncEngine(self.vault, root / 'state')
         self.store = self.engine.store
+        self.store.PASSAGE_INDEX = False  # the search behind beyin_v3_arama is what is looked at here
 
     def notes(self, **texts):
         for name, text in texts.items():

@@ -1726,6 +1726,7 @@ class MemoryStore:
     # candidates: that path counts every note's words, about 5 s a prompt at 3,000 notes, and
     # the sync worker builds the index right after each sync anyway (beyin_v3_passage.warm).
     NOTE_FALLBACK_MAX = 500
+    PASSAGE_INDEX = True  # beyin_v3_arama answers first; False: the search before it alone, as its own tests ask for it
 
     def context_for(self, harness, query, **kwargs):
         context = self._context_for(harness, query, **kwargs)
@@ -1738,7 +1739,19 @@ class MemoryStore:
 
     def _context_for(self, harness, query, **kwargs):
         today = kwargs.pop("today", None)  # the day "dün" counts from; the passage path reads it
-        if kwargs.get("strict") is True and self.STRICT_PASSAGES:
+        write = kwargs.pop("write_passages", True)  # False: the index is taken as it is (`context --no-sync`)
+        strict, explicit = kwargs.get("strict") is True, kwargs.get("explicit") is True
+        if self.PASSAGE_INDEX and (strict and self.STRICT_PASSAGES or explicit and not strict):
+            try:
+                from beyin_v3_arama import context_for as found_context
+                joined = None if strict else functools.partial(self._joined_with_meaning, query, kwargs)
+                found = found_context(self, harness, query, today=today, write=write, joined=joined, **kwargs)
+                if not found.get("incomplete"):
+                    return self._whole_turn(harness, query, found, today, kwargs) if strict else found
+                # Its index is still being made (the first minutes after an update): the older search answers below.
+            except Exception as exc:
+                self._search_failed(exc)  # the search before this one answers below
+        if strict and self.STRICT_PASSAGES:
             try:
                 from beyin_v3_passage import context_for as passage_context
                 return passage_context(self, harness, query, today=today, **kwargs)
@@ -1750,6 +1763,101 @@ class MemoryStore:
                         raise ValueError("unsupported harness") from exc
                     return pack_context([], kwargs.get("limit", 5), kwargs.get("budget_chars", 8000))
         return shared_context(self, harness, query, **kwargs)
+
+    def _search_failed(self, exc):
+        """A search that broke is answered the older way, and said where `beyin.py doctor` looks: unseen, every answer
+        would only grow worse. Bad arguments are the caller's and are refused below as they always were."""
+        if type(exc) is ValueError or self.read_only:
+            return
+        try:
+            where = exc.__traceback__
+            while where.tb_next:
+                where = where.tb_next
+            (self.state_dir / "search-error.json").write_text(json.dumps(
+                {"at": time.time(), "error": type(exc).__name__, "where": f"{Path(where.tb_frame.f_code.co_filename).name}:{where.tb_lineno}"}), encoding="utf-8")
+        except OSError:
+            pass
+
+    def _whole_turn(self, harness, query, found, today, asked):
+        """What the search by passages found for a turn, with what it does not know: the log of a day the question names
+        comes first, and a short question it is silent about is the older search's (beyin_v3_passage.short_question)."""
+        from beyin_v3_arama import MOST, _originals
+        from beyin_v3_passage import context_for as older, short_question
+        from beyin_v3_tarih import days
+        try:
+            if not found["records"] and short_question(query, asked.get("project")):
+                few = dict(asked, limit=min(asked.get("limit", 5), MOST))  # as many as the first search gives a turn
+                answer = older(self, harness, query, today=today, **few)
+                kept = {row[1]["id"] for row in _originals([[0, record] for record in answer["records"]])}
+                if len(kept) < len(answer["records"]):  # not the copy a sync client made of a note as well
+                    answer = pack_context([record for record in answer["records"] if record["id"] in kept], asked.get("limit", 5),
+                                          asked.get("budget_chars", 8000), answer.get("stale_count", 0))
+                return answer
+        except Exception:
+            pass  # its index is still being made: silence, as for any other turn nothing is known about
+        found = self._beside_words(query, found, asked)
+        try:
+            logs = older(self, harness, query, today=today, only_days=True, **asked)["records"] if days(query, today) else []
+        except Exception:
+            logs = []
+        if not logs:
+            return found
+        named = {record["id"] for record in logs}
+        return pack_context(logs + [record for record in found["records"] if record["id"] not in named],
+                            asked.get("limit", 5), asked.get("budget_chars", 8000), found.get("stale_count", 0))
+
+    def _beside_words(self, query, found, asked):
+        """A turn's notes with those the meaning search is sure of, where it is set up (beyin_v3_anlam)."""
+        try:
+            from beyin_v3_anlam import beside_words
+            return beside_words(self, query, found, **{key: asked[key] for key in ("project", "audience", "statuses", "limit", "budget_chars") if key in asked})
+        except Exception:
+            return found  # an addition can never cost the turn its search
+
+    def _joined_with_meaning(self, query, asked, chosen):
+        """The rows of a search somebody asked for ([score, record, passage, second, wording]) with the notes that are
+        near the question by what they say, in one order; as they are where meaning search is not set up."""
+        try:
+            from beyin_v3_anlam import exact, join, near_records
+            near = near_records(self.state_dir, query)
+        except Exception:
+            return chosen  # an addition can never cost the search its answer
+        if not near:
+            return chosen
+        rows = {row[1]["id"]: row for row in chosen}
+        lacking = set(near) - rows.keys()
+        if lacking:
+            gone, allowed = self.superseded_ids(), _allowed_statuses(asked.get("statuses"))
+            for record in self._eligible(asked.get("audience", "internal"), asked.get("project"))[0]:
+                if record["id"] in lacking and record["id"] not in gone and _status_allowed(record, allowed):
+                    rows[record["id"]] = [0, record, 0, 0, query]
+        named = exact(_strict_terms(_tokens(query)))
+        first = [ident for ident, row in rows.items() if row[0] and named & _tokens(row[1]["text"])]
+        return [rows[ident] for ident in join([row[1]["id"] for row in chosen], [ident for ident in near if ident in rows], first)]
+
+    def task_screen(self):
+        """A function that takes secrets out of the fields of a task before a search somebody asked for shows them.
+        From AvenoxBeyin 3.42.2, MIT License, Copyright (c) 2026 Avenox."""
+        redact = None
+        try:
+            from beyin_v3_preferences import read as read_preferences
+            if not read_preferences(self.vault_root)["secret_filter"]:
+                return lambda record: record
+            from beyin_v3_secrets import redact
+        except (ImportError, OSError, ValueError):
+            pass  # a standalone reader or unreadable settings cannot screen these fields: they are left out
+
+        def screen(record):
+            if not _is_task(record):
+                return record
+            record = dict(record)
+            for key in TASK_SEARCH_FIELDS:
+                if redact is None:
+                    record.pop(key, None)
+                elif isinstance(record.get(key), str):
+                    record[key] = redact(record[key], self.state_dir)[0]
+            return record
+        return screen
 
     def _source(self, value, *, _resolved=None):
         if not isinstance(value, str) or not value or Path(value).is_absolute():
@@ -2049,6 +2157,10 @@ class MemoryStore:
     def retrieve(self, query, project=None, audience="internal", statuses=None, limit=5, budget_chars=8000, strict=False,
                  explicit=False, meaning=False):
         # explicit=True is the `context` command alone: it also searches TASK_SEARCH_FIELDS.
+        if meaning and not explicit and not strict:
+            found = self._asked_for(query, project, audience, statuses, limit)
+            if found is not None:
+                return pack_context(found[:2 * limit], limit, budget_chars, 0)
         return self._retrieve(query, project, audience, statuses, limit, budget_chars, strict=strict,
                               explicit=explicit, meaning=meaning or explicit)
 
@@ -2063,8 +2175,27 @@ class MemoryStore:
         """
         if type(limit) is not int or not 0 <= limit <= 128:
             raise ValueError("candidate limit must be 0..128")
+        if meaning and not strict:
+            found = self._asked_for(query, project, audience, statuses, limit)
+            if found is not None:
+                return found[:limit]
         return self._retrieve(query, project, audience, statuses, limit, 0,
                               strict=strict, candidate_only=True, meaning=meaning)
+
+    def _asked_for(self, query, project, audience, statuses, limit):
+        """The notes a search somebody waits on finds, best first (beyin_v3_arama, joined with the meaning search), or
+        None where it cannot answer and the older search does. A project alone lists its notes, which is not a search."""
+        if not self.PASSAGE_INDEX or not isinstance(query, str) or not _strict_terms(_tokens(query) - _tokens(project or "")):
+            return None
+        try:
+            from beyin_v3_arama import search
+            asked = {"project": project, "audience": audience, "statuses": statuses}
+            rows, _spelled, _stale, _unread, partial = search(
+                self, query, limit=limit, every=True, joined=functools.partial(self._joined_with_meaning, query, asked), **asked)
+        except Exception as exc:
+            self._search_failed(exc)
+            return None
+        return None if partial else [row[1] for row in rows]
 
     def snapshot_context(self, audience="internal", budget_chars=6000, limit=5, project=None):
         """Explicit bounded current-state snapshot; normal empty queries abstain."""

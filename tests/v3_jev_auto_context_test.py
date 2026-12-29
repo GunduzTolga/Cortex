@@ -30,6 +30,7 @@ class AutoContextTest(unittest.TestCase):
         self.vault = root / 'vault'
         self.vault.mkdir()
         self.store = runtime.MemoryStore(root / 'state', self.vault)
+        self.store.PASSAGE_INDEX = False  # the notes here share a word or two with the question: what the older search brings
         self.state = self.store.state_dir
         self.calls = []
         self.answers = dict(topical=0.9, deploy=0.9, pricing=0.05, rollback=0.1, journal=0.99)

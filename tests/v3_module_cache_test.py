@@ -59,10 +59,10 @@ class ModuleCacheTest(unittest.TestCase):
 
     def test_a_changed_module_is_compiled_again(self):
         self.prompt()
-        module = self.scripts / 'beyin_v3_passage.py'
+        module = self.scripts / 'beyin_v3_arama.py'
         # Bytes: written as text, Windows ends each line with one more character, and the size is not the same.
         info, text = module.stat(), module.read_bytes()
-        changed = text.replace(b'body if head else body', b"body if head else 'X9'")
+        changed = text.replace(b'if shown else heading, start, end))', b'if shown else heading, end,   end))')  # an empty excerpt
         self.assertNotEqual(changed, text)
         # The same size and times: a sync client can bring a file that way.
         module.write_bytes(changed)

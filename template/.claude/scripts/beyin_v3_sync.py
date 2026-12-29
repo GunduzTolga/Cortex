@@ -783,7 +783,9 @@ _STAMPED_COPY = re.compile(
 # iCloud ("Note 2.md") and Google Drive or Windows ("Note (1).md") number the copy instead. A
 # person names notes like that too ("Sezon 2.md"), so such a file is indexed as usual and only
 # listed, with its sibling and whether the two hold the same bytes.
-_NUMBERED_COPY = re.compile(r'(.+?)(?: (?:[2-9]|[1-9][0-9])| \((?:[1-9]|[1-9][0-9])\))\.md', re.IGNORECASE)
+# OneDrive's ("Threads-DESKTOP-4F7K2QX.md") from AvenoxBeyin 3.42.2, MIT License, Copyright (c) 2026 Avenox.
+_NUMBERED_COPY = re.compile(r'(.+?)(?: (?:[2-9]|[1-9][0-9])| \((?:[1-9]|[1-9][0-9])\)'
+                            r'|-(?-i:DESKTOP|LAPTOP)-(?-i:[0-9A-Z]{7,8})(?:-[1-9][0-9]?)?)\.md', re.IGNORECASE)
 
 
 def stamped_copy(name):

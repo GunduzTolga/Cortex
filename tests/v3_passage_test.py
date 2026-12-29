@@ -36,6 +36,7 @@ class Vault(unittest.TestCase):
         self.vault = self.root / 'vault'
         self.vault.mkdir()
         self.store = runtime.MemoryStore(self.root / 'runtime', self.vault)
+        self.store.PASSAGE_INDEX = False  # the search behind beyin_v3_arama is what is looked at here
 
     def ingest(self, id, text, source, **extra):
         path = self.vault / source

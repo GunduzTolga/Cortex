@@ -211,18 +211,18 @@ def nearest(state, query, wait, cold=False, limit=24, keys=()):
         return None
 
 
-def for_turn(state, query, index, found, terms, day_log):
+def for_turn(state, query, index, found, terms, day_log, near=None):
     """A turn's passages by words and by meaning together: [(passage, whole or a hint)] best first, or None where the
     helper has nothing to say and the words' own answer stands. `index` holds only what this turn may deliver, so a
     key that is not in it is passed over. `day_log` says whether a source is a person's day log: one answers only
-    when no note does, as in the search by words."""
+    when no note does, as in the search by words. `near`: what `nearest` said, where it was asked before."""
     if len(terms) < 2 or not index.passages or not installed(state):
         return None
     passages = {key_of(one[0], one[1], one[0]['text'][one[2]:one[3]]): one for one in index.passages}
     keys = {id(one): key for key, one in passages.items()}
     by_words = [(keys.get(id(passage)) or key_of(passage[0], passage[1], passage[0]['text'][passage[2]:passage[3]]), passage)
                 for _rank, passage in found]
-    near = nearest(state, query, HOOK_WAIT, limit=64, keys=[key for key, _passage in by_words])
+    near = near or nearest(state, query, HOOK_WAIT, limit=64, keys=[key for key, _passage in by_words])
     if near is None:
         return None
     named = exact(terms)
@@ -251,6 +251,64 @@ def for_turn(state, query, index, found, terms, day_log):
     order = sorted(best.values(), key=lambda one: (not one[1], -one[0], str(one[2][0].get('id'))))
     notes = [one for one in order if not day_log(str(one[2][0].get('source', '')))]
     return [(passage, whole) for _score, whole, passage in (notes or [one for one in order if one[1]][:1])]
+
+
+def beside_words(store, query, packed, project=None, audience='internal', statuses=None, limit=5, budget_chars=8000):
+    """What the search by words answered a turn with (`packed`), joined by the notes that say it in other words. As it
+    is where nothing is set up or the helper has nothing to say. Only the notes either of them named are read, each
+    through every gate a turn has."""
+    import beyin_v3_passage as passage
+    from beyin_v3 import _strict_terms, _tokens, pack_context
+    state = store.state_dir
+    if not installed(state):
+        return packed
+    terms = _strict_terms(passage.query_words(query) - _tokens(project or ''))
+    if len(terms) < 2:
+        return packed
+    exclude = passage.settings(state)['exclude']
+    seen = {}
+
+    def cut(idents):
+        """The passages of these notes, as the vectors were made from them."""
+        lacking = sorted(set(idents) - seen.keys())
+        if lacking:
+            seen.update(dict.fromkeys(lacking))
+            with store._connect() as db:
+                marks = ','.join('?' * len(lacking))
+                rows = [json.loads(row[0]) for row in db.execute(f'SELECT payload FROM records WHERE id IN ({marks})', lacking)]
+            eligible, _stale = store._eligible(audience, project, records=rows)
+            seen.update((record['id'], record) for record in passage.pool(store, eligible, statuses, exclude, superseded=store.superseded_ids()))
+        return passage.build(state, [record for record in seen.values() if record], write=False)
+
+    by_words = {record['id']: record for record in packed['records']}
+    index, found = cut(by_words), []
+    for ident, record in by_words.items():
+        own = [one for one in index.passages if one[0]['id'] == ident]
+        if own:  # the passage the words chose: the one that shares most with what they deliver
+            said = set(record['text'].split())
+            found.append((1.0, max(own, key=lambda one: len(said & set(one[0]['text'][one[2]:one[3]].split())))))
+    near = nearest(state, query, HOOK_WAIT, limit=64, keys=[key_of(one[0], one[1], one[0]['text'][one[2]:one[3]]) for _rank, one in found])
+    if near is None:
+        return packed
+    index = cut({record for _key, record, score in near['en'] if score >= HINT})
+    # The same passages again, now of both: found by where they stand.
+    where = {(one[0]['id'], one[2], one[3]): one for one in index.passages}
+    found = [(rank, where.get((one[0]['id'], one[2], one[3]), one)) for rank, one in found]
+    chosen = for_turn(state, query, index, found, terms, lambda source: bool(passage._DAY_LOG.match(source)), near=near)
+    if chosen is None:
+        return packed
+    records = []
+    for (record, head, begin, end, _tokens_), whole in chosen:
+        if whole and record['id'] in by_words:
+            records.append(by_words[record['id']])  # cut by the search by words, around what was asked
+            continue
+        body = record['text'][begin:end] if whole else excerpt(record['text'][begin:end])
+        records.append(dict(record, text=head + '\n\n' + body if head else body, text_truncated=body != record['text']))
+    # A day log answers only where no note does, for the words as well; what the words were sure of and the helper could not judge stays.
+    kept = {record['id'] for record in records}
+    judged = {one[0]['id'] for _rank, one in found}
+    records += [record for ident, record in by_words.items() if ident not in kept and ident not in judged]
+    return pack_context(records[:limit], limit, budget_chars, packed.get('stale_count', 0))
 
 
 def excerpt(text, limit=HINT_CHARS):
@@ -304,17 +362,22 @@ def _passages(store):
 
 def held(state):
     """The keys whose vectors are there."""
+    return set(placed(state))
+
+
+def placed(state):
+    """{key: the record it was read from} of the vectors that are there."""
     path = Path(state) / DATABASE
     if not path.is_file():
-        return set()
+        return {}
     try:
         db = sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=5)
         try:
-            return {row[0] for row in db.execute('SELECT anahtar FROM parca')}
+            return dict(db.execute('SELECT anahtar, kayit FROM parca'))
         finally:
             db.close()
     except sqlite3.Error:
-        return set()
+        return {}
 
 
 NOTED = 'anlam.json'  # the vault's generation last handed over, and how many passages it had
@@ -342,15 +405,17 @@ def refresh(store, wait=60.0):
     from beyin_v3 import records_generation
     with store._connect() as db:
         generation = records_generation(db)
-    wanted, there = _passages(store), held(state)
+    wanted, there = _passages(store), placed(state)
     try:
         (Path(state) / NOTED).write_text(json.dumps({'nesil': generation, 'parca': len(wanted)}), encoding='utf-8')
     except OSError:
         pass  # looked at again after the next sync
-    missing, gone = [key for key in wanted if key not in there], sorted(there - wanted.keys())
-    if not missing and not gone:
+    missing, gone = [key for key in wanted if key not in there], sorted(there.keys() - wanted.keys())
+    # A note moved or renamed with its words unchanged is not read again, but it is another record now.
+    moved = [[key, wanted[key][0]] for key in wanted if key in there and there[key] != wanted[key][0]]
+    if not missing and not gone and not moved:
         return 0
-    answer = ask(state, {'is': 'dizin', 'durum': str(Path(state).resolve()), 'sil': gone,
+    answer = ask(state, {'is': 'dizin', 'durum': str(Path(state).resolve()), 'sil': gone, 'tasinan': moved,
                          'ekle': [[key, *wanted[key]] for key in missing]}, wait, cold=True)
     return len(missing) if answer and answer.get('durum') == 'tamam' else None
 
@@ -642,10 +707,11 @@ class Vault:
             os.chmod(self.path, 0o600)
         return db
 
-    def write(self, rows=(), gone=()):
+    def write(self, rows=(), gone=(), moved=()):
         db = self.db()
         with db:
             db.executemany('DELETE FROM parca WHERE anahtar=?', [(one,) for one in gone])
+            db.executemany('UPDATE parca SET kayit=? WHERE anahtar=?', [(record, key) for key, record in moved])
             db.executemany('INSERT OR REPLACE INTO parca VALUES(?,?,?)', rows)
         db.close()
         self.stale = True
@@ -680,7 +746,7 @@ def answer(asked):
     if what == 'dizin':
         vault = vault_of(asked['durum'])
         vault.waiting += len(asked['ekle'])
-        jobs.put((vault, asked['ekle'], asked['sil']))
+        jobs.put((vault, asked['ekle'], asked['sil'], asked.get('tasinan') or ()))
         return {'durum': 'tamam'}
     ready.wait(float(asked.get('bekle') or 120))
     if not ready.is_set():
@@ -706,11 +772,11 @@ def answer(asked):
 
 def index():
     while True:
-        vault, add, gone = jobs.get()
+        vault, add, gone, moved = jobs.get()
         try:
             ready.wait()
-            if gone:
-                vault.write(gone=gone)
+            if gone or moved:
+                vault.write(gone=gone, moved=moved)
             for at in range(0, len(add), 4):
                 part = add[at:at + 4]
                 if not failed:

@@ -490,6 +490,13 @@ def housekeeping(store):
     history stays bounded (MemoryStore.prune_events, at most once a day).
     """
     try:
+        from beyin_v3_arama import fill
+        if fill(store) == 0:
+            (store.state_dir / "search-error.json").unlink(missing_ok=True)  # one that still breaks says so again
+    except Exception:
+        pass
+    try:
+        # The older index of passages: the meaning search reads it, and a short question the first search is silent about.
         from beyin_v3_passage import warm
         warm(store)
     except Exception:

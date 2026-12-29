@@ -123,7 +123,13 @@ class Copy:
         self.latest()
         self.state.mkdir(exist_ok=True, mode=0o700)
         from beyin_v3_sync import SyncEngine
-        SyncEngine(self.vault, self.state).sync()
+        engine = SyncEngine(self.vault, self.state)
+        engine.sync()
+        try:
+            from beyin_v3_arama import fill
+            fill(engine.store, 20.0)  # the search's index: the server itself only reads
+        except Exception:
+            pass  # the older search answers meanwhile
         self.fetched = self.clock()
 
     def add(self, path, text, message):

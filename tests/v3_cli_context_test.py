@@ -67,6 +67,7 @@ class ContextRefreshTest(unittest.TestCase):
         # A task file under tasks/ without a kind is a task too; --no-sync reads the same fields.
         self.write_task('renew-licence', title='Licence', next_action='Book the xylograph exam.')
         self.assertEqual(self.run_cli('sync').returncode, 0)
+        self.assertTrue((self.state / 'search.sqlite3').is_file(), 'the sync made the index; --no-sync writes nothing')
         output = json.loads(self.run_cli('context', 'xylograph', '--no-sync').stdout)
         self.assertEqual([record['id'] for record in output['records']], ['renew-licence'])
 

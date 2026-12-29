@@ -249,6 +249,7 @@ def _normal(text):
 
 
 def _deliver(store, query, budget):
+    store.PASSAGE_INDEX = False  # beyin_v3_arama answers before these two; this measures them alone
     context = store.context_for("claude", query, strict=True, budget_chars=budget)
     return runtime.render_context(context, budget, prefix=PREFIX)[1]
 

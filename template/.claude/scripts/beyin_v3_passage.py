@@ -635,12 +635,34 @@ def _dated(eligible, query, terms, today=None):
     return found
 
 
+# beyin_v3_arama answers a turn first and is silent where it is not sure. A short question gets this search's answer
+# then: it knows the vault's synonyms and the English word beside the Turkish one, and is content with less. Not a long
+# prompt, one that asks nothing, or one about code: those share words with some note always. Measured on held-out
+# questions (29 December 2026; the older search alone, then both): the right note first 46 and 57 % of 160, a note where
+# none was needed 49 and 16 % of 160; on our own Turkish vault 53 and 53 % of 34.
+SHORT_QUESTION = 8  # words, without those that say how it is asked
+SHORT_TOPIC = 4  # and of a prompt that only names its topic: "macbook bataryası servis ücreti"
+_TOPIC = re.compile(r"\w{3,}[iu]\W*$")  # looked for in the last letters only: a pasted key is one long word
+_ASKING = re.compile(r"\?|\b(?:ne|neyi|neye|neyin|neler|neden|niye|nicin|nasil\w*|hangi\w*|kim\w{0,4}|kac\w*|nere\w*|"
+                     r"m[iu](?:y?[dm][iu]\w*|y[iu]m|yiz|sin\w*)?|ney[dm]i\w*|what\w*|which|who|whose|when|where|how|did|does|is|are)\b")
+
+
+def short_question(query, project=None):
+    """Whether a turn beyin_v3_arama is silent about is one this search may answer."""
+    from beyin_v3_arama import CODE, _fold
+    terms = _strict_terms(query_words(query) - _tokens(project or ""))
+    said = _fold(query)
+    asks = len(terms) <= SHORT_QUESTION and _ASKING.search(said) or len(terms) <= SHORT_TOPIC and _TOPIC.search(said[-60:])
+    return bool(terms and asks) and len(CODE & _tokens(query)) < 2
+
+
 def context_for(store, harness, query, project=None, audience="internal", statuses=None, limit=5,
-                budget_chars=8000, strict=True, today=None):
+                budget_chars=8000, strict=True, today=None, only_days=False):
     """Strict per-turn context from passages. Same result shape as MemoryStore.retrieve.
 
     A question that names a day ("dün", "geçen cuma", "12 Ekim") gets that day's log first,
-    though logs are otherwise left out of the per-turn search (`today` is the day it counts from)."""
+    though logs are otherwise left out of the per-turn search (`today` is the day it counts from); `only_days`: nothing
+    but these logs."""
     if harness not in HARNESSES:
         raise ValueError("unsupported harness")
     if strict is not True:
@@ -656,7 +678,7 @@ def context_for(store, harness, query, project=None, audience="internal", status
     # new record, which then does not match its file, never the other way round.
     known = signatures(store)
     records = strict_records(store, config["exclude"])
-    args = (store, query, project, audience, statuses, limit, budget_chars, today, config, records)
+    args = (store, query, project, audience, statuses, limit, budget_chars, today, config, records, only_days)
     result = _context_from(*args, known)
     if not known or not result["records"]:
         return result
@@ -669,8 +691,11 @@ def context_for(store, harness, query, project=None, audience="internal", status
     return _context_from(*args, None)
 
 
-def _context_from(store, query, project, audience, statuses, limit, budget_chars, today, config, records, known):
+def _context_from(store, query, project, audience, statuses, limit, budget_chars, today, config, records, only_days, known):
     eligible, stale_count = store._eligible(audience, project, records=records, signatures=known)
+    if only_days:
+        terms = _strict_terms(query_words(query) - _tokens(project or ""))
+        return pack_context(_dated(eligible, query, terms, today)[:limit], limit, budget_chars, stale_count)
     # Retired by any trusted record, the left-out ones included (#201): the last sync's result
     # while the index is unchanged, so the left-out payloads are not decoded for it either.
     candidates = pool(store, eligible, statuses, config["exclude"], superseded=store.superseded_ids())
