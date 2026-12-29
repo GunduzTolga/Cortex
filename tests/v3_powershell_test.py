@@ -89,9 +89,9 @@ class PosixExitTest(unittest.TestCase):
     def run_hook(self, argv, via_shell):
         command = ps.posix_hook(argv)
         if via_shell:
-            return subprocess.run(command, shell=True, capture_output=True, timeout=30).returncode
+            return subprocess.run(command, shell=True, capture_output=True, timeout=120).returncode
         import shlex
-        return subprocess.run(shlex.split(command), capture_output=True, timeout=30).returncode
+        return subprocess.run(shlex.split(command), capture_output=True, timeout=120).returncode
 
     def test_a_missing_script_exits_one_whether_a_shell_runs_it_or_not(self):
         with tempfile.TemporaryDirectory() as folder:

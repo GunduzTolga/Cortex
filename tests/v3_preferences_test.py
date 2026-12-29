@@ -26,7 +26,7 @@ class PreferencesTest(unittest.TestCase):
     def cli(self, *args):
         result = subprocess.run([sys.executable, str(ROOT / 'scripts/beyin_v3.py'),
             '--vault', str(self.vault), '--state', str(self.state), *args],
-            capture_output=True, text=True, encoding='utf-8', timeout=20)
+            capture_output=True, text=True, encoding='utf-8', timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
@@ -36,7 +36,7 @@ class PreferencesTest(unittest.TestCase):
         r = subprocess.run([sys.executable, str(ROOT / 'template/.claude/scripts/beyin_v3_hook.py'),
             '--vault', str(self.vault), '--state', str(self.state), '--harness', harness, *extra],
             input=json.dumps(payload), capture_output=True, text=True, encoding='utf-8',
-            env=inherited_env(BEYIN_V3_NO_SPAWN='1'), timeout=20)
+            env=inherited_env(BEYIN_V3_NO_SPAWN='1'), timeout=120)
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)
 
@@ -114,7 +114,7 @@ class PreferencesTest(unittest.TestCase):
             r = subprocess.run([sys.executable, str(ROOT / 'scripts/beyin_v3.py'), '--vault', str(self.vault),
                                 '--state', str(self.state), 'preferences', '--context-chars', '3000',
                                 '--companion-context-chars', value],
-                               capture_output=True, text=True, encoding='utf-8', timeout=20)
+                               capture_output=True, text=True, encoding='utf-8', timeout=120)
             self.assertNotEqual(r.returncode, 0)
         self.assertEqual((self.state / 'companion-context.json').read_bytes(), before)
         self.assertEqual(json.loads((self.vault / '.beyin-preferences.json').read_text(encoding='utf-8'))['context_chars'],
@@ -153,7 +153,7 @@ class PreferencesTest(unittest.TestCase):
             r = subprocess.run([sys.executable, str(ROOT / 'template/.claude/scripts/beyin_v3_hook.py'),
                                 '--vault', str(self.vault), '--state', str(self.state), '--harness', harness],
                                input=json.dumps(payload), capture_output=True, text=True, encoding='utf-8',
-                               env=inherited_env(BEYIN_V3_NO_SPAWN='1'), timeout=20)
+                               env=inherited_env(BEYIN_V3_NO_SPAWN='1'), timeout=120)
             self.assertEqual(r.returncode, 0, r.stderr)
             return json.loads(r.stdout)['hookSpecificOutput']['additionalContext']
         for event, prompt in (('SessionStart', None), ('UserPromptSubmit', 'nerede kalmıştık')):
@@ -241,11 +241,11 @@ class PreferencesTest(unittest.TestCase):
         prefs.save(self.vault, {}, 'economical')
         before = (self.vault / '.beyin-preferences.json').read_bytes()
         r = subprocess.run([sys.executable, str(ROOT / 'scripts/install_v3.py'), '--vault',
-                            str(self.vault), '--state', str(self.state)], capture_output=True, timeout=30)
+                            str(self.vault), '--state', str(self.state)], capture_output=True, timeout=120)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(before, (self.vault / '.beyin-preferences.json').read_bytes())
         r = subprocess.run([sys.executable, str(self.vault / 'beyin.py'), 'preferences', '--human'],
-                           capture_output=True, text=True, encoding='utf-8', timeout=20)
+                           capture_output=True, text=True, encoding='utf-8', timeout=120)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn('2000 karakter', r.stdout)
         self.assertIn('preferences', self.cli('doctor'))
@@ -291,7 +291,7 @@ class PreferencesTest(unittest.TestCase):
         before = (self.state / 'hygiene.json').read_bytes()
         result = subprocess.run([sys.executable, str(ROOT / 'scripts/beyin_v3.py'), '--vault', str(self.vault),
                                  '--state', str(self.state), 'preferences', '--max-words', '5', '--promotion', 'off'],
-                                capture_output=True, text=True, encoding='utf-8', timeout=20)
+                                capture_output=True, text=True, encoding='utf-8', timeout=120)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(before, (self.state / 'hygiene.json').read_bytes(), 'an invalid value changes nothing')
         (self.state / 'hygiene.json').write_text('{"word_cap_warning": "yes"}', encoding='utf-8')

@@ -377,7 +377,7 @@ class NotifierTest(unittest.TestCase):
         probe = "param($Title, $Text)\n[Console]::Out.Write($Title + '|' + $Text)\n"
         ran = subprocess.run([scheduled._windows_powershell(), '-NoProfile', '-NonInteractive', '-EncodedCommand',
                               scheduled._encoded(probe, scheduled.TITLE, text)],
-                             capture_output=True, text=True, timeout=60)
+                             capture_output=True, text=True, timeout=120)
         self.assertEqual((ran.returncode, ran.stdout), (0, 'Cortex|' + text), ran.stderr)
 
     def test_macos_passes_the_text_as_an_argument(self):
@@ -419,7 +419,7 @@ class InstalledTest(unittest.TestCase):
         result = subprocess.run([sys.executable, str(self.vault / '.claude/scripts/beyin_v3_hook.py'), '--vault',
                                  str(self.vault), '--state', str(self.state), '--harness', 'claude'],
                                 input=json.dumps(payload), capture_output=True, text=True, encoding='utf-8',
-                                env=self.env, cwd=self.vault, timeout=60)
+                                env=self.env, cwd=self.vault, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 

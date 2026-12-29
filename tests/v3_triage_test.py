@@ -318,7 +318,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         command = [sys.executable, '-c', launcher, str(self.vault / 'beyin.py'), 'triage']
         env = isolated_env(self.vault.parent / 'home')
         result = subprocess.run(command, cwd=self.vault, env=env, capture_output=True,
-                                text=True, encoding='utf-8', timeout=30)
+                                text=True, encoding='utf-8', timeout=120)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertNotIn('inbox', result.stdout)
         error = json.loads(result.stderr)

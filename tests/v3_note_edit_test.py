@@ -55,7 +55,7 @@ class NoteEditTest(unittest.TestCase):
     def run_cli(self, command, request=None, *args):
         return subprocess.run(self.command(command, *args),
                               input=json.dumps(request) if request is not None else None,
-                              text=True, encoding='utf-8', capture_output=True, timeout=30,
+                              text=True, encoding='utf-8', capture_output=True, timeout=120,
                               env=os.environ.copy())
 
     def test_missing_read_and_create_do_not_overwrite(self):
@@ -191,7 +191,7 @@ class NoteEditTest(unittest.TestCase):
         target.mkdir()
         junction = self.vault / 'junction'
         done = subprocess.run(['cmd', '/c', 'mklink', '/J', str(junction), str(target)],
-                              capture_output=True, timeout=10)
+                              capture_output=True, timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.addCleanup(lambda: os.rmdir(junction))
         with self.assertRaises(ValueError):
@@ -341,7 +341,7 @@ class NoteEditTest(unittest.TestCase):
         installed = subprocess.run(
             [sys.executable, str(ROOT / 'scripts/install_v3.py'), '--vault', str(self.vault),
              '--state', str(self.state)], capture_output=True, text=True, encoding='utf-8',
-            env=dict(os.environ, BEYIN_V3_NO_SPAWN='1'), timeout=40)
+            env=dict(os.environ, BEYIN_V3_NO_SPAWN='1'), timeout=120)
         self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
         self.assertTrue((self.vault / '.claude/scripts/beyin_v3_notes.py').is_file())
         source = 'proje/Journal.md'
@@ -350,7 +350,7 @@ class NoteEditTest(unittest.TestCase):
             return subprocess.run([sys.executable, str(self.vault / 'beyin.py'), *args],
                                   input=json.dumps(payload) if payload else None,
                                   capture_output=True, text=True, encoding='utf-8',
-                                  env=os.environ.copy(), timeout=30)
+                                  env=os.environ.copy(), timeout=120)
         result = run('note-edit', '--human', '--file', '-', payload=request)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(json.loads(result.stdout)['status'], 'written')
@@ -362,14 +362,14 @@ class NoteEditTest(unittest.TestCase):
         self.assertEqual(json.loads(stale.stdout)['status'], 'conflict')
 
     def test_local_backup_and_lock_are_git_ignored_in_existing_vault(self):
-        done = subprocess.run(['git', 'init', str(self.vault)], capture_output=True, timeout=10)
+        done = subprocess.run(['git', 'init', str(self.vault)], capture_output=True, timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.write()
         result = self.engine.note_edit(self.request())
         for source in (LOCAL_DIRECTORY + '/writer.lock', result['backup'],
                        LOCAL_DIRECTORY + '/request.json'):
             ignored = subprocess.run(['git', '-C', str(self.vault), 'check-ignore', source],
-                                     capture_output=True, timeout=10)
+                                     capture_output=True, timeout=120)
             self.assertEqual(ignored.returncode, 0, ignored.stderr)
 
     def test_os_lock_timeout_is_a_conflict_and_process_death_releases_lock(self):
@@ -392,7 +392,7 @@ with locked(engine):
                     self.fail('OS lock was not held by the child')
         finally:
             child.kill()
-            child.communicate(timeout=10)
+            child.communicate(timeout=120)
         self.assertIsNone(self.engine.note_read('new.md')['sha256'])
 
     def test_only_successful_write_with_session_calls_marker(self):
@@ -439,7 +439,7 @@ with locked(engine):
                 child.stdin.write(json.dumps(request))
                 child.stdin.close()
                 child.stdin = None
-        outputs = [child.communicate(timeout=30) for child in children]
+        outputs = [child.communicate(timeout=120) for child in children]
         self.assertEqual(sorted(child.returncode for child in children), [0, 2], outputs)
         loser = next(i for i, child in enumerate(children) if child.returncode == 2)
         self.assertEqual(json.loads(outputs[loser][0])['status'], 'conflict')

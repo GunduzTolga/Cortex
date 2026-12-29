@@ -206,7 +206,7 @@ class HookDoneLedgerTest(unittest.TestCase):
         process = subprocess.run(
             [sys.executable, str(ROOT / "scripts/beyin_v3.py"), "--vault", str(self.vault),
              "--state", str(self.state), "doctor"],
-            capture_output=True, text=True, encoding="utf-8", timeout=30)
+            capture_output=True, text=True, encoding="utf-8", timeout=120)
         self.assertEqual(process.returncode, 0, process.stderr)
         report = json.loads(process.stdout)
         self.assertEqual(report["acknowledged_events"], 2)

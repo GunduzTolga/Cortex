@@ -157,7 +157,7 @@ def lock_elsewhere(state, hold=False):
     command = [sys.executable, '-B', '-c', LOCK_ELSEWHERE, str(SCRIPTS), str(state)] + (['tut'] if hold else [])
     env = inherited_env(PYTHONDONTWRITEBYTECODE='1', PYTHONIOENCODING='utf-8')
     if not hold:
-        return subprocess.run(command, capture_output=True, text=True, env=env, timeout=60).stdout.strip()
+        return subprocess.run(command, capture_output=True, text=True, env=env, timeout=120).stdout.strip()
     return subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
 
 
@@ -1066,19 +1066,19 @@ class TelegramInstalledTest(unittest.TestCase):
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertTrue((vault / '.claude/scripts/beyin_v3_telegram.py').is_file())
             done = subprocess.run([sys.executable, str(vault / 'beyin.py'), 'telegram', 'durum', '--json'], capture_output=True,
-                                  text=True, encoding='utf-8', env=env, cwd=vault, timeout=60)
+                                  text=True, encoding='utf-8', env=env, cwd=vault, timeout=120)
             self.assertEqual(done.returncode, 0, done.stderr)
             result = json.loads(done.stdout)
             self.assertEqual((result['kurulu'], result['anahtar'], result['calisiyor']), (False, False, False))
             done = subprocess.run([sys.executable, str(vault / 'beyin.py'), 'telegram', 'kur', '--token', 'merhaba'],
-                                  capture_output=True, text=True, encoding='utf-8', env=env, cwd=vault, timeout=60)
+                                  capture_output=True, text=True, encoding='utf-8', env=env, cwd=vault, timeout=120)
             self.assertNotEqual(done.returncode, 0)
             self.assertIn('anahtar', done.stderr)
             # The app's listener in the app's own folder, nothing set up: said so, ended with 3 (not started again).
             apps = root / 'userData' / 'telegram'
             app_env = dict(env, **{telegram.TOKEN_ENV: '1:x', telegram.DIR_ENV: str(apps)})
             done = subprocess.run([sys.executable, str(vault / 'beyin.py'), 'telegram', 'dinle', '--json'], capture_output=True,
-                                  text=True, encoding='utf-8', env=app_env, cwd=vault, timeout=60)
+                                  text=True, encoding='utf-8', env=app_env, cwd=vault, timeout=120)
             self.assertEqual((done.returncode, json.loads(done.stdout.strip().splitlines()[-1])), (3, {'status': 'kurulmamis'}),
                              done.stderr)
             self.assertTrue((apps / telegram.LOCK_FILE).exists())
@@ -1095,7 +1095,7 @@ class TelegramInstalledTest(unittest.TestCase):
                 'print(t.listen(sys.argv[3], sys.argv[2], token="1:x", bot=Gone(), sleep=lambda s: None)["status"], t.running(sys.argv[2]))',
             ])
             done = subprocess.run([sys.executable, '-I', '-c', listen, str(vault / '.claude/scripts'), str(state), str(vault)],
-                                  capture_output=True, text=True, encoding='utf-8', env=env, cwd=root, timeout=60)
+                                  capture_output=True, text=True, encoding='utf-8', env=env, cwd=root, timeout=120)
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertEqual(done.stdout.split(), ['anahtar_gecersiz', 'False'])
 

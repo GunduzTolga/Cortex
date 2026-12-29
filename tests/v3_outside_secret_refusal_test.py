@@ -119,7 +119,7 @@ class OutsideSecretRefusalTest(unittest.TestCase):
             body = raw.replace('{', '{"source": "' + source + '", ', 1).encode('utf-8')
             done = subprocess.run(
                 [sys.executable, str(self.vault / 'beyin.py'), '--json', 'note-create'], cwd=cwd, env=self.env,
-                input=body, capture_output=True, timeout=60)
+                input=body, capture_output=True, timeout=120)
             self.assertEqual(done.returncode, 0, done.stderr)
             written[name] = (self.vault / source).read_bytes()
         self.assertEqual(written['inside'].replace(b'clean-inside', b'clean-outside'), written['outside'])

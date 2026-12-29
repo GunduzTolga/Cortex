@@ -50,7 +50,7 @@ assert result['status'] == 'succeeded', result
 engine.store.close()
 '''
         result = subprocess.run([sys.executable, '-c', seed, str(self.vault), str(self.state)],
-                                capture_output=True, env=self.env, timeout=40)
+                                capture_output=True, env=self.env, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
         with closing(sqlite3.connect(self.state / 'memory.sqlite3')) as db, db:
             sources = [json.loads(row[0])['source'] for row in db.execute('SELECT payload FROM records')]
@@ -74,7 +74,7 @@ print(json.dumps(store.source_snapshot(['hidden.md'])))
 store.close()
 '''
         result = subprocess.run([sys.executable, '-c', source_snapshot, str(self.vault), str(self.state)],
-                                capture_output=True, env=self.env, timeout=40)
+                                capture_output=True, env=self.env, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)['records'], [])
         self.cli('doctor')

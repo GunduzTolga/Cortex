@@ -149,7 +149,7 @@ class GeminiQwenHookTest(unittest.TestCase):
         # Windows variables, and PowerShell prints nothing at all without COMSPEC and PATHEXT.
         kept = {key: os.environ[key] for key in ('COMSPEC', 'PATHEXT', 'SYSTEMDRIVE') if key in os.environ}
         result = subprocess.run(argv, input=json.dumps(payload).encode('utf-8'), capture_output=True,
-                                env=dict(self.env, **kept), cwd=self.vault, timeout=90)
+                                env=dict(self.env, **kept), cwd=self.vault, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
         return json.loads(result.stdout.decode('utf-8') or '{}')
 

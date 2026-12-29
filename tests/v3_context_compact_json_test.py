@@ -48,7 +48,7 @@ class CompactJsonTest(unittest.TestCase):
     def run_cli(self, *args, encoding='utf-8'):
         env = inherited_env(PYTHONIOENCODING=encoding)
         return subprocess.run([sys.executable, str(ROOT / 'scripts/beyin_v3.py'), '--vault', str(self.vault),
-                               '--state', str(self.state), *args], capture_output=True, env=env, timeout=60)
+                               '--state', str(self.state), *args], capture_output=True, env=env, timeout=120)
 
     def test_same_result_in_one_line_of_real_characters(self):
         query = ('context', 'çalışma ölçüm günlüğü', '--no-sync', '--limit', '5')

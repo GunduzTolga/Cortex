@@ -139,7 +139,7 @@ class MigrationTest(unittest.TestCase):
                 os.killpg(writer.pid, signal.SIGKILL)
             except (ProcessLookupError, PermissionError):
                 pass  # gone; macOS says EPERM for a group of zombies only
-            writer.wait(timeout=60)
+            writer.wait(timeout=120)
         self.addCleanup(stop)
         sentinels = []
         deadline = time.monotonic() + 120

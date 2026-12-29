@@ -121,7 +121,7 @@ print(json.dumps({'missing': missing,
         result = subprocess.run(
             [sys.executable, '-B', '-c', code, str(scripts), str(self.store.state_dir),
              str(self.vault), json.dumps(imports), QUERY], cwd=self.root,
-            capture_output=True, text=True, timeout=30, check=True)
+            capture_output=True, text=True, timeout=120, check=True)
         return json.loads(result.stdout)
 
     def test_cold_interpreter_supports_both_module_import_orders(self):

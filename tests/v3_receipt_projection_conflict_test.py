@@ -49,7 +49,7 @@ class ReceiptProjectionConflictTest(unittest.TestCase):
             text=True,
             capture_output=True,
             env=env,
-            timeout=60,
+            timeout=120,
         )
 
     def test_clean_control(self):
@@ -304,7 +304,7 @@ class ReceiptProjectionConflictTest(unittest.TestCase):
 
     def test_installed_cli_and_hook_deliver_turkish_source_with_preserved_view(self):
         installed = subprocess.run([sys.executable, str(ROOT / 'scripts/install_v3.py'), '--vault', str(self.vault),
-                                    '--state', str(self.state)], env=self.env, capture_output=True, text=True, timeout=60)
+                                    '--state', str(self.state)], env=self.env, capture_output=True, text=True, timeout=120)
         self.assertEqual(installed.returncode, 0, installed.stderr)
         note = self.vault / 'Paylaşım/Özet.md'
         note.parent.mkdir()
@@ -314,13 +314,13 @@ class ReceiptProjectionConflictTest(unittest.TestCase):
                                            'refs': ['Paylaşım/Özet.md']}), encoding='utf-8')
         entry = self.vault / 'beyin.py'
         receipt = subprocess.run([sys.executable, str(entry), 'receipt', '--file', str(receipt_file)], env=self.env,
-                                 capture_output=True, text=True, timeout=60)
+                                 capture_output=True, text=True, timeout=120)
         self.assertEqual(receipt.returncode, 0, receipt.stderr)
         view = self.vault / 'knowledge/v3/outcomes.md'
         view.write_bytes(view.read_bytes() + b'\nInstalled user annotation')
         before = view.read_bytes()
         context = subprocess.run([sys.executable, str(entry), 'context', 'Nebula memory canary'], env=self.env,
-                                 capture_output=True, text=True, timeout=60)
+                                 capture_output=True, text=True, timeout=120)
         self.assertEqual(context.returncode, 0, context.stderr)
         result = json.loads(context.stdout)
         self.assertTrue(any(row['source'] == 'Paylaşım/Özet.md' for row in result['records']))
@@ -564,7 +564,7 @@ class ReceiptProjectionConflictTest(unittest.TestCase):
 
     def test_installed_cli_and_hook_deliver_turkish_source_with_preserved_view(self):
         installed = subprocess.run([sys.executable, str(ROOT / 'scripts/install_v3.py'), '--vault', str(self.vault),
-                                    '--state', str(self.state)], env=self.env, capture_output=True, text=True, timeout=60)
+                                    '--state', str(self.state)], env=self.env, capture_output=True, text=True, timeout=120)
         self.assertEqual(installed.returncode, 0, installed.stderr)
         note = self.vault / 'Paylaşım/Özet.md'
         note.parent.mkdir()
@@ -574,13 +574,13 @@ class ReceiptProjectionConflictTest(unittest.TestCase):
                                            'refs': ['Paylaşım/Özet.md']}), encoding='utf-8')
         entry = self.vault / 'beyin.py'
         receipt = subprocess.run([sys.executable, str(entry), 'receipt', '--file', str(receipt_file)], env=self.env,
-                                 capture_output=True, text=True, timeout=60)
+                                 capture_output=True, text=True, timeout=120)
         self.assertEqual(receipt.returncode, 0, receipt.stderr)
         view = self.vault / 'knowledge/v3/outcomes.md'
         view.write_bytes(view.read_bytes() + b'\nInstalled user annotation')
         before = view.read_bytes()
         context = subprocess.run([sys.executable, str(entry), 'context', 'Nebula memory canary'], env=self.env,
-                                 capture_output=True, text=True, timeout=60)
+                                 capture_output=True, text=True, timeout=120)
         self.assertEqual(context.returncode, 0, context.stderr)
         result = json.loads(context.stdout)
         self.assertTrue(any(row['source'] == 'Paylaşım/Özet.md' for row in result['records']))

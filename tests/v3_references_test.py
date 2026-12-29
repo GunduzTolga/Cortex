@@ -213,7 +213,7 @@ class DoctorIntegrationTest(unittest.TestCase):
         before = sorted(path.relative_to(self.vault).as_posix() for path in self.vault.rglob('*'))
         result = subprocess.run([sys.executable, str(ROOT / 'scripts/beyin_v3.py'), '--vault', str(self.vault),
                                  '--state', str(self.state), 'doctor'], capture_output=True, text=True,
-                                encoding='utf-8', env=self.env, cwd=self.vault, timeout=60)
+                                encoding='utf-8', env=self.env, cwd=self.vault, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
         doctor = json.loads(result.stdout)
         self.assertEqual(doctor['instruction_references']['dead'],

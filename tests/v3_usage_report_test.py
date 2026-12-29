@@ -270,7 +270,7 @@ class UsageReport(unittest.TestCase):
         outputs = {}
         for flags in ([], ['--human'], ['--names'], ['--names', '--human']):
             result = subprocess.run([sys.executable, str(script), '--vault', str(self.vault), *flags],
-                                    cwd=self.tmp.name, env=env, capture_output=True, timeout=60)
+                                    cwd=self.tmp.name, env=env, capture_output=True, timeout=120)
             self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', 'replace'))
             outputs[' '.join(flags)] = result.stdout.decode('utf-8')
         self.assertEqual(json.loads(outputs[''])['main']['ranked']['all']['suggested'], 1)

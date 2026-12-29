@@ -172,7 +172,7 @@ class ProjectScopesTest(unittest.TestCase):
         before = sorted(path.relative_to(self.vault).as_posix() for path in self.vault.rglob('*'))
         result = subprocess.run([sys.executable, str(ROOT / 'scripts/beyin_v3.py'), '--vault', str(self.vault),
                                  '--state', str(state), 'project-scope', 'list'], env=inherited_env(),
-                                capture_output=True, text=True, timeout=30)
+                                capture_output=True, text=True, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)['status'], 'absent')
         self.assertFalse(state.exists())

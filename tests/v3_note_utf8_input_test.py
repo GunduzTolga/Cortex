@@ -56,7 +56,7 @@ class NoteUtf8InputTest(unittest.TestCase):
 
     def run_raw(self, *args, data=None):
         return subprocess.run(self.command(*args), input=data, capture_output=True,
-                              timeout=30, env=inherited_env())
+                              timeout=120, env=inherited_env())
 
     def test_stored_invalid_utf8_is_named_and_left_unchanged(self):
         cases = ((CESU + b'\n', r'CESU-8 encoded U\+1F600 \(surrogate pair U\+D83D U\+DE00\) at byte 0'),

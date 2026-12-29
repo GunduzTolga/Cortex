@@ -34,13 +34,13 @@ class InstalledHumanUtf8Test(unittest.TestCase):
                 with self.subTest(mode=mode):
                     if mode == 'pipe':
                         done = subprocess.run(command, cwd=vault, env=env,
-                                              capture_output=True, timeout=60)
+                                              capture_output=True, timeout=120)
                         output = done.stdout
                     else:
                         target_path = root / 'recap.txt'
                         with target_path.open('wb') as target:
                             done = subprocess.run(command, cwd=vault, env=env, stdout=target,
-                                                  stderr=subprocess.PIPE, timeout=60)
+                                                  stderr=subprocess.PIPE, timeout=120)
                         output = target_path.read_bytes()
                     self.assertEqual(done.returncode, 0, done.stderr)
                     self.assertIn(summary.encode('utf-8'), output)

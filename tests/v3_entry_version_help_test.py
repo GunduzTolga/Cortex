@@ -71,7 +71,7 @@ class HelpOnALegacyCodePageTest(EntryCase):
                     raise
             finally:
                 os.close(reader)
-            _, stderr = process.communicate(timeout=60)
+            _, stderr = process.communicate(timeout=120)
         shown = b''.join(chunks)
         self.assertEqual(process.returncode, 0, stderr.decode('utf-8', 'replace'))
         self.assertIn(b'usage', shown.lower())

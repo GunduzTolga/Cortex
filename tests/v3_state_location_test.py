@@ -189,7 +189,7 @@ class StateLocationTest(unittest.TestCase):
         result = subprocess.run([sys.executable, "-c", driver, str(ROOT / "scripts/beyin_v3.py"),
                                  "--vault", str(self.vault), "--state", str(self.state), "doctor"],
                                 capture_output=True, text=True, encoding="utf-8", env=isolated_env(home),
-                                cwd=str(self.state.parent), timeout=60)
+                                cwd=str(self.state.parent), timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 

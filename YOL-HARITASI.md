@@ -112,6 +112,7 @@ Güncel kod ana dalda, birleşen her sürüm kendiliğinden yayınlanır ve kuru
 - [x] Telefonda iki ekran aynı anda GitHub girişini yenileyince oturum siliniyordu (hata, 2026-12-29) → önlem: üç eşzamanlı isteği deneyen test
 - [x] README'deki sürüm 1.0.81'de kalmıştı (hata, 2026-12-29) → önlem: rozet yayından okunuyor, eksik sürüm satırında test kırılıyor
 - [x] İki oturum aynı sürüm numarasını kullandı, 1.0.88 (mantık, 2026-12-29) → önlem: PR açmadan önce ana dal alınıyor, çakışma orada görülüyor
+- [x] 1.0.91 birleşti ama ilk seferde yayınlanmadı: yavaş bir Windows makinesinde PowerShell 20 saniyede açılmadı, test vazgeçti (hata, 2026-12-29) → önlem: testlerin başlattığı programlar en az 120 saniye bekleniyor, kısasını yakalayan test
 
 ## Yapmayacaklarımız
 - Jira gibi pano, sprint ve Gantt: tek kişi için doldurması yük olur.

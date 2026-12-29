@@ -75,7 +75,7 @@ class ReceiptViewIsolationTest(unittest.TestCase):
         return subprocess.run(
             [sys.executable, str(ROOT / 'scripts/beyin_v3.py'), '--vault', str(self.vault),
              '--state', str(self.engine.state), *args], capture_output=True, text=True,
-            encoding='utf-8', env=inherited_env(), timeout=20)
+            encoding='utf-8', env=inherited_env(), timeout=120)
 
     def test_edited_view_is_preserved_with_typed_warning_and_healthy_context(self):
         original = self.damage_view()
@@ -129,7 +129,7 @@ class ReceiptViewIsolationTest(unittest.TestCase):
                     '--vault', str(self.vault), '--state', str(self.engine.state), '--harness', 'codex'],
                     input=json.dumps({'hook_event_name': 'UserPromptSubmit', 'session_id': 'stripped-' + str(fresh),
                                       'cwd': str(self.vault), 'prompt': 'Nebula calibration'}),
-                    text=True, capture_output=True, env=inherited_env(), timeout=20)
+                    text=True, capture_output=True, env=inherited_env(), timeout=120)
                 self.assertEqual(hook.returncode, 0, hook.stderr)
                 self.assertIn('SYNTHETIC_HEALTHY_CANARY', hook.stdout)
                 self.assertNotIn('HIDDEN_', hook.stdout)
@@ -433,7 +433,7 @@ class ReceiptViewIsolationTest(unittest.TestCase):
                    'cwd': str(self.vault), 'prompt': 'zxqvnonmatchingword'}
         result = subprocess.run([sys.executable, str(ROOT / 'template/.claude/scripts/beyin_v3_hook.py'),
             '--vault', str(self.vault), '--state', str(self.state), '--harness', 'codex'],
-            input=json.dumps(payload), text=True, capture_output=True, env=inherited_env(), timeout=60)
+            input=json.dumps(payload), text=True, capture_output=True, env=inherited_env(), timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('receipt view', result.stdout)
         self.assertNotIn('Initial synthetic outcome', result.stdout)

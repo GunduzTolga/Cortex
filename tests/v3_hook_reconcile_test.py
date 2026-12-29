@@ -60,14 +60,14 @@ class HookReconcileTest(unittest.TestCase):
     def install(self):
         result = subprocess.run(
             [sys.executable, str(INSTALLER), "--vault", str(self.vault), "--state", str(self.state)],
-            capture_output=True, text=True, encoding="utf-8", cwd=self.vault, env=self.env, timeout=30,
+            capture_output=True, text=True, encoding="utf-8", cwd=self.vault, env=self.env, timeout=120,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def doctor_report(self):
         doctor = subprocess.run(
             [sys.executable, str(CLI), "--vault", str(self.vault), "--state", str(self.state), "doctor"],
-            capture_output=True, text=True, encoding="utf-8", cwd=self.vault, env=self.env, timeout=30,
+            capture_output=True, text=True, encoding="utf-8", cwd=self.vault, env=self.env, timeout=120,
         )
         self.assertEqual(doctor.returncode, 0, doctor.stderr)
         return json.loads(doctor.stdout)
@@ -120,7 +120,7 @@ class HookReconcileTest(unittest.TestCase):
         # Run hook-reconcile
         result = subprocess.run(
             [sys.executable, str(CLI), "--vault", str(self.vault), "--state", str(self.state), "hook-reconcile"],
-            capture_output=True, text=True, encoding="utf-8", cwd=self.vault, env=self.env, timeout=30,
+            capture_output=True, text=True, encoding="utf-8", cwd=self.vault, env=self.env, timeout=120,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         recon_data = json.loads(result.stdout)
@@ -160,7 +160,7 @@ class HookReconcileTest(unittest.TestCase):
         # Doctor human output contains reconciliation hint
         doc_res = subprocess.run(
             [sys.executable, str(self.vault / "beyin.py"), "doctor", "--human"],
-            capture_output=True, text=True, encoding="utf-8", cwd=self.vault, env=self.env, timeout=30,
+            capture_output=True, text=True, encoding="utf-8", cwd=self.vault, env=self.env, timeout=120,
         )
         doc_output = doc_res.stdout + doc_res.stderr
         self.assertIn("hook-reconcile", doc_output)
@@ -168,7 +168,7 @@ class HookReconcileTest(unittest.TestCase):
         # Run beyin.py hook-reconcile --human
         rec_res = subprocess.run(
             [sys.executable, str(self.vault / "beyin.py"), "hook-reconcile", "--human"],
-            capture_output=True, text=True, encoding="utf-8", cwd=self.vault, env=self.env, timeout=30,
+            capture_output=True, text=True, encoding="utf-8", cwd=self.vault, env=self.env, timeout=120,
         )
         rec_output = rec_res.stdout + rec_res.stderr
         self.assertEqual(rec_res.returncode, 0, rec_res.stderr)
@@ -191,7 +191,7 @@ class HookReconcileTest(unittest.TestCase):
         # Run install_v3.py --reconcile-hooks
         result = subprocess.run(
             [sys.executable, str(INSTALLER), "--vault", str(self.vault), "--state", str(self.state), "--reconcile-hooks"],
-            capture_output=True, text=True, encoding="utf-8", cwd=self.vault, env=self.env, timeout=30,
+            capture_output=True, text=True, encoding="utf-8", cwd=self.vault, env=self.env, timeout=120,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         recon_data = json.loads(result.stdout)
@@ -209,7 +209,7 @@ class HookReconcileTest(unittest.TestCase):
         backup.write_bytes(b'Old backup is user data')
         def reconcile():
             result = subprocess.run([sys.executable, str(self.vault / 'beyin.py'), 'hook-reconcile', '--force'],
-                                    env=self.env, capture_output=True, text=True, timeout=30)
+                                    env=self.env, capture_output=True, text=True, timeout=120)
             self.assertEqual(result.returncode, 0, result.stderr)
             return json.loads(result.stdout)
         first = reconcile()
@@ -233,7 +233,7 @@ class HookReconcileTest(unittest.TestCase):
             self.skipTest('symlink unavailable')
         raw = outside.read_bytes()
         result = subprocess.run([sys.executable, str(self.vault / 'beyin.py'), 'hook-reconcile', '--force'],
-                                env=self.env, capture_output=True, text=True, timeout=30)
+                                env=self.env, capture_output=True, text=True, timeout=120)
         self.assertNotEqual(result.returncode, 0)
         self.assertTrue(path.is_symlink())
         self.assertEqual(outside.read_bytes(), raw)
@@ -246,7 +246,7 @@ class HookReconcileTest(unittest.TestCase):
         data['hooks']['SessionStart'][0]['hooks'][0]['command'] = stale_win if os.name == 'nt' else stale_posix
         path.write_text(json.dumps(data), encoding='utf-8')
         result = subprocess.run([sys.executable, str(INSTALLER), '--vault', str(self.vault), '--reconcile-hooks'],
-                                env=self.env, capture_output=True, text=True, timeout=30)
+                                env=self.env, capture_output=True, text=True, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
         command = json.loads(path.read_text(encoding='utf-8'))['hooks']['SessionStart'][0]['hooks'][0]['command']
         self.assertIn(str(self.state.resolve()), decoded_command(command))
@@ -262,7 +262,7 @@ class HookReconcileTest(unittest.TestCase):
 
         # Reconcile hooks
         res_recon = subprocess.run([sys.executable, str(self.vault / 'beyin.py'), 'hook-reconcile'],
-                                   env=self.env, capture_output=True, text=True, timeout=30)
+                                   env=self.env, capture_output=True, text=True, timeout=120)
         self.assertEqual(res_recon.returncode, 0, res_recon.stderr)
         self.assertEqual(json.loads(res_recon.stdout)['status'], 'reconciled')
 
@@ -274,7 +274,7 @@ class HookReconcileTest(unittest.TestCase):
         # Uninstall must succeed without "managed file changed" conflict
         res_uninst = subprocess.run([sys.executable, str(INSTALLER), '--vault', str(self.vault),
                                      '--state', str(self.state), '--uninstall'],
-                                    env=self.env, capture_output=True, text=True, timeout=30)
+                                    env=self.env, capture_output=True, text=True, timeout=120)
         self.assertEqual(res_uninst.returncode, 0, res_uninst.stderr)
         self.assertEqual(json.loads(res_uninst.stdout)['status'], 'uninstalled')
 
@@ -288,9 +288,9 @@ class HookReconcileTest(unittest.TestCase):
         data = json.loads(path.read_text())
         data['user_setting'] = 'preserve me'
         path.write_text(json.dumps(data))
-        res = subprocess.run([sys.executable, str(self.vault / 'beyin.py'), 'hook-reconcile'], env=self.env, capture_output=True, text=True, timeout=30)
+        res = subprocess.run([sys.executable, str(self.vault / 'beyin.py'), 'hook-reconcile'], env=self.env, capture_output=True, text=True, timeout=120)
         self.assertEqual(res.returncode, 0, res.stderr)
-        uninstall = subprocess.run([sys.executable, str(INSTALLER), '--vault', str(self.vault), '--state', str(self.state), '--uninstall'], env=self.env, capture_output=True, text=True, timeout=30)
+        uninstall = subprocess.run([sys.executable, str(INSTALLER), '--vault', str(self.vault), '--state', str(self.state), '--uninstall'], env=self.env, capture_output=True, text=True, timeout=120)
         self.assertNotEqual(uninstall.returncode, 0)
         self.assertEqual(json.loads(path.read_text())['user_setting'], 'preserve me')
 

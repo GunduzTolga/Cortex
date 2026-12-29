@@ -30,7 +30,7 @@ class NoteCreateInvalidNameTest(unittest.TestCase):
 
     def command(self, *args, payload=None):
         return subprocess.run([sys.executable, str(self.vault / 'beyin.py'), *args, '--json'],
-                              cwd=self.vault, env=self.env, capture_output=True, timeout=60,
+                              cwd=self.vault, env=self.env, capture_output=True, timeout=120,
                               input=json.dumps(payload).encode('utf-8') if payload is not None else None)
 
     def succeeded(self, *args, payload=None):

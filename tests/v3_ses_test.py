@@ -5145,7 +5145,7 @@ class HelperModuleTest(unittest.TestCase):
             self.assertEqual(command[2:4], [str(path), '--scripts'])
             # Imported by the engine's own Python (no faster-whisper, no vosk), it must not fail.
             done = subprocess.run([sys.executable, '-c', 'import sys; sys.path.insert(0, sys.argv[1]); import isci', str(path.parent)],
-                                  capture_output=True, text=True, timeout=60)
+                                  capture_output=True, text=True, timeout=120)
             self.assertEqual(done.returncode, 0, done.stderr)
 
 

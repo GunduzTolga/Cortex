@@ -315,7 +315,7 @@ class IngestServerTest(unittest.TestCase):
     def test_cli_ingest_server_help(self):
         import subprocess
         proc = subprocess.run([sys.executable, str(ROOT / 'scripts/beyin_v3.py'), '--vault', str(self.vault),
-                               'ingest-server', '--help'], capture_output=True, text=True, check=True, env=inherited_env(), timeout=60)
+                               'ingest-server', '--help'], capture_output=True, text=True, check=True, env=inherited_env(), timeout=120)
         self.assertIn("--host", proc.stdout)
         self.assertIn("--port", proc.stdout)
         self.assertIn("--token", proc.stdout)

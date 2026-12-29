@@ -103,7 +103,7 @@ class HookInstallerTest(unittest.TestCase):
         result = subprocess.run([sys.executable, str(script or HOOK), '--vault', str(self.vault),
                                  '--state', str(self.state), '--harness', harness] + (extra or []),
                                 input=json.dumps(payload), text=True, encoding='utf-8', capture_output=True,
-                                cwd=self.vault, env=self.env, timeout=20)
+                                cwd=self.vault, env=self.env, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = [line for line in result.stdout.splitlines() if line.strip()]
         self.assertEqual(len(lines), 1, 'Hook stdout must contain exactly one JSON response')
@@ -141,7 +141,7 @@ class HookInstallerTest(unittest.TestCase):
         self.assertTrue(INSTALLER.is_file(), 'Installer not implemented')
         result = subprocess.run([sys.executable, str(INSTALLER), '--vault', str(self.vault), '--state', str(self.state)] +
                                 (['--uninstall'] if uninstall else []), capture_output=True, text=True,
-                                encoding='utf-8', cwd=self.vault, env=self.env, timeout=30)
+                                encoding='utf-8', cwd=self.vault, env=self.env, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
         return result
 
@@ -224,7 +224,7 @@ class HookInstallerTest(unittest.TestCase):
         self.assertEqual((self.vault / '.claude/skills/sample/SKILL.md').read_text(encoding='utf-8'), 'claude edit')
         doctor = subprocess.run([sys.executable, str(ROOT / 'scripts/beyin_v3.py'), '--vault', str(self.vault),
                                  '--state', str(self.state), 'doctor'], capture_output=True, text=True,
-                                encoding='utf-8', cwd=self.vault, env=self.env, timeout=20)
+                                encoding='utf-8', cwd=self.vault, env=self.env, timeout=120)
         self.assertEqual(doctor.returncode, 0, doctor.stderr)
         report = json.loads(doctor.stdout)
         self.assertEqual(report['skill_conflicts'], ['sample'])
@@ -485,7 +485,7 @@ class HookInstallerTest(unittest.TestCase):
         self.assertEqual(self.invoke({}, 'claude', extra=['--drain-queue']),
                          {'processed': 0, 'failed': 0, 'pending': 0})
         doctor = subprocess.run([sys.executable, str(ROOT / 'scripts/beyin_v3.py'), '--vault', str(self.vault),
-                                 '--state', str(self.state), 'doctor'], capture_output=True, env=self.env, timeout=60)
+                                 '--state', str(self.state), 'doctor'], capture_output=True, env=self.env, timeout=120)
         self.assertEqual(doctor.returncode, 0, doctor.stderr.decode('utf-8', 'replace'))
         report = json.loads(doctor.stdout)
         self.assertEqual(report['quarantined_hook_events'], len(damaged))
@@ -587,7 +587,7 @@ class HookInstallerTest(unittest.TestCase):
         def raw(data):
             result = subprocess.run([sys.executable, str(HOOK), '--vault', str(self.vault), '--state', str(self.state),
                                      '--harness', 'claude'], input=data, capture_output=True, cwd=self.vault,
-                                    env=self.env, timeout=20)
+                                    env=self.env, timeout=120)
             self.assertEqual(result.returncode, 0, result.stderr)
             return json.loads(result.stdout)
 
@@ -611,7 +611,7 @@ class HookInstallerTest(unittest.TestCase):
         bom_data = b'\xef\xbb\xbf' + json.dumps(payload).encode('utf-8')
         result = subprocess.run([sys.executable, str(HOOK), '--vault', str(self.vault), '--state', str(self.state),
                                  '--harness', 'claude'], input=bom_data, capture_output=True, cwd=self.vault,
-                                env=self.env, timeout=20)
+                                env=self.env, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
         output = json.loads(result.stdout)
         self.assertIn('Nebula calibration owner', output['hookSpecificOutput']['additionalContext'])
@@ -853,7 +853,7 @@ class HookInstallerTest(unittest.TestCase):
             return subprocess.run([sys.executable, str(ROOT / 'scripts/beyin_v3.py'), '--vault', str(self.vault),
                                    '--state', str(self.state), 'note-create', '--file', '-'],
                                   input=json.dumps({'source': 'notes/' + name + '.md', 'text': '# Synthetic ' + name + '\n'}),
-                                  text=True, encoding='utf-8', capture_output=True, cwd=self.vault, env=env, timeout=60)
+                                  text=True, encoding='utf-8', capture_output=True, cwd=self.vault, env=env, timeout=120)
         self.lifecycle('UserPromptSubmit', 'bash-write', 'claude', prompt='not yaz')
         self.assertEqual(write('bash-write', 'bash-write').returncode, 0)
         self.assertEqual(self.lifecycle('Stop', 'bash-write', 'claude')['decision'], 'block')
@@ -956,7 +956,7 @@ class HookInstallerTest(unittest.TestCase):
     def doctor_report(self):
         doctor = subprocess.run([sys.executable, str(ROOT / 'scripts/beyin_v3.py'), '--vault', str(self.vault),
                                  '--state', str(self.state), 'doctor'], capture_output=True, text=True,
-                                encoding='utf-8', cwd=self.vault, env=self.env, timeout=30)
+                                encoding='utf-8', cwd=self.vault, env=self.env, timeout=120)
         self.assertEqual(doctor.returncode, 0, doctor.stderr)
         return json.loads(doctor.stdout)
 
@@ -1030,7 +1030,7 @@ class HookInstallerTest(unittest.TestCase):
             launcher = str(command).split(' -NoProfile ')[0]
             probe = subprocess.run([bash, '-lc', launcher + " -NoProfile -NonInteractive -Command 'exit 0'"],
                                    text=True, encoding='utf-8', capture_output=True,
-                                   cwd=self.vault, env=self.env, timeout=20)
+                                   cwd=self.vault, env=self.env, timeout=120)
             self.assertEqual(probe.returncode, 0, probe.stderr)
             # The whole encoded command, not only its launcher, must survive Git Bash (#204), as a plain
             # and as a login shell. Without PATHEXT Windows PowerShell does not run python.exe as a
@@ -1040,15 +1040,15 @@ class HookInstallerTest(unittest.TestCase):
             bash_env = dict(self.env, PATHEXT=os.environ.get('PATHEXT') or '.COM;.EXE;.BAT;.CMD')
             for flag in ('-c', '-lc'):
                 through_bash = subprocess.run([bash, flag, str(command)], input=payload, text=True, encoding='utf-8',
-                                              capture_output=True, cwd=self.vault, env=bash_env, timeout=30)
+                                              capture_output=True, cwd=self.vault, env=bash_env, timeout=120)
                 self.assertEqual(through_bash.returncode, 0, (flag, through_bash.stderr))
                 self.assertIn('Synthetic Reviewer',
                               json.loads(through_bash.stdout)['hookSpecificOutput']['additionalContext'], flag)
             result = subprocess.run(command, shell=True, input=payload, text=True, encoding='utf-8',
-                                    capture_output=True, cwd=self.vault, env=self.env, timeout=20)
+                                    capture_output=True, cwd=self.vault, env=self.env, timeout=120)
         else:
             result = subprocess.run(command, shell=isinstance(command, str), input=payload,
-                                    text=True, encoding='utf-8', capture_output=True, cwd=self.vault, env=self.env, timeout=20)
+                                    text=True, encoding='utf-8', capture_output=True, cwd=self.vault, env=self.env, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('Synthetic Reviewer', json.loads(result.stdout)['hookSpecificOutput']['additionalContext'])
         self.assertNotIn('pwsh', str(command).lower())
@@ -1083,7 +1083,7 @@ class HookInstallerTest(unittest.TestCase):
         unicode_state = self.root / 'runtime-ölçüm-🔭'
         result = subprocess.run([sys.executable, str(ROOT / 'scripts/beyin_v3.py'), '--vault', str(self.vault),
                                  '--state', str(unicode_state), 'init'], capture_output=True,
-                                cwd=self.vault, env=dict(self.env, PYTHONIOENCODING='cp1252'), timeout=20)
+                                cwd=self.vault, env=dict(self.env, PYTHONIOENCODING='cp1252'), timeout=120)
         self.assertEqual(result.returncode, 0, 'CLI must emit lossless JSON even with non-UTF8 redirected environment')
         payload = json.loads(result.stdout.decode('utf-8'))
         self.assertTrue(payload['initialized'])
@@ -1110,7 +1110,7 @@ class HookInstallerTest(unittest.TestCase):
         payload = {'event_id': 'unicode-stdin', 'summary': summary, 'refs': ['notes/task.md']}
         result = subprocess.run([sys.executable, str(ROOT / 'scripts/beyin_v3.py'), '--vault', str(self.vault),
                                  '--state', str(self.state), 'receipt'], input=json.dumps(payload, ensure_ascii=False).encode('utf-8'),
-                                capture_output=True, cwd=self.vault, env=dict(self.env, PYTHONIOENCODING='cp1252'), timeout=20)
+                                capture_output=True, cwd=self.vault, env=dict(self.env, PYTHONIOENCODING='cp1252'), timeout=120)
         self.assertEqual(result.returncode, 0)
         receipt = json.loads(result.stdout.decode('utf-8'))
         self.assertIn(summary, (self.vault / receipt['source']).read_text(encoding='utf-8'))
@@ -1122,7 +1122,7 @@ class HookInstallerTest(unittest.TestCase):
         bom_data = b'\xef\xbb\xbf' + json.dumps(payload, ensure_ascii=False).encode('utf-8')
         result = subprocess.run([sys.executable, str(ROOT / 'scripts/beyin_v3.py'), '--vault', str(self.vault),
                                  '--state', str(self.state), 'receipt'], input=bom_data,
-                                capture_output=True, cwd=self.vault, env=self.env, timeout=20)
+                                capture_output=True, cwd=self.vault, env=self.env, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
         receipt = json.loads(result.stdout.decode('utf-8'))
         self.assertIn(summary, (self.vault / receipt['source']).read_text(encoding='utf-8'))

@@ -913,7 +913,7 @@ class StandaloneCopyTest(unittest.TestCase):
                     'print(y.png_info(b"") is None, y.clipboard_image("bir not", {}) is None, '
                     'os.name == "nt" or y.clipboard_image("", {}) is None)')
             result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, encoding='utf-8',
-                                    cwd=folder, env=inherited_env(PYTHONPATH=folder, PYTHONDONTWRITEBYTECODE='1'), timeout=60)
+                                    cwd=folder, env=inherited_env(PYTHONPATH=folder, PYTHONDONTWRITEBYTECODE='1'), timeout=120)
         self.assertEqual((result.returncode, result.stdout.strip()), (0, 'True True True'), result.stderr)
 
 

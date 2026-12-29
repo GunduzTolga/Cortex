@@ -1,5 +1,6 @@
 """What `release.yml` publishes by itself once a version is merged (scripts/release_gate.py): every Windows and Linux job
 passed; a macOS one passed, or GitHub had no machine for it. The runs are as GitHub's API listed them on 26 December."""
+import ast
 import importlib.util
 import json
 from pathlib import Path
@@ -56,6 +57,18 @@ class ReleaseGateTest(unittest.TestCase):
         bad = ask(run(windows_3_13={'conclusion': 'failure'}))
         self.assertEqual(bad.returncode, 1)
         self.assertIn('verify (windows-latest, 3.13): failure', bad.stderr)
+
+    def test_a_program_a_test_starts_is_given_time_on_a_busy_machine(self):
+        # 1.0.91 was not published for it: PowerShell took more than 20 seconds to start on one of GitHub's machines. The
+        # limit is there for a program that hangs; how fast something is, is measured where it matters.
+        short = []
+        for file in sorted((ROOT / 'tests').glob('v3_*.py')):
+            for call in ast.walk(ast.parse(file.read_text(encoding='utf-8'))):
+                if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr in (
+                        'run', 'check_output', 'check_call', 'communicate', 'wait'):
+                    short += [f'{file.name}:{call.lineno}' for one in call.keywords if one.arg == 'timeout'
+                              and isinstance(one.value, ast.Constant) and type(one.value.value) in (int, float) and one.value.value < 120]
+        self.assertEqual(short, [])
 
     def test_every_version_has_its_line_in_the_history(self):
         # README's own table stood at 1.0.81 while 1.0.88 was out: nothing noticed.

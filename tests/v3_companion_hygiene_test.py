@@ -145,7 +145,7 @@ class HygieneCliTest(unittest.TestCase):
         result = subprocess.run([sys.executable, str(ROOT / script), *map(str, prefix + list(args))],
                                 input=json.dumps(payload) if payload is not None else None,
                                 capture_output=True, text=True, encoding='utf-8', env=self.env,
-                                cwd=self.vault, timeout=60)
+                                cwd=self.vault, timeout=120)
         if ok:
             self.assertEqual(result.returncode, 0, result.stderr)
             return json.loads(result.stdout)

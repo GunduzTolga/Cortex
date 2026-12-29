@@ -228,7 +228,7 @@ class YakalaWindowsShortcutTest(unittest.TestCase):
             import base64
             out = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-EncodedCommand',
                                   base64.b64encode(script.encode('utf-16le')).decode()],
-                                 capture_output=True, timeout=60, check=True).stdout.decode('utf-8')
+                                 capture_output=True, timeout=120, check=True).stdout.decode('utf-8')
             raw = link.read_bytes()
         data = json.loads(out)
         self.assertEqual(Path(data['path']), target)

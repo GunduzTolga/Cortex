@@ -40,7 +40,7 @@ class BridgeRootRefusalTest(unittest.TestCase):
         command = [sys.executable, str(SCRIPTS / 'beyin_v3_bridge.py'), '--vault', str(self.vault),
                    '--state', str(self.state), '--harness', 'claude', '--project-root', str(root), *extra]
         return subprocess.run(command, input=json.dumps(payload or {}), text=True, encoding='utf-8',
-                              capture_output=True, env=self.env, cwd=self.project, timeout=30)
+                              capture_output=True, env=self.env, cwd=self.project, timeout=120)
 
     def test_helper_reasons(self):
         self.assertIsNone(bridge.refused_root(self.project, self.vault, home=self.home))

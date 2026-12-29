@@ -86,7 +86,7 @@ def isolated_env(home):
 def run_python(script, args, cwd, env, payload=None):
     return subprocess.run([sys.executable, str(script), *map(str, args)], cwd=cwd, env=env,
                           input=json.dumps(payload).encode('utf-8') if payload is not None else None,
-                          capture_output=True, timeout=60)
+                          capture_output=True, timeout=120)
 
 
 def install(vault, state, env):

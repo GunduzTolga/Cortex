@@ -725,7 +725,7 @@ class HookTest(unittest.TestCase):
 
             def run():
                 result = subprocess.run([sys.executable, str(wrapper), str(SCRIPTS), str(SCRIPTS / 'beyin_v3_hook.py'),
-                                         str(vault), str(state)], capture_output=True, timeout=60, env=env)
+                                         str(vault), str(state)], capture_output=True, timeout=120, env=env)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 return json.loads(result.stdout.decode('utf-8').split('REPORT:', 1)[1])
             client.set_mode(state.resolve(), 'shadow', provider='laya', enable=['auto_context'],

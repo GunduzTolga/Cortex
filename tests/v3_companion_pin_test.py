@@ -193,7 +193,7 @@ class InstalledPinTest(unittest.TestCase):
         result = subprocess.run([sys.executable, str(script), *map(str, args)],
                                 input=json.dumps(payload) if payload is not None else None,
                                 capture_output=True, text=True, encoding='utf-8', env=self.env,
-                                cwd=self.vault, timeout=60)
+                                cwd=self.vault, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 

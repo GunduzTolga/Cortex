@@ -142,7 +142,7 @@ class ReceiptLineEndingsTest(unittest.TestCase):
         env["PATH"] = str(Path(shutil.which("git")).parent) + os.pathsep + env["PATH"]
         done = subprocess.run([sys.executable, str(ROOT / "scripts/beyin_v3.py"), "--vault", str(self.vault),
                                "--state", str(state), "doctor"], capture_output=True, text=True,
-                              encoding="utf-8", env=env, cwd=str(self.base), timeout=60)
+                              encoding="utf-8", env=env, cwd=str(self.base), timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
 

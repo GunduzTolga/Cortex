@@ -51,7 +51,7 @@ class HookClockTest(unittest.TestCase):
         result = subprocess.run([sys.executable, str(SCRIPTS / script), '--vault', str(self.vault),
                                  '--state', str(self.state), '--harness', harness, *extra],
                                 input=json.dumps(payload), text=True, encoding='utf-8', capture_output=True,
-                                cwd=cwd or self.vault, env=self.env, timeout=30)
+                                cwd=cwd or self.vault, env=self.env, timeout=120)
         after = datetime.now().astimezone()
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)['hookSpecificOutput']['additionalContext'], before, after

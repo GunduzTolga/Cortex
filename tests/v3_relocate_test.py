@@ -89,7 +89,7 @@ class RelocateTest(unittest.TestCase):
         if os.name != 'nt':
             # The stale hook fails, and says so, but never with the blocking 2 (C3).
             stale = subprocess.run(self.hook(moved), shell=True, input='{}', capture_output=True, text=True,
-                                   env=self.env, timeout=60)
+                                   env=self.env, timeout=120)
             self.assertEqual(stale.returncode, 1, stale.stderr)
         report = self.relocate(moved)
         self.assertEqual(report['status'], 'relocated')
@@ -113,7 +113,7 @@ class RelocateTest(unittest.TestCase):
         if os.name != 'nt':
             context = subprocess.run(self.hook(moved, 'SessionStart'), shell=True, capture_output=True, text=True,
                                      input=json.dumps({'session_id': 'tasindi', 'hook_event_name': 'SessionStart',
-                                                       'cwd': str(moved)}), env=self.env, timeout=60)
+                                                       'cwd': str(moved)}), env=self.env, timeout=120)
             self.assertEqual(context.returncode, 0, context.stderr)
             self.assertNotIn('sync failed', context.stdout)
 

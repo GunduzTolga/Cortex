@@ -506,11 +506,11 @@ class PynInstalledEntryTest(unittest.TestCase):
             env['PATH'] = str(bin_dir) + os.pathsep + env.get('PATH', '')
 
             listed = subprocess.run([sys.executable, str(vault / 'beyin.py'), 'pyn', 'liste'], capture_output=True,
-                                    text=True, encoding='utf-8', env=env, cwd=root, timeout=60)
+                                    text=True, encoding='utf-8', env=env, cwd=root, timeout=120)
             self.assertEqual(listed.returncode, 0, listed.stderr)
             self.assertIn('claude', [o['id'] for o in json.loads(listed.stdout)['secenekler']])
             ran = subprocess.run([sys.executable, str(vault / 'beyin.py'), 'pyn', 'claude', '--continue', '--json'],
-                                 capture_output=True, text=True, encoding='utf-8', env=env, cwd=root, timeout=60)
+                                 capture_output=True, text=True, encoding='utf-8', env=env, cwd=root, timeout=120)
             self.assertEqual(ran.returncode, 0, ran.stderr)
             call = json.loads(record.read_text(encoding='utf-8'))
             self.assertEqual(Path(call['cwd']).resolve(), vault.resolve())  # started inside the vault

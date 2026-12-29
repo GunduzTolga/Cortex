@@ -116,7 +116,7 @@ class ClosedTasksTest(unittest.TestCase):
             result = subprocess.run([sys.executable, str(ROOT / 'scripts/beyin_v3.py'), '--vault', str(self.vault),
                                      '--state', str(state), 'task-create', '--file', '-'],
                                     input=json.dumps(record), capture_output=True, text=True, encoding='utf-8',
-                                    env=env, timeout=60)
+                                    env=env, timeout=120)
             self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((self.vault / 'tasks/alt/bitti.md').read_text(encoding='utf-8').startswith('---\n{'))
         now = time.time()
@@ -379,7 +379,7 @@ class SettingsAndDoctorTest(unittest.TestCase):
     def doctor(self):
         result = subprocess.run([sys.executable, str(ROOT / 'scripts/beyin_v3.py'), '--vault', str(self.vault),
                                  '--state', str(self.state), 'doctor'], capture_output=True, text=True,
-                                encoding='utf-8', env=inherited_env(BEYIN_V3_NO_SPAWN='1'), timeout=60)
+                                encoding='utf-8', env=inherited_env(BEYIN_V3_NO_SPAWN='1'), timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
@@ -430,7 +430,7 @@ class InboxReportTest(unittest.TestCase):
     def cli(self, *args):
         result = subprocess.run([sys.executable, str(ROOT / 'scripts/beyin_v3.py'), '--vault', str(self.vault),
                                  '--state', str(self.state), *args], capture_output=True, text=True,
-                                encoding='utf-8', env=inherited_env(BEYIN_V3_NO_SPAWN='1'), timeout=60)
+                                encoding='utf-8', env=inherited_env(BEYIN_V3_NO_SPAWN='1'), timeout=120)
         return result
 
     def test_counts_waiting_notes_and_marks_folders_over_a_threshold(self):

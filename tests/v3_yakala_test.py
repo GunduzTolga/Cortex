@@ -363,7 +363,7 @@ class YakalaUnitTest(unittest.TestCase):
             time.sleep(0.05)
         if not info().get('kisayol_calisiyor'):
             self.skipTest('the test hotkey is held elsewhere on this machine')
-        twin = subprocess.run([sys.executable, '-c', code], timeout=60, env=hidden)
+        twin = subprocess.run([sys.executable, '-c', code], timeout=120, env=hidden)
         self.assertEqual(twin.returncode, 0)  # one listener per user: the second steps aside
         user32 = ctypes.windll.user32
         user32.PostThreadMessageW.argtypes = [ctypes.c_ulong, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
@@ -388,7 +388,7 @@ class YakalaUnitTest(unittest.TestCase):
         kernel32.CloseHandle(event)
         self.assertTrue(yakala.stop_windows_listener(stop_name=names[1], mutex_name=names[0], wait=10))
         self.assertFalse(yakala.open_windows_listener(open_name=names[2]), 'no listener: the window opens by itself')
-        self.assertEqual(listener.wait(timeout=10), 0)
+        self.assertEqual(listener.wait(timeout=120), 0)
 
     @unittest.skipUnless(sys.platform == 'win32', 'Windows resident listener')
     def test_windows_listener_survives_a_window_that_fails_to_open(self):
@@ -434,7 +434,7 @@ class YakalaUnitTest(unittest.TestCase):
         self.assertTrue(yakala.open_windows_listener(open_name=names[2]))
         self.assertTrue(wait_for(lambda: info().get('son_pencere', 0) >= asked), 'the next request still opens a window')
         self.assertTrue(yakala.stop_windows_listener(stop_name=names[1], mutex_name=names[0], wait=10))
-        self.assertEqual(listener.wait(timeout=10), 0)
+        self.assertEqual(listener.wait(timeout=120), 0)
 
     def test_vtt_text(self):
         raw = ('WEBVTT\nKind: captions\n\n00:00:00.000 --> 00:00:02.000\nmerhaba <c>dunya</c>\n\n'
@@ -734,7 +734,7 @@ class YakalaInstalledTest(unittest.TestCase):
 
     def entry(self, *args):
         result = subprocess.run([sys.executable, str(self.vault / 'beyin.py'), 'yakala', *args], capture_output=True,
-                                text=True, encoding='utf-8', env=self.env, cwd=self.vault, timeout=60)
+                                text=True, encoding='utf-8', env=self.env, cwd=self.vault, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
@@ -743,7 +743,7 @@ class YakalaInstalledTest(unittest.TestCase):
         result = subprocess.run([sys.executable, str(self.vault / '.claude/scripts/beyin_v3_hook.py'), '--vault',
                                  str(self.vault), '--state', str(self.state), '--harness', 'claude'],
                                 input=json.dumps(payload), capture_output=True, text=True, encoding='utf-8',
-                                env=self.env, cwd=self.vault, timeout=60)
+                                env=self.env, cwd=self.vault, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 

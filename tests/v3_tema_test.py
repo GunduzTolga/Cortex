@@ -210,7 +210,7 @@ class TemaInstalledEntryTest(unittest.TestCase):
 
             def entry(*args):
                 result = subprocess.run([sys.executable, str(vault / 'beyin.py'), 'tema', *args], capture_output=True,
-                                        text=True, encoding='utf-8', env=env, cwd=vault, timeout=60)
+                                        text=True, encoding='utf-8', env=env, cwd=vault, timeout=120)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 return json.loads(result.stdout)  # piped output is machine-readable
 

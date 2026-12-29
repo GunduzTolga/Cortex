@@ -107,7 +107,7 @@ class BackgroundWindowTest(unittest.TestCase):
                 output = self.root / (kind + '.json')
                 process = subprocess.Popen([sys.executable, str(worker), str(probe), str(output)],
                                            env=self.env, **options)
-                self.assertEqual(process.wait(timeout=30), 0)
+                self.assertEqual(process.wait(timeout=120), 0)
                 self.assertFalse(json.loads(output.read_text()))
                 self.assertFalse(json.loads(Path(str(output) + '.worker').read_text()))
 

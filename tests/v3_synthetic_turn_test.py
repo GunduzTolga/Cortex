@@ -114,7 +114,7 @@ class SyntheticTurnCheckpointTest(unittest.TestCase):
     def run_python(self, script, args, payload=None, cwd=None):
         return subprocess.run([sys.executable, str(script), *map(str, args)], cwd=cwd or self.vault, env=self.env,
                               input=json.dumps(payload) if payload is not None else None, text=True,
-                              encoding='utf-8', capture_output=True, timeout=60)
+                              encoding='utf-8', capture_output=True, timeout=120)
 
     def cli(self, *args):
         result = self.run_python(self.vault / 'beyin.py', args)

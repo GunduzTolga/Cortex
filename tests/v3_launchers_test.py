@@ -29,7 +29,7 @@ class LauncherTest(unittest.TestCase):
             launcher = next(vault / name for name in plans if name.endswith(suffix))
             cmd = subprocess.list2cmdline([str(launcher)]) if os.name == 'nt' else ['/bin/sh', str(launcher)]
             result = subprocess.run(cmd, shell=os.name == 'nt', cwd=temp, stdin=subprocess.DEVNULL,
-                                    capture_output=True, timeout=10)
+                                    capture_output=True, timeout=120)
             self.assertEqual(result.returncode, 23, 'Launcher must not mask updater failures')
             self.assertEqual(json.loads((vault / 'invoked.json').read_text()), ['update'])
             if sys.platform.startswith('linux'):

@@ -154,7 +154,7 @@ class InstalledSettingsTest(unittest.TestCase):
         self.assertFalse(any(item.get('reason') == 'unreadable' for item in before.get('stale', [])), before)
         # Without --state the installer takes the state from the pin, BOM and all.
         done = subprocess.run([sys.executable, str(INSTALLER), '--vault', str(moved), '--reconcile-hooks'],
-                              env=self.env, capture_output=True, text=True, encoding='utf-8', timeout=60)
+                              env=self.env, capture_output=True, text=True, encoding='utf-8', timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr)
         result = json.loads(done.stdout)
         self.assertEqual(result['status'], 'reconciled')
