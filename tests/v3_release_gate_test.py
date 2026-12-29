@@ -57,6 +57,14 @@ class ReleaseGateTest(unittest.TestCase):
         self.assertEqual(bad.returncode, 1)
         self.assertIn('verify (windows-latest, 3.13): failure', bad.stderr)
 
+    def test_every_version_has_its_line_in_the_history(self):
+        # README's own table stood at 1.0.81 while 1.0.88 was out: nothing noticed.
+        folder = ROOT / 'docs/v3/releases'
+        listed = re.findall(r'(?m)^\| \[(1\.0\.\d+)\]\(\1\.md\)', (folder / 'README.md').read_text(encoding='utf-8'))
+        self.assertEqual(listed, sorted(set(listed), key=lambda one: -int(one.split('.')[2])), 'newest first, each once')
+        written = {file.stem for file in folder.glob('1.0.*.md')} | {(ROOT / 'VERSION').read_text(encoding='utf-8').strip()}
+        self.assertEqual(written - set(listed), set())
+
     def test_the_workflow_verifies_what_the_gate_asks_for_and_publishes_behind_it(self):
         text = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
         job = {name: body for name, body in re.findall(r'^  (\w+):\n((?:    .*\n|\s*\n|  #.*\n)+)', text[text.index('\njobs:\n'):], re.M)}

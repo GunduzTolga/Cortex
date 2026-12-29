@@ -350,7 +350,11 @@ export async function runTool(call: ToolCall, tools: VaultTools): Promise<string
       const wrong = checkText(text, title);
       if (wrong) return JSON.stringify({ error: wrong });
       if (!(await tools.confirm(title, text, 'note'))) return JSON.stringify({ error: 'the user declined this write' });
-      return JSON.stringify({ path: await tools.capture(title, text) });
+      try {
+        return JSON.stringify({ path: await tools.capture(title, text) });
+      } catch (err) {
+        return githubRefusal(err);
+      }
     }
     default:
       return JSON.stringify({ error: 'unknown tool' });

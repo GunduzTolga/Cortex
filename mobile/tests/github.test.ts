@@ -96,3 +96,57 @@ test('a file is written over the version it was read at; one changed meanwhile i
   assert.equal(await updateFile('me/Kasa', 'main', 'tasks/iş 1.md', 'eski', 'ş', 'Telefon'), null);
   assert.deepEqual(sent[0], { method: 'PUT', path: '/repos/me/Kasa/contents/tasks/i%C5%9F%201.md', body: { message: 'Telefon', content: 'xZ8=', branch: 'main', sha: 'simdiki' } });
 });
+
+/** Signed in with a token that has already run out; `renew` answers each ask for a new one. */
+async function signedInLongAgo(renew: (refresh: string) => Promise<Record<string, unknown>> | Record<string, unknown>): Promise<string[]> {
+  const pending = code();
+  await rememberPendingSignIn(pending);
+  answers({ access_token: 'eski', expires_in: 1, refresh_token: 'r1' });
+  assert.equal(await checkSignIn(pending), 'done');
+  const asked: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/login/oauth/access_token')) {
+      const refresh = new URLSearchParams(String(init?.body)).get('refresh_token') ?? '';
+      asked.push(refresh);
+      return new Response(JSON.stringify(await renew(refresh)), { status: 200 });
+    }
+    asked.push(String((init?.headers as Record<string, string>).Authorization));
+    return new Response(JSON.stringify({ installations: [] }), { status: 200 });
+  }) as typeof fetch;
+  return asked;
+}
+
+test('two screens asking at once renew the sign-in once, and nobody is signed out', async () => {
+  const used = new Set<string>();
+  const asked = await signedInLongAgo(async (refresh) => {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    if (used.has(refresh)) return { error: 'bad_refresh_token' };
+    used.add(refresh);
+    return { access_token: 'yeni', expires_in: 28800, refresh_token: 'r2' };
+  });
+  await Promise.all([listRepos(), listRepos(), listRepos()]);
+  assert.deepEqual(asked, ['r1', 'Bearer yeni', 'Bearer yeni', 'Bearer yeni']);
+  assert.equal(await signedIn(), true);
+  await listRepos();
+  assert.equal(asked.filter((one) => one.startsWith('r')).length, 1, 'the new one is kept');
+});
+
+test('GitHub being busy does not sign the person out; a refused refresh token does', async () => {
+  let answer: Record<string, unknown> = { error: 'slow_down' };
+  await signedInLongAgo(() => answer);
+  await assert.rejects(listRepos(), /şu an yenilenemedi/);
+  assert.equal(await signedIn(), true);
+  answer = { error: 'bad_refresh_token' };
+  await assert.rejects(listRepos(), /yeniden giriş yap/);
+  assert.equal(await signedIn(), false);
+});
+
+test('signed out while GitHub was asked: it stays so', async () => {
+  await signedInLongAgo(async () => {
+    await signOut();
+    return { access_token: 'yeni', expires_in: 28800, refresh_token: 'r2' };
+  });
+  await listRepos();
+  assert.equal(await signedIn(), false);
+});

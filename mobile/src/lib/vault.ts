@@ -74,7 +74,7 @@ export async function syncVault(repo: string, branch: string, progress: (step: S
   const previous = state?.repo === repo ? state : await loadVault(repo);
   const notes: Record<string, Kept> = { ...(previous?.notes ?? {}) };
   const listed = await tree(repo, branch);
-  const { fetch, drop } = plan(notes, listed.files);
+  const { fetch, drop } = plan(notes, listed.files, !listed.truncated);
   for (const path of drop) {
     delete notes[path];
     texts.delete(path);

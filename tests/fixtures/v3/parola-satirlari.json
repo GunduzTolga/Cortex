@@ -1,0 +1,124 @@
+{
+ "_": "Motor (beyin_v3_secrets.py) ve telefon (mobile/src/lib/secretLabels.ts) bu satırlarla birlikte sınanır. Hepsi uydurma.",
+ "gizlenir": [
+  [
+   "şifre: Kedi2024x",
+   "Kedi2024x"
+  ],
+  [
+   "Şifre: Kedi2024x",
+   "Kedi2024x"
+  ],
+  [
+   "ŞİFRE: Kedi2024x",
+   "Kedi2024x"
+  ],
+  [
+   "sifre = Kedi2024x",
+   "Kedi2024x"
+  ],
+  [
+   "Parola : Kedi-2024!",
+   "Kedi-2024!"
+  ],
+  [
+   "parola: fenerbahcem",
+   "fenerbahcem"
+  ],
+  [
+   "Wi-Fi şifresi: Kedi2024x",
+   "Kedi2024x"
+  ],
+  [
+   "**Şifre:** Kedi2024x",
+   "Kedi2024x"
+  ],
+  [
+   "**Parola**: Kedi2024x",
+   "Kedi2024x"
+  ],
+  [
+   "- `password`: `Kedi2024x`",
+   "Kedi2024x"
+  ],
+  [
+   "PASSWORD=Kedi2024x",
+   "Kedi2024x"
+  ],
+  [
+   "export DB_PASSWORD=\"Kedi2024x\"",
+   "Kedi2024x"
+  ],
+  [
+   "DbPassword: Kedi2024x",
+   "Kedi2024x"
+  ],
+  [
+   "dbPassword=Kedi2024x;Server=ev",
+   "Kedi2024x"
+  ],
+  [
+   "API anahtarı: Kedi2024xYz",
+   "Kedi2024xYz"
+  ],
+  [
+   "api_key: Kedi2024xYz",
+   "Kedi2024xYz"
+  ],
+  [
+   "access_token=Kedi2024xYz",
+   "Kedi2024xYz"
+  ],
+  [
+   "Şifre (misafir): Kedi2024x",
+   "Kedi2024x"
+  ],
+  [
+   "şifre:: Kedi2024x",
+   "Kedi2024x"
+  ],
+  [
+   "Kullanıcı adı / şifre: ahmet / Kedi2024x",
+   "Kedi2024x"
+  ],
+  [
+   "| Wi-Fi şifresi | Kedi2024x |",
+   "Kedi2024x"
+  ],
+  [
+   "| **şifre** | `Kedi2024x` |",
+   "Kedi2024x"
+  ],
+  [
+   "## Şifre\n\nKedi2024x",
+   "Kedi2024x"
+  ],
+  [
+   "## Modem şifresi\nKedi2024x\nsonra",
+   "Kedi2024x"
+  ],
+  [
+   "**Parola**\nKedi2024x",
+   "Kedi2024x"
+  ]
+ ],
+ "kalir": [
+  "Şifreler listesi: ayrı dosyada",
+  "parolasız giriş: açıldı artık",
+  "**API key:** Settings sayfasından",
+  "- `password`: zorunlu alan",
+  "token sayısı: 12500000",
+  "Toplam token: 12.500.000",
+  "password = settings.DB_PASSWORD",
+  "token = os.getenv('TOKEN')",
+  "password: <buraya yaz>",
+  "şifre: yok",
+  "| password | varchar(255) |",
+  "| Şifre | değiştirilecek |",
+  "## Şifre\n\nKasadaki kartta duruyor.",
+  "## Şifre\n\nnotes/parolalar2.md",
+  "Şifreyi yarın değiştir: unutma",
+  "maxTokens: 12000000",
+  "Kahve: 250 gram, akşam 19.00"
+ ]
+}

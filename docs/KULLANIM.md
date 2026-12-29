@@ -320,10 +320,10 @@ Neler gelir:
 Aynı kasayı birkaç bilgisayarda ve telefonda kullanıyorsan, masaüstü uygulaması onu bağlı olduğu git deposuyla (örneğin GitHub'daki özel bir depo) eşitler. Arada sunucu gerekmez: her cihaz depoyla kendisi konuşur, biri kapalıyken öbürleri çalışır. Kasa bunun için o deponun bir kopyası olmalı ve Git gerekir. Windows'ta Git kurulu değilse Cortex kendi küçük Git'ini (MinGit, yaklaşık 40 MB; yalnız Cortex kullanır) indirir: **GitHub ile bağlan** bunu kendisi yapar, kendi bağladığın bir depoda **Ayarlar › Eşitleme**'deki **Git'i indir** düğmesine basarsın. macOS ve Linux'ta Git'i kendin kurarsın. O zaman **Ayarlar › Eşitleme**'de **Kasayı eşitle** anahtarı çıkar; varsayılan kapalıdır ve kapalıyken hiçbir şey bilgisayardan çıkmaz.
 
 - **Ne zaman:** uygulama açılınca, beş dakikada bir, kasada bir dosya değişince (yarım dakika sonra) ve uygulama kapanırken. **Şimdi eşitle** hemen yapar.
-- **Nasıl:** yeni satırlarda sır taraması, sonra commit, `pull --rebase`, push. Token, API anahtarı ya da parola bulunursa hiçbir şey gönderilmez; hangi dosyanın hangi satırı olduğu söylenir (sırrın kendisi değil). Bilerek yazılmış bir örnekse satıra `sir-tarama:izin` yaz.
+- **Nasıl:** yeni satırlarda sır taraması, sonra commit, `pull --rebase`, push. Token, API anahtarı ya da parola bulunursa hiçbir şey gönderilmez; hangi dosyanın hangi satırı olduğu söylenir (sırrın kendisi değil). Bilerek yazılmış bir örnekse satıra `sir-tarama:izin` yaz. Tek kelimelik, rakamsız parolalar gözden kaçabilir; kendi parolalarını durum klasöründeki `secret-patterns.txt` dosyasına (her satıra bir tane) yazarsan onlar her yerde yakalanır, dosya okunamıyorsa da hiçbir şey gönderilmez.
 - **Çakışma:** iki yerde aynı notun aynı yeri değiştiyse eşitleme geri çekilir; hiçbir şeyin üstüne yazılmaz ve bildirim gelir. Pyn'e "kasa çakışmasını çöz" demek yeter.
 - **İnternet yokken** notlar burada kalır, bağlanınca gider.
-- **Telefonda:** görevler bitirilir, ertelenir ve iptal edilir, hızlı not eklenir. Not metinleri bilgisayarda düzenlenir.
+- **Telefonda:** görevler bitirilir, ertelenir ve iptal edilir, hızlı not eklenir. Not doğrudan GitHub'a gittiği için içindeki parola ve anahtarların yerine `[REDACTED]` yazılır. Not metinleri bilgisayarda düzenlenir.
 - Hangi dosyaların eşitlenip hangilerinin her makinede ayrı kaldığı: [Birden çok makine](v3/MULTI-MACHINE.md).
 
 ## Günlük işler

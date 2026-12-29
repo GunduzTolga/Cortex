@@ -26,6 +26,8 @@ test('fetches the new and changed notes, drops the gone ones', () => {
     ['b.md', 'new.md'],
   );
   assert.deepEqual(result.drop, ['gone.md']);
+  const cut = plan(kept, [entry('a.md', '1'), entry('new.md', '4')], false);
+  assert.deepEqual([cut.fetch.map((one) => one.path), cut.drop], [['new.md'], []], 'a list GitHub cut short does not say what is gone');
 });
 
 test('notes an earlier version read are read again: a private one goes, a title is found, a missing text is fetched anew', async () => {
