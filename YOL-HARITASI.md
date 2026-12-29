@@ -68,6 +68,10 @@ Durum: sürüyor
 - [x] Commit atılıp yol haritası unutulunca oturum sonunda bir kez hatırlatma (2026-12-28)
 - [ ] Çıkarılan yol haritasını gerçek bir projede ve gerçek modelle deneme (bekliyor: Windows'ta deneme)
 
+## 12. Uyarısız kurulum
+- [ ] Microsoft Store paketi denemesi: kapalı kutuda hafıza, Python ve Claude bağlantısı çalışıyor mu
+- [ ] tolgagunduz.com'da Cortex sayfası ve indirme düğmesi
+
 ## Sonra
 - [ ] Toplantı başlayınca kendiliğinden önermek
 - [ ] Sesle yazmada kasadaki özel adları tanımak
