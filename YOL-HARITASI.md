@@ -28,7 +28,6 @@ Durum: sürüyor
 
 ## 4. Yayın
 - [x] 1.0.68'den sonraki sürümleri yayımla: 1.0.81 kendiliğinden çıktı (2026-12-26)
-- [ ] Windows kurulum dosyasının imzası (bekliyor: sertifika kararı)
 - [ ] Telefon uygulamasının imza sırları (bekliyor: GitHub'a eklenmesi)
 
 ## 5. Kurulum ve ses, 1.0.80
@@ -68,11 +67,9 @@ Durum: sürüyor
 - [x] Commit atılıp yol haritası unutulunca oturum sonunda bir kez hatırlatma (2026-12-28)
 - [ ] Çıkarılan yol haritasını gerçek bir projede ve gerçek modelle deneme (bekliyor: Windows'ta deneme)
 
-## 12. Uyarısız kurulum
-- [ ] Microsoft Store paketi denemesi: kapalı kutuda hafıza, Python ve Claude bağlantısı çalışıyor mu
-- [ ] tolgagunduz.com'da Cortex sayfası ve indirme düğmesi
-
 ## Sonra
+- [ ] Uyarısız kurulum: Microsoft Store paketi (ilk deneme çalıştı, 2026-12-29; ayrıntısı desktop/README.md, İmza)
+- [ ] tolgagunduz.com'da Cortex sayfası ve indirme düğmesi
 - [ ] Toplantı başlayınca kendiliğinden önermek
 - [ ] Sesle yazmada kasadaki özel adları tanımak
 - [ ] "Pyn, not al" sözünü de kendi sesinle öğretmek

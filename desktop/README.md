@@ -143,10 +143,16 @@ scripts/    derleme, geliştirme, test ve e2e betikleri
 
 - **Neden uyarı çıkıyor:** kurulum dosyası şimdilik imzasız. İnternetten indirilen imzasız bir dosyayı Windows SmartScreen "Windows bilgisayarınızı korudu" diye durdurur: **Ek bilgi → Yine de çalıştır**.
 - **Kendi bilgisayarında:** derlediğin dosyayı doğrudan `desktop\release\` klasöründen çalıştırırsan bu uyarı çıkmaz, çünkü dosya indirilmemiştir.
-- **Herkes için kaldırmanın tek yolu**, güvenilir bir sertifika yetkilisinden alınan kod imzalama sertifikasıdır. Seçenekler ve koşullar değişebilir; almadan önce bakılmalı:
-  - Azure Trusted Signing: en ucuzu ve SmartScreen güvenini hızlı kazanır, ama bireysel geliştiricileri yalnız bazı ülkelerde kabul ediyor.
-  - OV sertifika (Certum gibi; açık kaynak geliştiricilere ucuz bir türü var): SmartScreen ilk zamanlarda yine uyarabilir, dosya indirildikçe güven oluşur.
-  - EV sertifika: pahalı, donanım anahtarı ister.
+- **Uygulamanın kendi güncellemesinde** bu uyarı beklenmez: dosyayı tarayıcı değil Cortex indirir.
+- **Kalıcı ya da bir kez ödenen imza yok** (29 Aralık 2026'da bakıldı): bir kod imzalama sertifikası en çok 459 gün geçerli ve yenilenir. Hiçbiri uyarıyı hemen kaldırmaz; EV de 2024'ten beri buna dahil. Güven, aynı imzayla indirildikçe oluşur.
+  - **Microsoft Store:** bireysel kayıt ücretsiz (kimlik ve selfie ister), MSIX paketini Microsoft imzalar, uyarı çıkmaz. Aşağıda denendi.
+  - **Certum, açık kaynak sertifikası:** yılda yaklaşık 49 avro; ticari olmayan projeler için.
+  - **SignPath Foundation:** açık kaynak projelere ücretsiz; bilinen, kullanılan bir proje ister, ücretli lisansla satılanı almaz.
+  - **Azure Artifact Signing:** ayda yaklaşık 10 dolar; bireysel geliştirici yalnız ABD ve Kanada'dan.
+- **Microsoft Store denemesi (29 Aralık 2026, 1.0.87, GitHub'ın Windows makinesinde):** paket kuruluyor, açılıyor, kasayı ve motoru kuruyor; dışarıdan `beyin.py context` notu buluyor. Betiği ve iş akışı `a4f4ecb` commit'inde (`desktop/store/`). Karar ertelendi.
+  - Olağan pakette `%LOCALAPPDATA%` ve kayıt defteri uygulamaya özel: hafıza `Packages\…\LocalCache` altında durur ve uygulama kaldırılınca silinir, Windows'la başlama kaydı işlemez (`desktop:StartupTask` ister), indirilen araçları dışarıdakiler görmez.
+  - `unvirtualizedResources` yetkisiyle her şey bugünkü yerinde kalıyor; Store'a gönderirken bu yetkinin gerekçesi istenir.
+  - Geçilirse bakılacaklar: güncelleyici kapanmalı (`process.windowsStore`), EXE ile kurulmuş Cortex'le yan yana durmamalı.
 - **Sertifika alınınca:** `.pfx` dosyasını base64 yapıp deponun Secrets'ına `WIN_CSC_LINK`, parolasını `WIN_CSC_KEY_PASSWORD` olarak koy. desktop iş akışı kurulum dosyasını kendiliğinden imzalar. Python kurucusu uygulamanın içinde `.paket` olarak durduğu için yeniden imzalanmaz, özeti bozulmaz.
 - **Kendi kendine imzalı sertifika** yalnız onu güvenilir köklere eklediğin bilgisayarda işe yarar; başkalarına dağıtımda SmartScreen'i geçmez.
 
@@ -157,7 +163,7 @@ scripts/    derleme, geliştirme, test ve e2e betikleri
 | Uygulamanın adı ve simgesi | **Cortex**, simgesi **Pyn'in mührü** (`tema/ananas/marka/pyn.ico`). Kopyalanmadı; oradan okunuyor. |
 | Kasa git'i: commit'i uygulama mı atsın, sen mi? | Karar verildi: Ayarlar › Eşitleme'deki **Kasayı eşitle** açıkken uygulama atar (`electron/services/vaultSync.ts`: commit, `pull --rebase`, push); kapalıyken (varsayılan) git'e dokunmaz. |
 | Tarayıcıdan "Beyne at": Web Clipper şablonu Obsidian ister, yerine ne gelsin? | Açık. |
-| Kod imzalama sertifikası alınacak mı? | Açık. Kurulum şimdilik imzasız. |
+| Kod imzalama sertifikası alınacak mı? | Şimdilik hayır (29 Aralık 2026): ucuzları uyarıyı hemen kaldırmıyor. Kurulum imzasız; Microsoft Store denendi, ertelendi. |
 | Otomatik güncelleme GitHub Releases'tan mı, elle mi? | Karar verildi: GitHub Releases'tan (`electron/services/updater.ts`, 1.0.43'ten beri); Ayarlar › Hakkında'dan kapatılır, o zaman elle kurulur. |
 
 ## Lisans ve marka
