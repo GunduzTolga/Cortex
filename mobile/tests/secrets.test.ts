@@ -135,6 +135,14 @@ test('a value only its label tells is masked, by the lines the engine is held to
   for (const line of lines.kalir) assert.deepEqual(redact(line), { text: line, count: 0 }, line);
 });
 
+test('a key of a known shape is masked wherever it stands, by the shapes the engine is held to as well', () => {
+  const shapes = JSON.parse(fs.readFileSync('../tests/fixtures/v3/anahtar-bicimleri.json', 'utf8')) as Record<string, Array<string | [string, number]>>;
+  for (const [name, parts] of Object.entries(shapes).filter(([one]) => one !== '_')) {
+    const key = parts.map((part) => (typeof part === 'string' ? part : part[0].repeat(part[1]).slice(0, part[1]))).join('');
+    assert.deepEqual(redact(`Bunu ${key} ile dene.`), { text: 'Bunu [REDACTED] ile dene.', count: 1 }, name);
+  }
+});
+
 test('a long line without a value is read once', () => {
   const begun = Date.now();
   for (const long of ['şifre '.repeat(20_000), 'a'.repeat(200_000), '| şifre '.repeat(20_000), '*'.repeat(100_000), 'kullanıcı '.repeat(20_000)]) redact(long);

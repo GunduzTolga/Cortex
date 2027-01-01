@@ -4,6 +4,7 @@ Her sürümün notu, yanındaki dosyada. En yenisi en üstte. Güncelleme için 
 
 | Sürüm | Öne çıkan |
 | --- | --- |
+| [1.0.92](1.0.92.md) | Hafıza sorunun kopyasını değil cevabını getiriyor; Claude'un masaüstü uygulamasında mesajlar daha çabuk. |
 | [1.0.91](1.0.91.md) | Diğer projelerinin uygulamalarını da Cortex'ten güncelle: exe ya da APK indirip kurmakla uğraşma. |
 | [1.0.90](1.0.90.md) | Parolalar GitHub'a ve yapay zekaya daha zor kaçıyor; telefon seni durup dururken GitHub'dan çıkarmıyor. |
 | [1.0.89](1.0.89.md) | Hafıza daha isabetli: doğru not daha sık ilk sırada, gereksiz not çok daha az. |

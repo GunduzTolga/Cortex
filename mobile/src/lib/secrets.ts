@@ -14,6 +14,8 @@ const PATTERNS: RegExp[] = [
   /(?<=[?&])sig=[^&\s#<>"'`)]{16,}/gi,
   // A user name and password in an address: https://user:pass@host.
   /(?<=:\/\/)[^/\s?#:]*:[^/\s?#]*(?=@[^/\s?#@]+)/g,
+  // A GitHub App installation token since 2026 (ghs_APPID_JWT) before the short form, which would leave its rest readable.
+  /(?<![A-Za-z0-9_])ghs_[A-Za-z0-9_-]{16,1000}(?:\.[A-Za-z0-9_-]{16,1000}){2}(?![A-Za-z0-9_-])/g,
   /\bgh(?:p|o|u|s|r)_[A-Za-z0-9]{20,255}\b/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,255}\b/g,
   /\bhf_[A-Za-z0-9]{34}(?![A-Za-z0-9])/g,
@@ -99,6 +101,24 @@ const PATTERNS: RegExp[] = [
   /(?<![A-Za-z0-9_])GOCSPX-[A-Za-z0-9_-]{28}(?![A-Za-z0-9_-])/g,
   /(?<![A-Za-z0-9_])whsec_[A-Za-z0-9+/]{24,100}={0,2}(?![A-Za-z0-9+/=])/g,
   /(?<![A-Za-z0-9_])sb_secret_[A-Za-z0-9_-]{20,100}(?![A-Za-z0-9_-])/g,
+  // From AvenoxBeyin 3.42.3, MIT License, Copyright (c) 2026 Avenox. The newer Google AI
+  // Studio keys, Cloudflare, Vercel, Tavily, Figma, ElevenLabs, Resend, Pinecone, Cerebras, Neon, PostHog,
+  // LangSmith, Airtable, Tailscale and Amazon Bedrock. Where a key may hold _ and - it needs a digit and a capital too.
+  /(?<![A-Za-z0-9_])AQ\.Ab[A-Za-z0-9_-]{40,}(?![A-Za-z0-9_-])/g,
+  /(?<![A-Za-z0-9_])cf(?:ut|at|k|ast)_[A-Za-z0-9]{40}[a-f0-9]{8}(?![A-Za-z0-9])/g,
+  /(?<![A-Za-z0-9_])vc[aikpr]_(?=[A-Za-z_-]*[0-9])(?=[a-z0-9_-]*[A-Z])[A-Za-z0-9_-]{56}(?![A-Za-z0-9_-])/g,
+  /(?<![A-Za-z0-9_])tvly-(?:[A-Za-z0-9]{3,6}-)?[A-Za-z0-9]{32,42}(?![A-Za-z0-9])/g,
+  /(?<![A-Za-z0-9_])figd_(?=[A-Za-z_-]*[0-9])(?=[a-z0-9_-]*[A-Z])[A-Za-z0-9_-]{38,42}(?![A-Za-z0-9_-])/g,
+  /(?<![A-Za-z0-9_])sk_[a-f0-9]{48}(?![A-Za-z0-9_])/g,
+  /(?<![A-Za-z0-9_])re_[1-9A-HJ-NP-Za-km-z]{8}_[1-9A-HJ-NP-Za-km-z]{24}(?![A-Za-z0-9_])/g,
+  /(?<![A-Za-z0-9_])pcsk_[A-Za-z0-9]{5,6}_[A-Za-z0-9]{63}(?![A-Za-z0-9])/g,
+  /(?<![A-Za-z0-9_])csk-[a-z0-9]{48}(?![A-Za-z0-9])/g,
+  /(?<![A-Za-z0-9_])napi_[A-Za-z0-9]{64}(?![A-Za-z0-9])/g,
+  /(?<![A-Za-z0-9_])phx_(?=[A-Za-z_-]*[0-9])(?=[a-z0-9_-]*[A-Z])[A-Za-z0-9_-]{41,49}(?![A-Za-z0-9_-])/g,
+  /(?<![A-Za-z0-9_])lsv2_(?:pt|sk)_[a-f0-9]{32}_[a-f0-9]{10}(?![A-Za-z0-9_])/g,
+  /(?<![A-Za-z0-9_])pat[A-Za-z0-9]{14}\.[a-f0-9]{64}(?![A-Za-z0-9])/g,
+  /(?<![A-Za-z0-9_])tskey-(?:[a-z]+-)?k[A-Za-z0-9]{4,16}CNTRL-[A-Za-z0-9]{20,40}(?![A-Za-z0-9])/g,
+  /(?<![A-Za-z0-9_])ABSK[A-Za-z0-9+/]{109,269}={0,2}(?![A-Za-z0-9+/=])/g,
 ];
 
 /**

@@ -88,6 +88,12 @@ class ModuleCacheTest(unittest.TestCase):
         self.assertIn('ACIKKANARYA', self.prompt(PYTHONDONTWRITEBYTECODE='1'))
         self.assertIn('ACIKKANARYA', self.prompt(args=('-B',)))
         self.assertFalse(self.cache.exists())
+        # Claude's desktop app sets the variable for every hook: nobody asked for it there (AvenoxBeyin 3.43.3, #3661).
+        self.assertIn('ACIKKANARYA', self.prompt(args=('-B',), CLAUDE_CODE_ENTRYPOINT='claude-desktop'))
+        self.assertFalse(self.cache.exists())
+        self.assertIn('ACIKKANARYA', self.prompt(PYTHONDONTWRITEBYTECODE='1', CLAUDE_CODE_ENTRYPOINT='claude-desktop'))
+        self.assertTrue(self.kept())
+        shutil.rmtree(self.cache)
         if os.name == 'posix':
             self.state.chmod(0o777)  # another account could put code there
             self.assertIn('ACIKKANARYA', self.prompt())

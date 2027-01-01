@@ -87,14 +87,20 @@ Güncel kod ana dalda, birleşen her sürüm kendiliğinden yayınlanır ve kuru
 - [x] Kural: exe ya da APK çıkan projede güncelleme ilk sürümden itibaren uygulamanın içinde (2026-12-29)
 - [ ] Gerçek bir projeyle Windows'ta ve telefonda deneme (bekliyor: deneme)
 
+## 14. Avenox 3.46.0'dan alınanlar, 1.0.92
+- [x] Arama 3.46.0'a getirildi: sohbet kaydında sorunun kopyası varken cevabı gelen soru %22'den %54'e, öbür sonuçlar aynı (2027-01-01)
+- [x] Claude masaüstünde motorun her mesajda derlenmemesi; tanınmayan alanın reddi; yeni anahtar biçimleri; çakışmada gizli notun adı (2027-01-01)
+- [ ] Claude'un masaüstü uygulamasında hızın Windows'ta görülmesi (bekliyor: Windows'ta deneme)
+
 ## Sürümler
+- 1.0.92 (2027-01-01): hafıza sorunun kopyasını değil cevabını getiriyor, Claude masaüstünde mesajlar daha çabuk
 - 1.0.91 (2026-12-29): diğer projelerin exe ve APK'ları da Cortex'ten güncelleniyor
 - 1.0.90 (2026-12-29): GitHub'a giden notlarda daha çok parola yakalanıyor, telefonda oturum kendiliğinden kapanmıyor
 - 1.0.89 (2026-12-29): hafıza doğru notu daha sık buluyor, gereksiz not çok daha az geliyor
 - 1.0.88 (2026-12-29): yol haritası her sürümde yenileniyor, projenin son hâli ve sürümleri ekranda
-- 1.0.87 (2026-12-28): yol haritası kuralı projenin kendi dosyasında, eski projeninkini yapay zeka çıkarıyor
 
 ## Kararlar
+- Avenox'un şifreli yedeği alınmadı (2027-01-01): telefon ve bulut kasayı GitHub'dan okuyor, şifreli gitse okuyamaz.
 - Eski arama yeninin arkasında duruyor (2026-12-29): Avenox'unki tek başına kendi sınavında iyi, bizim Türkçe sınavımızda doğru notu %71'den %41'e indiriyordu.
 - Kod imzası, Microsoft Store ve tolgagunduz.com sayfası ertelendi, önce Cortex'in sorunları (2026-12-29). Store denemesi çalıştı: `desktop/README.md`, İmza.
 
@@ -106,11 +112,7 @@ Güncel kod ana dalda, birleşen her sürüm kendiliğinden yayınlanır ve kuru
 - [ ] "Pyn, not al" sözünü de kendi sesinle öğretmek
 
 ## Bulunan sorunlar
-- [x] 1.0.85 birleşti ama yayınlanmadı: Windows'ta testler 50 dakikalık süreyi aştı, bir test de dakika değişirken koştu (hata, 2026-12-28) → önlem: Windows ve Mac'te testler iki koldan koşuyor, notun saati testte sabit
-- [x] Yeni aramada uzun bir anahtar yapıştırılınca soru dakikalarca sürebilirdi (hata, 2026-12-29) → önlem: 300 bin harflik soruyu süreyle sınayan test
 - [x] Eşitlemenin sır denetimi motorun süzgecinin gerisinde kalmıştı, kod örneklerinde ise boşuna duruyordu (hata, 2026-12-29) → önlem: motor, eşitleme ve telefon aynı örnek satırlarla sınanıyor
-- [x] Telefonda iki ekran aynı anda GitHub girişini yenileyince oturum siliniyordu (hata, 2026-12-29) → önlem: üç eşzamanlı isteği deneyen test
-- [x] README'deki sürüm 1.0.81'de kalmıştı (hata, 2026-12-29) → önlem: rozet yayından okunuyor, eksik sürüm satırında test kırılıyor
 - [x] İki oturum aynı sürüm numarasını kullandı, 1.0.88 (mantık, 2026-12-29) → önlem: PR açmadan önce ana dal alınıyor, çakışma orada görülüyor
 - [x] 1.0.91 birleşti ama ilk seferde yayınlanmadı: yavaş bir Windows makinesinde PowerShell 20 saniyede açılmadı, test vazgeçti (hata, 2026-12-29) → önlem: testlerin başlattığı programlar en az 120 saniye bekleniyor, kısasını yakalayan test
 

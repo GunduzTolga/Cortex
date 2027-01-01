@@ -146,6 +146,8 @@ def attention(sync):
         for item in sync.get(key) or []:
             if not isinstance(item, dict) or item.get("kind") == "receipt_view" or is_receipt_view_conflict(item):
                 continue
+            if item.get("kind") == "privacy_refused":
+                continue  # the name of a private note goes to no model; `sync` tells the person
             sources = item.get("sources") if isinstance(item.get("sources"), list) else [item.get("source")]
             names = [name for name in sources if isinstance(name, str) and name]
             if names:
@@ -1029,7 +1031,10 @@ def _own_folder(path):
 def _module_cache(argv):
     """<state>/module-cache for this run, or None: cached code runs, so the folder has to be the
     user's own and outside the vault, which other devices and tools write to."""
-    if sys.flags.dont_write_bytecode:  # python -B or PYTHONDONTWRITEBYTECODE
+    # python -B or PYTHONDONTWRITEBYTECODE. Claude's desktop app sets the variable for every hook, so there it is not the
+    # user's wish; it keeps __pycache__ out of folders, and this cache has one of its own (AvenoxBeyin 3.43.3, #3661).
+    by_app = os.environ.get('CLAUDE_CODE_ENTRYPOINT') == 'claude-desktop' and os.environ.get('PYTHONDONTWRITEBYTECODE')
+    if sys.flags.dont_write_bytecode and not by_app:
         return None
     try:
         state, vault = (argv[argv.index(name) + 1] for name in ('--state', '--vault'))

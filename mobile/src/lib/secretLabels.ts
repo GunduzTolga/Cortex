@@ -24,6 +24,9 @@ const LOGIN = new RegExp(
 );
 const CELL = new RegExp(`\\|[ \\t]*${MARKS}(?:[^|\\r\\n]{1,40}[ ])?(?<![\\p{L}\\p{N}_])${WORD}${AFTER_NAME}${MARKS}:?${MARKS}[ \\t]*\\|[ \\t]*${MARKS}([^|\\s]{8,512}?)${MARKS}[ \\t]*(?=\\||$)`, 'giu');
 const HEADING = new RegExp(`^[ \\t]*(?:#{1,6}[ \\t]+(?:[^#]{1,40}[ ])?${WORD}[ \\t]*:?[ \\t]*#{0,6}|(\\*\\*|__)(?:[^*_]{1,40}[ ])?${WORD}\\1)[ \\t]*$`, 'iu');
+/** "Şifre:" on a line of its own, or in a list: its value may stand in a code block right below. */
+const LABEL_ONLY = new RegExp(`^[ \\t>]*(?:[-*+][ \\t]+)?(?:\\*\\*|__)?(?:[^:=]{1,40}[ ])?${WORD}(?:\\*\\*|__)?[ \\t]*:(?:\\*\\*|__)?[ \\t]*$`, 'iu');
+const FENCE = /^[ \t>]{0,16}(`{3,}|~{3,})[a-z+.-]{0,20}[ \t]*$/i;
 const ALONE = /^[ \t]*(?:[-*+][ \t]+)?`{0,3}(?!\[\[|!\[|[#|])([^\s`]{8,512})`{0,3}[ \t]*$/u;
 
 const PLACEHOLDERS = new Set(
@@ -72,7 +75,9 @@ export function labelledValues(text: string): Array<[number, number]> {
   const found: Array<[number, number]> = [];
   let offset = 0;
   let heading = 0; // lines left in which the value of a heading may stand
-  for (const line of text.split('\n')) {
+  let label = 0; // the same for a label on its own, whose value counts only inside a code block
+  const lines = text.split('\n');
+  for (const [at, line] of lines.entries()) {
     const add = (match: RegExpExecArray, value: string) => {
       const start = offset + match.index + match[0].lastIndexOf(value);
       found.push([start, start + value.length]);
@@ -85,6 +90,13 @@ export function labelledValues(text: string): Array<[number, number]> {
     }
     for (const match of line.matchAll(CELL)) if (fillsCell(match[1])) add(match, match[1]);
     const bare = line.replace(/\r$/, '');
+    const fence = heading > 0 || label > 0 ? FENCE.exec(bare) : null;
+    const alone = fence && lines[at + 2]?.trim().startsWith(fence[1]) ? /^[ \t>]{0,16}(\S{8,512})[ \t]*$/.exec(lines[at + 1].replace(/\r$/, '')) : null;
+    if (alone && fillsHeading(alone[1])) {
+      const start = offset + line.length + 1 + alone[0].lastIndexOf(alone[1]);
+      found.push([start, start + alone[1].length]);
+    }
+    label = LABEL_ONLY.test(bare) ? 3 : bare.trim() ? 0 : label - 1;
     if (HEADING.test(bare)) heading = 3;
     else if (heading > 0) {
       const alone = ALONE.exec(bare);

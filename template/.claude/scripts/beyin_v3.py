@@ -1836,26 +1836,29 @@ class MemoryStore:
         return [rows[ident] for ident in join([row[1]["id"] for row in chosen], [ident for ident in near if ident in rows], first)]
 
     def task_screen(self):
-        """A function that takes secrets out of the fields of a task before a search somebody asked for shows them.
-        From AvenoxBeyin 3.42.2, MIT License, Copyright (c) 2026 Avenox."""
-        redact = None
+        """A function that takes secrets out of the title and the fields of a task before a search shows them.
+        From AvenoxBeyin 3.42.4, MIT License, Copyright (c) 2026 Avenox."""
+        redact, withheld = None, ()
         try:
             from beyin_v3_preferences import read as read_preferences
             if not read_preferences(self.vault_root)["secret_filter"]:
                 return lambda record: record
+        except (ImportError, OSError, ValueError):
+            withheld = TASK_SEARCH_FIELDS  # unreadable settings count as a filter that is on; the title names the task
+        try:
             from beyin_v3_secrets import redact
         except (ImportError, OSError, ValueError):
-            pass  # a standalone reader or unreadable settings cannot screen these fields: they are left out
+            pass  # a standalone reader cannot screen them: they are left out
 
         def screen(record):
             if not _is_task(record):
                 return record
             record = dict(record)
-            for key in TASK_SEARCH_FIELDS:
-                if redact is None:
+            for key in ("title", *TASK_SEARCH_FIELDS):
+                if redact is None or key in withheld:
                     record.pop(key, None)
                 elif isinstance(record.get(key), str):
-                    record[key] = redact(record[key], self.state_dir)[0]
+                    record[key] = redact(record[key], self.state_dir, preserve_status=True)[0]
             return record
         return screen
 
@@ -2571,17 +2574,9 @@ class MemoryStore:
         codes = QuestionCodes(query) if terms and not snapshot else ()
         stand_ins, held = {}, {}  # term -> notes with its second stem alone; id -> stems of the codes it holds
         task_fields = explicit and not strict and not snapshot
-        redact_task_fields = screen_task_fields = None
-        if task_fields:
-            try:
-                from beyin_v3_preferences import read as read_preferences
-                screen_task_fields = read_preferences(self.vault_root)["secret_filter"]
-                if screen_task_fields:
-                    from beyin_v3_secrets import redact as redact_task_fields
-            except (ImportError, OSError, ValueError):
-                # A standalone reader or unreadable settings cannot screen these fields, so
-                # they are neither searched nor delivered.
-                screen_task_fields = True
+        # Hand-edited Markdown is indexed without the secret filter, so a secret in these fields would otherwise be
+        # findable by its own value.
+        screen = self.task_screen() if task_fields else None
         for record in eligible:
             if record["id"] in superseded:
                 continue
@@ -2589,15 +2584,8 @@ class MemoryStore:
                 continue
             if strict and str(record.get("source", "")).startswith(self.STRICT_EXCLUDE):
                 continue
-            if screen_task_fields and _is_task(record):
-                # Hand-edited Markdown is indexed without the secret filter, so a secret in these
-                # fields would otherwise be findable by its own value.
-                record = dict(record)
-                for key in TASK_SEARCH_FIELDS:
-                    if redact_task_fields is None:
-                        record.pop(key, None)
-                    elif isinstance(record.get(key), str):
-                        record[key] = redact_task_fields(record[key], self.state_dir)[0]
+            if screen is not None:
+                record = screen(record)
             passed[record["id"]] = record
             # Aliases are source metadata, never a shortcut around eligibility gates.
             alias_text = " ".join(record_aliases(record))

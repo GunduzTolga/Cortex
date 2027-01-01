@@ -100,6 +100,26 @@
   [
    "**Parola**\nKedi2024x",
    "Kedi2024x"
+  ],
+  [
+   "_DbPassword=Kedi2024x",
+   "Kedi2024x"
+  ],
+  [
+   "## Şifre\n\n```\nKedi2024x\n```",
+   "Kedi2024x"
+  ],
+  [
+   "Şifre:\n```\nKedi2024x\n```",
+   "Kedi2024x"
+  ],
+  [
+   "- Modem şifresi:\n\n  ~~~text\n  Kedi2024x\n  ~~~",
+   "Kedi2024x"
+  ],
+  [
+   "**Wi-Fi şifresi:**\n```\nKedi2024x\n```",
+   "Kedi2024x"
   ]
  ],
  "kalir": [
@@ -119,6 +139,11 @@
   "## Şifre\n\nnotes/parolalar2.md",
   "Şifreyi yarın değiştir: unutma",
   "maxTokens: 12000000",
-  "Kahve: 250 gram, akşam 19.00"
+  "Kahve: 250 gram, akşam 19.00",
+  "Kurulum parolası:\n```bash\nnpm install2\n```",
+  "Şifre:\n```\nconfig2024.json\n```",
+  "Şifre:\n```\nbirinci1satır\nikinci2satır\n```",
+  "password: ${DB_PASSWORD}",
+  "API_KEY=$OPENAI_API_KEY"
  ]
 }

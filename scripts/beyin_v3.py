@@ -33,6 +33,15 @@ SOURCE_WRITE_COMMANDS = ("note-create", "note-edit", "task-create", "task-update
 RECEIPT_HARNESSES = ("codex", "claude", "antigravity", "hermes", "opencode", "omp", "kiro", "gemini", "qwen")
 # A JSON contract on stdout, the failure too: exit 0 read or written, 2 conflict, 1 error.
 NOTE_JSON_COMMANDS = ("note-read", "note-edit")
+# Every field a write request, or one edit in it, may hold.
+REQUEST_FIELDS = {
+    "note-create": ("source", "text", "metadata"),
+    "note-edit": ("source", "expected_sha256", "edits", "content"),
+    "edits item": ("old", "new"),
+    "task-create": ("source", "text", "metadata"),
+    "task-update": ("id", "expected_revision", "changes"),
+    "receipt": ("event_id", "summary", "refs", "links", "session", "harness"),
+}
 
 
 def mark_session_edit(state: Path) -> None:
@@ -1045,6 +1054,23 @@ def _outside_inputs(args, receipt_flags):
     return None
 
 
+def known_fields(command, request, state):
+    """The request, refused before anything is written when it holds something under a name its command does not read:
+    the text would be lost while the answer says "succeeded". An empty extra field loses nothing.
+    From AvenoxBeyin 3.44.2, MIT License, Copyright (c) 2026 Avenox."""
+    edits = request.get("edits") if isinstance(request, dict) else None
+    for name, part in [(command, request), *(("edits item", edit) for edit in (edits if isinstance(edits, list) else ()))]:
+        extra = [key for key, value in part.items() if value and key not in REQUEST_FIELDS[name]] if isinstance(part, dict) else []
+        if extra:
+            _ensure_scripts_path()
+            from beyin_v3_secrets import redact
+            # A name that does not look like a field may be a value in the wrong place: it is not repeated.
+            shown = ", ".join(key if re.fullmatch(r"[^\W\d][\w-]{0,39}", key) and not redact(key, state)[1] else "?"
+                              for key in extra[:10])
+            raise ValueError(f"{name} has unknown field: {shown} (known: {', '.join(REQUEST_FIELDS[name])}); nothing was written")
+    return request
+
+
 def _read_input(args, kind):
     """Read one input exactly as its command does; the command then uses this value, never a second read."""
     if kind == "json":
@@ -1863,14 +1889,14 @@ def main(argv=None, return_result=False):
             payload = read_json(args.file)
             result = [store.ingest(record) for record in payload] if isinstance(payload, list) else store.ingest(payload)
         elif args.command == "note-create":
-            payload = inputs["--file"] if "--file" in inputs else read_json(args.file)
+            payload = known_fields("note-create", inputs["--file"] if "--file" in inputs else read_json(args.file), state)
             result = sync.note_create(payload['source'], payload['text'], payload.get('metadata'))
         elif args.command == "note-read":
             result = sync.note_read(args.source)
         elif args.command == "note-edit":
-            result = sync.note_edit(inputs["--file"] if "--file" in inputs else read_json(args.file))
+            result = sync.note_edit(known_fields("note-edit", inputs["--file"] if "--file" in inputs else read_json(args.file), state))
         elif args.command == "task-create":
-            payload = inputs["--file"] if "--file" in inputs else read_json(args.file)
+            payload = known_fields("task-create", inputs["--file"] if "--file" in inputs else read_json(args.file), state)
             result = sync.task_create(payload['source'], payload['text'], payload['metadata'])
         elif args.command == "context":
             params = {"query": args.query, "project": args.project, "audience": args.audience,
@@ -1964,10 +1990,12 @@ def main(argv=None, return_result=False):
                 payload = receipt_payload
             else:
                 payload = inputs["--file"] if "--file" in inputs else read_json(args.file if args.file is not None else "-")
+            payload = known_fields("receipt", payload, state)
             result = sync.receipt(payload["event_id"], payload["summary"],
                                           payload["refs"], receipt_harness, session=payload.get('session'),
                                           links=payload.get('links'))
         elif args.command == "history":
+            from beyin_v3_sync import agent_warnings
             # History is source-verified, so refresh first like context: an edit
             # made just before this command must not hide the audit trail.
             refreshed = sync.sync()
@@ -1976,18 +2004,21 @@ def main(argv=None, return_result=False):
             result = sync.store.history(args.record_id)
             if refreshed.get('status') == 'degraded':
                 # The public stdout contract remains a JSON list.
-                warnings = refreshed.get('warnings', [])
+                warnings = agent_warnings(refreshed.get('warnings', []))
                 print(json.dumps({'source_sync': {'status': 'degraded', 'warnings': warnings[:20],
                                                   'warning_count': len(warnings), 'truncated': len(warnings) > 20}},
                                  ensure_ascii=True), file=sys.stderr)
         else:
-            payload = inputs["--file"] if "--file" in inputs else read_json(args.file)
+            payload = known_fields("task-update", inputs["--file"] if "--file" in inputs else read_json(args.file), state)
             result = sync.update_task(payload["id"], payload["expected_revision"], payload["changes"])
         # An unchanged note-edit wrote nothing, so it asks for no receipt.
         if (args.command in SOURCE_WRITE_COMMANDS
                 and (args.command != "note-edit" or result.get('status') == 'written')
                 and os.environ.get("CLAUDE_CODE_SESSION_ID")):
             mark_session_edit(state)
+        if sync is not None and args.command != "sync" and isinstance(result, dict):
+            from beyin_v3_sync import agent_warnings
+            result.update({key: agent_warnings(result[key]) for key in ("source_sync", "warnings") if key in result})
         if return_result:
             return result, 0
         if args.command == "context" and args.compact_json:

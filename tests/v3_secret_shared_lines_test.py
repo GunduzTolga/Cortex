@@ -10,6 +10,12 @@ sys.path.insert(0, str(ROOT / 'template/.claude/scripts'))
 import beyin_v3_secrets as secrets  # noqa: E402
 
 LINES = json.loads((ROOT / 'tests/fixtures/v3/parola-satirlari.json').read_text(encoding='utf-8'))
+SHAPES = json.loads((ROOT / 'tests/fixtures/v3/anahtar-bicimleri.json').read_text(encoding='utf-8'))
+
+
+def built(parts):
+    """The key of one shape: [text, n] stands for the text repeated up to n characters."""
+    return ''.join(part if isinstance(part, str) else (part[0] * part[1])[:part[1]] for part in parts)
 
 
 class SharedLinesTest(unittest.TestCase):
@@ -24,6 +30,20 @@ class SharedLinesTest(unittest.TestCase):
                 masked, count = secrets.redact(f'önce\n{line}\nsonra', self.state)
                 self.assertNotIn(value, masked)
                 self.assertGreater(count, 0)
+
+    def test_a_key_of_a_known_shape_is_masked_wherever_it_stands(self):
+        for name, parts in SHAPES.items():
+            if name == '_':
+                continue
+            with self.subTest(name=name):
+                key = built(parts)
+                self.assertEqual(secrets.redact(f'Bunu {key} ile dene.', self.state), ('Bunu [REDACTED] ile dene.', 1))
+                self.assertEqual(secrets.credentials('Bunu ' + key), [(5, 'key')])
+                self.assertEqual(secrets.redact('x' + key, self.state)[1], 0, 'the middle of a longer word is no key')
+
+    def test_the_longer_of_two_own_words_goes_first(self):
+        Path(self.state, 'secret-patterns.txt').write_text('Ayşe\nAyşe Demir\n', encoding='utf-8')
+        self.assertEqual(secrets.redact('Ayşe Demir aradı, Ayşe geldi.', self.state), ('[REDACTED] aradı, [REDACTED] geldi.', 2))
 
     def test_what_stays(self):
         for line in LINES['kalir']:

@@ -1,7 +1,7 @@
 """The search (beyin_v3_arama.py): right note, silence, privacy, and an index that repairs itself; and what Cortex puts
 beside it (MemoryStore): the older search behind it, the day a question names, the older search while the index is made.
 
-From AvenoxBeyin 3.42.2 (tests/v3_search_test.py), MIT License, Copyright (c) 2026 Avenox; CortexTest is Cortex's own."""
+From AvenoxBeyin 3.46.0 (tests/v3_search_test.py), MIT License, Copyright (c) 2026 Avenox; CortexTest is Cortex's own."""
 from pathlib import Path
 from contextlib import closing
 import json
@@ -45,6 +45,53 @@ class SearchTest(unittest.TestCase):
         self.store.ingest({"id": source[:-3], "source": source, "text": text, "facts": {}, "kind": "note",
                            "status": "active", "updated_at": "2026-10-11T10:00:00Z", "visibility": "internal", **fields})
 
+    def test_explicit_clip_keeps_distant_ranked_passage_and_local_match(self):
+        for i in range(8):
+            self.write(f"common{i}.md", "Orchid testing progress and verified feedback.")
+        history = "## History\nOrchid verified a document."
+        device = "## Device\nOrchid adapter pending."
+        pad = 'Daily log. Routine "inventory" and afternoon checks.\n' * 250
+        for i, (first, last) in enumerate(((history, device), (device, history))):
+            self.write(f"lab{i}.md", first + "\n\n" + pad + "\n\n" + last, project="lab")
+        query = "Orchid adapter verified"
+        result = self.store.context_for("codex", query, explicit=True, project="lab", budget_chars=8000)
+        self.assertEqual({r["id"] for r in result["records"]}, {"lab0", "lab1"})
+        text = {r["id"]: r["text"] for r in result["records"]}
+        self.assertIn("Orchid adapter pending.", text["lab0"])
+        self.assertIn("Orchid verified a document.", text["lab0"])
+        self.assertIn("Orchid adapter pending.", text["lab1"])
+        self.assertLess(text["lab0"].index("verified"), text["lab0"].index("adapter"))
+        self.assertIn("[…]", text["lab0"])
+        self.assertEqual(result["used_chars"], sum(len(runtime._json(item)) for key in ("records", "citations")
+                                                   for item in result[key]))
+        self.assertLessEqual(result["used_chars"], 8000)
+
+        narrow = self.store.context_for("codex", query, explicit=True, project="lab", budget_chars=1600)
+        self.assertLessEqual(narrow["used_chars"], 1600)
+        # One window only: around the passage with the rarer word, which is why the note was found.
+        self.assertIn("Orchid adapter pending.", narrow["records"][0]["text"])
+        self.assertNotIn("[…]", narrow["records"][0]["text"])
+
+    def test_a_narrow_excerpt_reads_on_below_a_heading_that_ends_the_found_passage(self):
+        """A paragraph is one line in many notes, so its heading stays at the end of the passage before it."""
+        line = "Usta sabah uğradı, liste masanın üstünde duruyor. " * 13
+        parts = {"Garanti": "iki yıl, belge KOD1", "Depozito": "iki kira, makbuz KOD2", "Sigorta": "yangın dahil, poliçe KOD3"}
+        self.write("karavan.md", "# Karavan\n\n" + "".join(f"## {name}\n\n{line}{name} {fact}.\n\n" for name, fact in parts.items()))
+        for name, fact in parts.items():
+            for budget in (900, 2000):
+                with self.subTest(name=name, budget=budget):
+                    found = core.context_for(self.store, "claude", "karavan " + name.lower(), explicit=True, budget_chars=budget)["records"][0]
+                    self.assertIn(fact, found["text"])
+
+    def test_a_copy_of_the_question_in_a_diary_does_not_replace_the_answer(self):
+        question = "Orkide için sulama ve gübre konusunda ne karar vermiştik"
+        copy, answer = f'- (20:00) "{question}"\n', "Orkide sulama işinde gübre yerine KOD7000 seçildi."
+        self.write("bir.md", copy + LONG * 3 + "\n- (11:40) " + answer, project="bir")
+        self.assertIn("KOD7000", core.context_for(self.store, "claude", question, explicit=True, project="bir")["records"][0]["text"])
+        self.write("mesajlar.md", copy + "- (20:05) Kahve molası.", project="iki")
+        self.write("orkide.md", answer + "\n" + LONG, project="iki")
+        self.assertEqual(self.ids(question, project="iki"), ["mesajlar", "orkide"])
+
     def ids(self, query, strict=True, **options):
         found = self.store.context_for("claude", query, strict=strict, explicit=not strict, **options)
         return [r["id"] for r in found["records"]]
@@ -52,6 +99,21 @@ class SearchTest(unittest.TestCase):
     def sql(self, *statements):
         with closing(sqlite3.connect(self.store.state_dir / core.INDEX)) as db, db:
             return [db.execute(statement).fetchall() for statement in statements]
+
+    def test_long_note_is_tokenized_once_when_it_is_cut(self):
+        text = '\n\n'.join(f'## Gün {i}\nMarket listesi, yürüyüş ve akşam notu {i}.' for i in range(400))
+        text += '\n\n## Karar\nOrkide sulama işinde gübre yerine KOD7000 seçildi.'
+        read, tokens = [], runtime._tokens
+        with patch.object(runtime, '_tokens', side_effect=lambda value: read.append(len(value)) or tokens(value)):
+            start, end, _ = core._locate_matching_passage(text, 'orkide sulama')
+        self.assertIn('KOD7000', text[start:end])
+        self.assertLess(sum(read), 1.5 * len(text))
+
+    def test_plain_candidates_use_indexed_passages(self):
+        self.assertEqual(core.fill(self.store), 0)
+        with patch.object(core, "passages", wraps=core.passages) as split:
+            self.assertEqual([r["id"] for r in self.store.candidates("yedek anahtar")], ["c"])
+        self.assertEqual(split.call_count, 0)
 
     def test_the_right_note_first_and_silence_otherwise(self):
         self.assertEqual(self.ids("kombi bakımı ne zamandı"), ["a"])
@@ -66,10 +128,65 @@ class SearchTest(unittest.TestCase):
         self.assertLess(len(found["records"][0]["text"]), 3 * core.PASSAGE + 10)
         self.assertIn("Yedek anahtar komşu Nermin'de duruyor.", found["records"][0]["text"])
 
+    def test_a_diary_line_with_my_rent_does_not_hide_the_note_about_rent(self):
+        for name, text in {"Kira": "Ev sahibi Nurettin Aksoy, 24.500 TL.", "Araba": "34 ABC 12, muayene mart ayında.",
+                           "ilac": "Günde 3 kere bir ölçek.", "Kale": "Ankara gezisi.", "kirtasiye": "Kurşun kalem alınacak.",
+                           "daily/2026-12-20": "Bugün kiramı yatırdım, arabamı yıkattım. Kerem aradı."}.items():
+            self.write(name + ".md", text)
+        for query, first in {"kiram ne kadar": "Kira", "arabam": "Araba", "kalem": "kirtasiye"}.items():
+            with self.subTest(query=query):
+                self.assertEqual(self.ids(query), [first])
+                self.assertEqual(self.ids(query, False)[:1], [first])
+        self.assertEqual(self.ids("Kerem"), [])
+        self.assertNotIn("Kale", self.ids("kalem", False))
+        self.write("Ek.md", "Sözleşmenin eki.")
+        self.write("daily/2026-10-02.md", "Ekim planı yapıldı.")
+        self.assertEqual((self.ids("ekim"), self.ids("ekim", False)), ([], ["daily/2026-10-02"]))
+        self.write("İz.md", "Karda ayı gördük.")
+        self.write("Hacı.md", "Emlakçı, 0533 000 11 22.")
+        for query in ("iznim ne kadar", "izin", "hacmi ne kadar"):  # my leave is no trace, and a volume no Hacı
+            with self.subTest(query=query):
+                self.assertEqual((self.ids(query), self.ids(query, False)), ([], []))
+
+    def test_a_diary_line_with_a_name_does_not_bring_a_shorter_name(self):
+        for name, text in {"Selma": "Terzi, 0544 222 33 44.", "Anne": "0505 123 12 12.", "Kira": "18.500 TL.", "Kedi": "Aşısı mart ayında.",
+                           "Enişte": "0532 444 55 66.", "Proje": "Teslimi 14 Mayıs.",
+                           "daily/2026-12-10": "Selman aradı. Annem, eniştem geldi. Kedim hasta. Kiramı yatırdım. Projem uzadı."}.items():
+            self.write(name + ".md", text)
+        self.assertEqual((self.ids("Selman'ın telefonu"), self.ids("Selman’ın telefonu", False)), ([], ["daily/2026-12-10"]))
+        # Many people write Kedim'in, so an m with an apostrophe behind it is still "my".
+        for query, wanted in {"Selma'nın telefonu": "Selma", "Annem'in telefonu": "Anne", "'kiram' ne kadar": "Kira", "Kedim'in aşısı ne zaman": "Kedi",
+                              "Eniştem’in telefonu": "Enişte", "Projem'in teslimi ne zaman": "Proje"}.items():
+            with self.subTest(query=query):
+                self.assertEqual(self.ids(query), [wanted])
+        self.assertIn("Kira", self.ids("Kiram'ın tutarı ne kadar", False))
+
     def test_private_notes_need_the_private_audience(self):
         for strict in (True, False):
             self.assertNotIn("gizli", self.ids("kombi bakımı gizli parola", strict))
             self.assertIn("gizli", self.ids("kombi bakımı gizli parola", strict, audience="private"))
+
+    def test_a_word_that_doubles_its_last_letter_finds_both_forms(self):
+        for name, text in {"izin": "Yılda 14 gün hak.", "maas": "Ocak zammı yüzde 30.", "vize": "Konsolosluktan ret geldi.",
+                           "otobus": "Eve giden hat 500T.", "roman": "Güzel bir his bıraktı."}.items():
+            self.write(name + ".md", text)
+        for query, wanted in {"zam": "maas", "reddi": "vize"}.items():
+            for strict in (True, False):
+                with self.subTest(query=query, strict=strict):
+                    self.assertEqual(self.ids(query, strict), [wanted])
+        for query, wanted in {"hakkım": "izin", "hakkımız": "izin", "hakkımızdan": "izin", "hattı": "otobus", "hissi": "roman"}.items():
+            with self.subTest(query=query):
+                self.assertEqual((self.ids(query, False), self.ids(query)), ([wanted], []))
+        for query in ("hatta", "hisse", "hakkında", "hakkımızda yazısı", "Hakkınızda"):  # other words than hat, his and hak
+            with self.subTest(query=query):
+                self.assertEqual(self.ids(query, False), [])
+        self.write("Zam.md", "Kira için Temmuz tablosu.")
+        self.assertEqual(self.ids("zam", False), ["Zam"])  # the other spelling only where this one is missing
+        self.write("borsa.md", "THYAO hisse 285 TL.")
+        self.write("kisi.md", "Hakkı Bey salı arayacak.")
+        for query, wanted in {"hisse": "borsa", "Hakkı": "kisi"}.items():
+            with self.subTest(query=query):
+                self.assertEqual((self.ids(query), self.ids(query, False)), ([wanted], [wanted]))
 
     def test_a_superseded_or_changed_note_is_not_delivered(self):
         self.write("yeni.md", "Kombi bakımı artık 20 Nisan'da.", supersedes="a")
@@ -136,6 +253,18 @@ class SearchTest(unittest.TestCase):
                     self.assertEqual(found[-1].get("text_truncated", False), LONG in text)
                 # Whoever ranks or sends the notes on asks without the diary.
                 self.assertEqual([r["id"] for r in self.store.candidates(question, strict=True)], ["eski"])
+
+    def test_a_later_diary_entry_stays_excluded_in_both_turkish_spellings(self):
+        query = "Ketenim bez torba logosu kaç cm olacak"
+        self.write("plan.md", "Bez torbalara Ketenim logosu 8 cm eninde, tam ortaya.", updated_at="2026-03-28")
+        self.write("daily/Işık/2026-04-03.md", "Ketenim torba logosu 5 santime indi, film parası almadı.", updated_at="")
+        self.assertEqual(self.ids(query), ["plan", "daily/Işık/2026-04-03"])
+        for prefix in ("daily/ışık/", "daily/IŞIK/", "daily/Işık/"):
+            with self.subTest(prefix=prefix):
+                config = {"strict_exclude": [prefix]}
+                (self.store.state_dir / "retrieval.json").write_text(json.dumps(config), encoding="utf-8")
+                self.assertEqual(self.ids(query), ["plan"])
+                self.assertIn("daily/Işık/2026-04-03", self.ids(query, False))
 
     def test_a_diary_must_be_newer_than_the_decision_it_would_replace(self):
         query = "Yelken bahar şenliği ödül töreni hangi gün?"
@@ -238,6 +367,21 @@ class SearchTest(unittest.TestCase):
         found = self.store.context_for("claude", "Kumrular sigortası", explicit=True)
         self.assertEqual([r["id"] for r in found["records"]], ["s"])
         self.assertNotIn("Hunter2", str(found))
+        self.write("t.md", "Çınaraltı aidatı ödenecek.", kind="task", title="Aidat password: Hunter2SuperGizli99")
+        for way in ({"explicit": True}, {"strict": True}):
+            found = self.store.context_for("claude", "Çınaraltı aidatı", **way)
+            self.assertIn("Aidat", found["records"][0]["title"])
+            self.assertNotIn("Hunter2", str(found) + runtime.render_context(found, 8000)[0])
+        self.assertEqual(self.ids("Hunter2SuperGizli99", strict=False), [])
+        # A settings file that cannot be read counts as a filter that is on: the title is masked, not lost.
+        (self.vault / ".beyin-preferences.json").write_text('{"secret_filter": true,}', encoding="utf-8")
+        self.write("k.md", "Selami aranacak.", kind="task", title="Kombi bakımı password: Hunter2SuperGizli99",
+                   next_action="Selami")
+        found = self.store.context_for("claude", "kombi bakımı", explicit=True)
+        self.assertEqual(found["records"][0]["id"], "k")
+        self.assertIn("Kombi", found["records"][0]["title"])
+        self.assertNotIn("next_action", found["records"][0])
+        self.assertNotIn("Hunter2", str(found))
 
     def test_task_screen_spillover_does_not_leak_unscreened_more_records(self):
         (self.vault / ".beyin-preferences.json").write_text('{"secret_filter": true}', encoding="utf-8")
@@ -271,6 +415,26 @@ class SearchTest(unittest.TestCase):
                                  "03.12.2026 tarihinde kime söz vermiştik"):
                     self.assertEqual(self.ids(question), [source[:-3]], question)
 
+    def test_a_short_excerpt_selects_the_requested_date_instead_of_the_first_of_that_year(self):
+        self.write("takvim.md", "2026-03-12 toplantı ertelendi.\n" + LONG + "\n2026-12-03 toplantı onaylandı.")
+        for query in ("3 Aralıkta toplantı", "03.12.2026", "2026-12-03"):
+            for mode in ({"list_mode": True}, {"budget_chars": 900}):
+                with self.subTest(query=query, mode=mode):
+                    found = core.context_for(self.store, "claude", query, explicit=True, **mode)["records"][0]
+                    self.assertIn("2026-12-03 toplantı onaylandı", found["text"])
+                    self.assertNotIn("2026-03-12", found["text"])
+
+    def test_a_day_written_in_words_scores_like_its_numeric_spelling_in_excerpts(self):
+        start = "2026-12-03 arşiv taraması. 2026-03-12 eski teklif."
+        meeting = "3 Aralık 2026 toplantı balkon korkuluğu için Kamil ustayla anlaşıldı."
+        self.write("takvim.md", start + "\n" + LONG + "\n" + meeting)
+        for query in ("2026-12-03 toplantı balkon korkuluğu", "03.12.2026 toplantı balkon korkuluğu"):
+            for mode in ({"list_mode": True}, {"budget_chars": 900}):
+                with self.subTest(query=query, mode=mode):
+                    found = core.context_for(self.store, "claude", query, explicit=True, **mode)["records"][0]
+                    self.assertIn(meeting, found["text"])
+                    self.assertNotIn("arşiv taraması", found["text"])
+
     def test_day_after_a_hyphen_in_the_file_name(self):
         self.write("Toplantı-2026-12-03.md", "Korkuluklar takılacak.")
         self.write("Rapor-04.12.2026.md", "Korkuluklar takılacak.")
@@ -285,6 +449,18 @@ class SearchTest(unittest.TestCase):
         self.assertEqual(self.ids("3 Aralıkta korkuluklar"), [])
         self.write("2026-12-03.2.md", "Korkuluklar takılacak.")
         self.assertEqual(self.ids("3 Aralıkta korkuluklar"), ["2026-12-03.2"])
+
+    def test_a_project_code_is_not_proof_of_a_case_number(self):
+        self.write("right.md", "Dosya 2026/481. Zirkon duruşma.")
+        self.write("other.md", "Dosya 2026/512. D-68 zirkon duruşma.")
+        self.write("general.md", "D-68 zirkon duruşma.")
+        for number, expected in (("2026/481", ["right"]), ("2026-999", ["general"])):
+            with self.subTest(number=number, strict=True):  # no note of another case, but D-68 itself was asked for too
+                self.assertEqual(self.ids(number + " D-68"), expected)
+            for query, also in ((number + " D-68", None), (number, "D-68"), ("D-68", number)):
+                with self.subTest(query=query, also=also):
+                    self.assertEqual(self.ids(query, False, also=also), expected)
+        self.assertEqual(set(self.ids("D-68")), {"other", "general"})
 
     def test_codes_names_and_grouped_numbers(self):
         self.write("2026-12-01-GÖREV-42.md", "Cuma günü kapandı.")
@@ -457,6 +633,16 @@ class SearchTest(unittest.TestCase):
         self.assertEqual(self.ids("C++", False)[:1], ["cpp"])
         self.assertEqual(self.ids("2026/999 duruşma ne zaman"), [])
 
+    def test_alternate_wording_keeps_exact_note_names(self):
+        self.write("notes/İş.md", "Vardiya pazartesi başlıyor.")
+        self.write("sayaç.md", "Fatura ay sonunda.", title="Su")
+        for name in ("İş", "İş notunu göster"):
+            for query, also in ((name, "bisiklet zinciri"), ("bisiklet zinciri", name)):
+                with self.subTest(query=query, also=also):
+                    self.assertEqual(self.ids(query, False, also=also), ["notes/İş", "b"])
+        self.assertEqual(set(self.ids("İş", False, also="Su")), {"notes/İş", "sayaç"})
+        self.assertEqual(self.ids("İş", False, also="İş notunu göster"), ["notes/İş"])
+
     def test_a_name_made_of_stopwords(self):
         self.write("notes/İş.md", "Vardiya pazartesi başlıyor.")
         self.write("sayaç.md", "Fatura ay sonunda.", title="Su")
@@ -494,6 +680,33 @@ class SearchTest(unittest.TestCase):
             with self.subTest(silent=prompt):
                 self.assertEqual(self.ids(prompt), [])
 
+    def test_note_name_requests_fold_turkish_uppercase_request_words(self):
+        from beyin_v3_arama import note_name
+        self.write("notes/İş.md", "Vardiya pazartesi başlıyor.")
+        self.write("sayaç.md", "Fatura ay sonunda.", title="Su")
+        self.write("KVKK.md", "Başvuru süresi otuz gün.", title="KVKK")
+        for query, expected in (
+            ("Su notunu GETİR", "Su"),
+            ("İş notunu AÇABİLİR MİSİN", "İş"),
+            ("KVKK notu İlgili", "KVKK"),
+            ("Su notunu KISACA AÇIKLA", "Su"),
+            ("PEKİ Su notunu GETİR", "Su"),
+            ("SU NOTUNU GETIR", "SU"),
+            ("Su notunu DEĞİŞTİR", None),
+            ("Doktorun notu İYİ değil", None),
+            ("Bu ay fatura notu GELDİ", None),
+        ):
+            with self.subTest(note_name=query):
+                self.assertEqual(note_name(query), expected)
+        for query, note in (
+            ("Su notunu GETİR", "sayaç"),
+            ("İş notunu AÇABİLİR MİSİN", "notes/İş"),
+            ("KVKK notu İlgili", "KVKK"),
+            ("PEKİ Su notunu KISACA AÇIKLA", "sayaç"),
+        ):
+            with self.subTest(strict=query):
+                self.assertEqual(self.ids(query), [note])
+
     def test_only_visible_names_count_when_the_name_is_a_stopword(self):
         self.write("Su.md", "Sayaç değişti.")
         self.write("özel/Su.md", "Abone numarası.", visibility="private")
@@ -506,6 +719,68 @@ class SearchTest(unittest.TestCase):
             self.assertEqual(sorted(self.ids(query, False)), ["Su", "ikinci/Su"])
         self.write("daily/At.md", "Bugünkü antrenman.")
         self.assertEqual(self.ids("At notunu göster"), [])
+
+    def test_two_notes_of_the_name_that_was_asked_for_both_come(self):
+        for project in ("Alfa", "Beta"):
+            self.write(f"projeler/{project}/Toplantı planı.md", f"{project} ekibiyle salı toplantısı, bütçe ve takvim.")
+        for query in ("Toplantı planı notuna bak", "Toplantı planı notunda ne yazıyor", "Toplantı planı dosyasından özetle", "Toplantı planı notunu aç"):
+            with self.subTest(query=query):
+                self.assertEqual(sorted(self.ids(query)), ["projeler/Alfa/Toplantı planı", "projeler/Beta/Toplantı planı"])
+
+    def test_matching_note_names_are_not_lost_to_a_reminder_that_mentions_them(self):
+        self.write("Alfa/Kira.md", "Ödeme günü cuma.")
+        self.write("Beta/Kira.md", "Dekont bankada.")
+        wanted = ["Alfa/Kira", "Beta/Kira"]
+        self.assertEqual(sorted(self.ids("Kira notuna bak")), wanted)
+
+        question = "Kira notunda ne yazıyor"
+        self.write("Yapılacaklar.md", question + "?")
+        self.assertEqual(sorted(self.ids(question)), wanted)
+        self.assertIn("Yapılacaklar", self.ids(question, False))
+        self.assertIn(self.ids(question, limit=1)[0], wanted)
+
+    def test_a_name_of_more_notes_than_a_prompt_gets_and_a_stock_name_stay_questions(self):
+        for n in range(4):
+            self.write(f"P{n}/Bütçe.md", f"Toplam {n}00.000 TL.")
+            self.assertEqual(len(self.ids("Bütçe notuna bak")), n + 1 if n < 3 else 0)
+        for name in ("A", "B"):
+            self.write(name + "/Kurallar.md", "Kural " + name)
+        self.assertEqual(self.ids("Kurallar notuna bak"), [])
+
+    def test_shared_note_names_keep_turkish_case_variants(self):
+        for left, right in (("KITAP", "kitap"), ("İzmir", "IZMIR"), ("DİYARBAKIR", "Diyarbakır")):
+            paths = ["A/" + left, "B/" + right]
+            for path in paths:
+                self.write(path + ".md", "Yeni kayıt.")
+            for name in (left, right):
+                with self.subTest(name=name):
+                    self.assertEqual(sorted(self.ids(name + " notuna bak")), paths)
+
+    def test_duplicate_name_check_uses_only_current_visible_titles_and_aliases(self):
+        self.write("A/Ev.md", "Ödeme 1 Nisan.", title="Kira")
+        self.write("B/Ofis.md", "Ödeme 5 Nisan.", aliases=["Kira"])
+        self.write("Yapılacaklar.md", "Kira notunu aç?")
+        self.write("C/Kira.md", "Eski dekont.")
+        self.write("D/Kira.md", "Gizli.", visibility="private")
+        (self.vault / "C/Kira.md").rename(self.vault / "C/Eski.md")
+        self.assertEqual(sorted(self.ids("Kira notunu aç")), ["A/Ev", "B/Ofis"])
+
+    def test_exact_title_limit_applies_after_project_filtering(self):
+        for n in range(64):
+            self.write(f"archive-{n}/Su.md", "Eski sayaç.", project="archive")
+        self.write("shop/Su.md", "Yeni sayaç.", project="shop")
+        for query, strict, also in (("Su", False, None), ("Su notunu göster", True, None),
+                                    ("missingterm", False, "Su")):
+            with self.subTest(query=query):
+                self.assertEqual(self.ids(query, strict, also=also, project="shop", limit=1), ["shop/Su"])
+
+    def test_a_second_visible_title_after_the_first_batch_stays_ambiguous(self):
+        self.write("a/Su.md", "Ön sayaç.", project="shop")
+        for n in range(63):
+            self.write(f"archive-{n}/Su.md", "Eski sayaç.", project="archive")
+        self.write("z/Su.md", "Arka sayaç.", project="shop")
+        self.assertEqual(self.ids("Su notunu göster", project="shop", limit=1), [])
+        self.assertEqual(self.ids("Su", False, project="shop"), ["a/Su", "z/Su"])
 
     def test_exact_note_name_is_found_even_when_many_notes_mention_its_word(self):
         for index in range(70):
@@ -538,12 +813,17 @@ class SearchTest(unittest.TestCase):
             ("nişan", "Nişan 21 Eylül, salon 300 kişilik.", "nişan ne zaman", "nişana kaç kişi geliyor", "nişanım"),
             ("Web sitesi", "Alan adı mart ayında yenilenecek.", "Web sitesi notunu göster", "web sitesi notumu aç", "?Web sitesi notumu aç"),
             ("Test planı", "Önce giriş, sonra ödeme.", "Test planı notumu aç", "Test planı dosyasını aç"),
+            ("KVKK metni", "Avukat onayladı.", "KVKK notunu göster", "KVKK notuna bak", "KVKK notunda ne yazıyor", "KVKK dosyasından özetle"),
             ("Ekran kartı", "RTX olanı 32 bin liraydı.", "Ekran kartı notunu göster"),
             ("Genel notlar", "Ufak tefek şeyler.", "Genel notlar notunu göster"),
             ("Toplantı notları", "Notlar ve fikirler, notlar ve fikirler burada."),
-            ("Fikirler", "Balkona limon ağacı.", "Fikirler notumu aç", "?Fikirler notumu aç"),
+            ("Fikirler", "Balkona limon ağacı.", "Fikirler notumu aç", "?Fikirler notumu aç", "Fikirler notuna bak",
+             "?Fikirler notuna bak", "fikirler notumda ne var", "Fikirler notunda ne yazıyordu", "Fikirler notumda ne yazıyor", "Fikirler dosyasına bakar mısın"),
             ("2025-733 Esas", "Kiracı tahliye, Rıza Bey.", "2025/733", "2025-733", "?2025/733 dosyası ne durumda"),
             ("2025_812 icra", "Alacaklı banka.", "2025/812 kimin"),
+            ("2025-944-kat-ihtari", "Yönetici aradı.", "2025/944", "?2025/944 dosyası ne durumda"),
+            ("esas-2025-615", "Bilirkişi bekleniyor.", "2025/615", "2025-615", "?2025/615 dosyası ne durumda"),
+            ("Müvekkil/2025-377-demir/keşif", "Bilirkişi geldi.", "2025/377", "?2025/377 keşfi ne zamandı"),
             ("Müvekkil/2024-518 Demir/duruşma", "Tanık listesi eksik.", "2024/518", "?2024/518 duruşma ne zaman"),
             ("istinaf", "Dosya no 2024 / 655, dilekçe verilecek.", "2024/655 ne zaman", "?2024/655 ne zaman"),
             ("merhaba", "Selam, günaydın, iyi akşamlar, kolay gelsin.", "merhaba notunu göster"),
@@ -575,6 +855,18 @@ class SearchTest(unittest.TestCase):
         self.write("birlikte.md", question)
         self.assertEqual(self.ids(question), ["birlikte"])
 
+    def test_notes_that_were_moved_away_do_not_have_their_folder_listed(self):
+        for i in range(5):
+            self.write(f"Çalışma/Şişe {i}.md", "Mavi Çınar sergisi.")
+        self.write("sergi.md", "Mavi Çınar sergisi cuma günü saat 14.00'te açılıyor, salon Kadıköy'de.")
+        self.assertEqual(core.fill(self.store), 0)
+        (self.vault / "Çalışma").rename(self.vault.parent / "Çalışma")
+        (self.vault / "Çalışma").mkdir()
+        for strict in (True, False):
+            with self.subTest(strict=strict), patch.object(runtime.os, "listdir", wraps=os.listdir) as listdir:
+                self.assertEqual(self.ids("Mavi Çınar sergisi", strict), ["sergi"])
+                self.assertEqual(listdir.call_count, 0)
+
     def test_a_missing_dotted_name_does_not_send_the_reader_through_the_whole_vault(self):
         question = "fatura palmiye baklava gazoz çikolata mandalina lamba süpürge otopark balkon"
         for i, word in enumerate(question.split() * 6):
@@ -595,9 +887,88 @@ class SearchTest(unittest.TestCase):
             self.ids("merhaba " + pasted)
             self.assertLess(time.process_time() - started, 10)
 
+    def test_a_long_note_is_cut_around_the_form_that_was_found(self):
+        filler = "\n\n".join(f"Balkon saksısı {n}: toprak, gübre, sulama takvimi." for n in range(300))
+        for name, said, *asked in (("ev", "Kira 24.900 TL.", "kiram ne kadar", "24900"), ("aile", "Anne telefonu 555 12 34.", "annemin"),
+                                   ("tasinma", "Yeni adres Moda.", "adresi"), ("gunluk", "2026-12-03: bütçe konuşuldu.", "3 aralıkta"),
+                                   ("cati", "3 Aralık toplantısı: çatı onarılacak.", "3 aralıkta çatı ne oldu")):
+            header = "Oluşturma: 2026-12-03, sürüm 3" if name == "cati" else ""
+            self.write(name + ".md", f"{header}\n\n{filler}\n\n{said}\n\n{filler}")
+            for question in asked:
+                for listed in (False, True):
+                    with self.subTest(question=question, listed=listed):
+                        found = self.store.context_for("claude", question, explicit=True, list_mode=listed)["records"][0]
+                        self.assertEqual((found["id"], said in found["text"]), (name, True))
+
+    def test_short_excerpts_keep_the_whole_amount_instead_of_a_larger_one(self):
+        for i, (number, written) in enumerate((("18500", "18.500"), ("18.500", "18.500"), ("18.500", "18500"))):
+            self.write(f"teklif{i}.md", "Yenileme 18.500.000 TL.\n" + LONG + f"\nOnarım {written} TL.", project=f"ev{i}")
+            for mode in ({"list_mode": True}, {"budget_chars": 900}):
+                with self.subTest(number=number, written=written, mode=mode):
+                    result = core.context_for(self.store, "claude", number, explicit=True, project=f"ev{i}", **mode)
+                    excerpt = result["records"][0]["text"]
+                    self.assertIn(f"Onarım {written} TL", excerpt)
+                    self.assertNotIn("18.500.000", excerpt)
+
+    def test_short_excerpts_distinguish_prices_by_their_fractional_part(self):
+        self.write("teklif.md", "Yenileme 18.500,00 TL.\n" + LONG + "\nKapı onarımı 18500,50 TL.")
+        for query, expected in (("Kapı onarımı 18.500,50 TL", "18500,50"), ("18.500,50", "18500,50"),
+                                ("18500,50", "18500,50")):
+            for mode in ({"list_mode": True}, {"budget_chars": 900}):
+                with self.subTest(query=query, mode=mode):
+                    excerpt = core.context_for(self.store, "claude", query, explicit=True, **mode)["records"][0]["text"]
+                    self.assertIn(expected, excerpt)
+
+    def test_a_whole_price_prefers_zero_cents_to_a_different_price(self):
+        self.write("teklif.md", "Yenileme 18.500,50 TL.\n" + LONG + "\nKapı onarımı 18500,00 TL.")
+        for query in ("Kapı onarımı 18500 TL", "18.500", "18.500,00"):
+            for mode in ({"list_mode": True}, {"budget_chars": 900}):
+                with self.subTest(query=query, mode=mode):
+                    excerpt = core.context_for(self.store, "claude", query, explicit=True, **mode)["records"][0]["text"]
+                    self.assertIn("18500,00", excerpt)
+
     def test_a_number_alone_finds_notes_in_the_command(self):
         self.write("kat.md", "Depo 3 numarada.")
         self.assertEqual(self.ids("3", False)[:1], ["kat"])
+
+    def test_short_excerpts_keep_the_requested_programming_language(self):
+        for i, (asked, other) in enumerate((("C++", "C#"), ("C#", "C++"))):
+            self.write(f"ders{i}.md", f"{other} dersi ertelendi.\n" + LONG + f"\n{asked} dersi perşembe.", project=f"kurs{i}")
+            for mode in ({"list_mode": True}, {"budget_chars": 900}):
+                with self.subTest(asked=asked, mode=mode):
+                    result = core.context_for(self.store, "claude", asked.lower() + " dersi", project=f"kurs{i}", explicit=True, **mode)
+                    excerpt = result["records"][0]["text"]
+                    self.assertIn(f"{asked} dersi perşembe.", excerpt)
+                    self.assertNotIn(other, excerpt)
+
+    def test_a_single_language_does_not_outweigh_the_requested_schedule(self):
+        self.write("ders.md", "C++ kursu özet.\n" + LONG + "\nDers programı: perşembe 14.00, sınıf 204.")
+        for mode in ({"list_mode": True}, {"budget_chars": 900}):
+            with self.subTest(mode=mode):
+                result = core.context_for(self.store, "claude", "C++ ders programı", explicit=True, **mode)
+                self.assertIn("sınıf 204", result["records"][0]["text"])
+
+    def test_repeated_languages_do_not_rescan_all_earlier_hits_for_each_block(self):
+        import beyin_v3_passage as passage
+        text = "C# dersleri.\n\n" + "C++ dersleri.\n\n" * 500 + "C++ atölyesi perşembe."
+        comparisons = 0
+
+        class Start(int):
+            def __le__(self, other):
+                nonlocal comparisons
+                comparisons += 1
+                return super().__le__(other)
+
+            def __gt__(self, other):
+                nonlocal comparisons
+                comparisons += 1
+                return super().__gt__(other)
+
+        blocks = [(head, Start(start), end) for head, start, end in passage.split_blocks(text)]
+        with patch.object(passage, "split_blocks", return_value=blocks):
+            start, end, _ = core._locate_matching_passage(text, "C++ atölyesi")
+        self.assertIn("perşembe", text[start:end])
+        self.assertLess(comparisons, len(blocks) * 20)
 
     def test_a_command_reads_the_notes_it_may_show_and_only_counts_the_rest(self):
         for i in range(120):
@@ -617,6 +988,39 @@ class SearchTest(unittest.TestCase):
             self.write(f"tasks/elma{i}.md", "Elma ağacı elma ağacı." + " iş" * i, kind="task", status="done", title="Elma ağacı")
         self.assertEqual(self.ids("elma ağacı", strict=False), [r["id"] for r in found["records"]])
 
+    def test_closed_tasks_leave_their_places_to_open_notes_in_a_prompt(self):
+        for i in range(3):
+            self.write(f"tasks/fener{i}.md", "Zirkon fener bakımı." + " iş" * i, kind="task", status="done", title=f"Zirkon fener {i}")
+            self.write(f"fener{i}.md", "Zirkon fener bakımı bekliyor. " + "Olağan işler sürüyor. " * (i + 3))
+        self.assertEqual(self.ids("zirkon fener ne zaman konuşmuştuk"), ["fener0", "fener1", "fener2"])
+
+    def test_closed_tasks_do_not_fill_the_first_batch_before_open_notes(self):
+        for i in range(24):
+            self.write(f"tasks/fener{i}.md", "Zirkon fener bakımı.", kind="task", status="done", title=f"Zirkon fener {i}")
+        self.write("bakım.md", "Zirkon fener bakımı bekliyor.")
+        self.assertEqual(core.fill(self.store), 0)
+        self.assertEqual(self.ids("zirkon fener", limit=1), ["bakım"])
+        self.assertEqual([r["id"] for r in self.store.candidates("zirkon fener", limit=1, meaning=True)], ["bakım"])
+        self.assertEqual(len(self.ids("zirkon fener", limit=3)), 3)
+        self.assertEqual(self.ids("zirkon fener", statuses="done", limit=1), ["tasks/fener0"])
+
+    def test_a_closed_task_can_still_confirm_the_topic_after_a_title_match(self):
+        self.write("tasks/ad.md", "Zirkon fener bakım bedeli." + " iş" * 250, kind="task", status="done", title="Zirkon fener")
+        self.write("tasks/eski.md", "Zirkon fener bakım bedeli.", kind="task", status="done", title="Önceki hesap")
+        self.write("plan.md", "Zirkon fener bakımı bekliyor." + " iş" * 100)
+        query = "zirkon fener ne kadar"
+        self.assertEqual(self.ids(query, limit=2), ["plan", "tasks/ad"])
+        self.assertEqual(self.ids(query, limit=1), ["plan"])
+
+    def test_short_wording_rescues_a_service_date_from_household_chatter(self):
+        self.write("ev.md", "Evde sıcak su kesilince önce vanaya baktım. Tesisatçı alt katta kaçak buldu.")
+        self.write("duvar.md", "Usta evde su borusu değişimi için fiyat verdi.")
+        spoken = "evde sıcak su için ne zaman usta çağırmıştık bakım için fiyat neydi"
+        topic = "kombi bakımı"
+        for first, other in ((spoken, topic), (topic, spoken)):
+            with self.subTest(first=first):
+                self.assertEqual(self.ids(first, False, also=other, limit=1), ["a"])
+
     def test_two_wordings_bring_the_notes_of_both(self):
         self.assertEqual(set(self.ids("bisiklet zinciri", False, also="kombi ustası")), {"a", "b"})
         self.write("dava.md", "Dosya 2026/481: zirkon kristal platin duruşma.")
@@ -629,6 +1033,60 @@ class SearchTest(unittest.TestCase):
                 ("atlas vergi", "atlas", "atlas", ["vergi"])):
             with self.subTest(query=query, also=also):
                 self.assertEqual(self.ids(query, False, also=also, project=project), wanted)
+
+    def test_case_number_in_a_lower_scoring_passage_still_selects_its_note(self):
+        self.write("hearing.md", "Dosya 2026/481.\n" + LONG + "\nzirkon kristal duruşma tutanak.")
+        self.write("other.md", "Dosya 2026/512. Zirkon kristal duruşma tutanak.")
+        self.write("general.md", "Zirkon kristal duruşma tutanak.")
+        query = "2026/481 zirkon kristal duruşma tutanak"
+        for strict in (True, False):
+            with self.subTest(strict=strict):
+                self.assertEqual(self.ids(query, strict), ["hearing"])
+
+    def test_code_match_survives_a_higher_scoring_alternate_wording(self):
+        self.write("hearing.md", "Dosya 2026/481.\n" + LONG + "\nzirkon kristal duruşma tutanak.")
+        terms = "zirkon kristal duruşma tutanak"
+        for query, also in (("2026/481", terms), (terms, "2026/481")):
+            for mode in ({"list_mode": True}, {"budget_chars": 900}):
+                with self.subTest(query=query, mode=mode):
+                    result = core.context_for(self.store, "claude", query, explicit=True, also=also, **mode)
+                    self.assertEqual([r["id"] for r in result["records"]], ["hearing"])
+                    self.assertIn("2026/481", result["records"][0]["text"])
+
+    def test_requested_case_selects_the_excerpt_even_when_another_case_has_the_project_code(self):
+        self.write("hearing.md", "D-68 2026/512 zirkon kristal duruşma tutanağı pazartesi.\n" + LONG + "\n2026/481 duruşma cuma.")
+        for number in ("2026/481", "2026-481"):
+            for query, options in ((number + " D-68 zirkon kristal duruşma tutanağı", {"strict": True}),
+                                   (number, {"explicit": True, "also": "D-68", "list_mode": True}),
+                                   ("D-68", {"explicit": True, "also": number})):
+                with self.subTest(query=query, options=options):
+                    result = core.context_for(self.store, "claude", query, budget_chars=900, **options)
+                    excerpt = result["records"][0]["text"]
+                    self.assertIn("2026/481 duruşma cuma", excerpt)
+                    self.assertNotIn("2026/512", excerpt)
+
+    def test_short_excerpts_show_the_requested_case_even_with_more_terms_elsewhere(self):
+        self.write("hearing.md", "Dosya 2026/512 zirkon kristal duruşma tutanak.\n" + LONG + "\nDosya 2026/481. Cuma.")
+        for number in ("2026/481", "2026-481", "2026_481"):
+            for mode in ({"list_mode": True}, {"budget_chars": 900}):
+                with self.subTest(number=number, mode=mode):
+                    result = core.context_for(self.store, "claude", number + " zirkon kristal duruşma tutanak", explicit=True, **mode)
+                    self.assertEqual([r["id"] for r in result["records"]], ["hearing"])
+                    excerpt = result["records"][0]["text"]
+                    self.assertIn("2026/481", excerpt)
+                    self.assertNotIn("2026/512", excerpt)
+
+    def test_case_excerpts_do_not_get_stuck_on_a_summary_or_title(self):
+        # A note about one file only is still cut where most of the words are.
+        cases = (("Dosya 2026/481 özet.", "Dosya 2026/481 zirkon kristal."),
+                 ("Dosya 2026/481 özet. Dosya 2026/512.", "Dosya 2026/481 zirkon kristal."))
+        for i, (start, answer) in enumerate(cases):
+            self.write(f"hearing{i}.md", start + "\n" + "Not. " * 200 + "\n" + answer, project=f"trial{i}")
+            for query in ("2026/481 zirkon kristal", "dosya 2026/481 zirkon kristal"):
+                for mode in ({"list_mode": True}, {"budget_chars": 900}):
+                    with self.subTest(start=start, query=query, mode=mode):
+                        result = core.context_for(self.store, "claude", query, explicit=True, project=f"trial{i}", **mode)
+                        self.assertIn(answer, result["records"][0]["text"])
 
     def test_file_numbers_with_hyphen_or_underscore_stay_isolated(self):
         self.write("dava.md", "Dosya 2026/481: zirkon kristal duruşma 4 Mart.")
@@ -660,6 +1118,16 @@ class SearchTest(unittest.TestCase):
         self.assertEqual(self.ids("teleferik ihalesi", False, statuses=["archived"]), ["e"])
         self.assertEqual(self.sql("SELECT words FROM notes WHERE id IN ('u', 'r')")[0], [("1",), ("1",)])
 
+    def test_opening_the_index_leaves_its_last_byte(self):
+        core.fill(self.store)
+        index = self.store.state_dir / core.INDEX
+        content = index.read_bytes()[:-1] + b"\x1a"  # the end of a text file for Windows
+        index.write_bytes(content)
+        with patch.object(core.sqlite3, "connect", side_effect=sqlite3.OperationalError), self.assertRaises(sqlite3.OperationalError):
+            with core._open(self.store, "rwc"):
+                pass
+        self.assertEqual(index.read_bytes(), content)
+
     def test_the_words_of_a_deleted_note_leave_the_file(self):
         self.write("k.md", "Sauna sobası zorblatula markasıydı.")
         core.fill(self.store)
@@ -669,6 +1137,98 @@ class SearchTest(unittest.TestCase):
             db.execute("DELETE FROM records WHERE id='k'")
         core.fill(self.store)
         self.assertNotIn(b"zorblatul", index.read_bytes())
+
+    def test_deleting_8192_passage_chat_trace_leaves_no_ghost_postings_or_neighbor_loss(self):
+        def make_store(label):
+            root = Path(self.tmp.name) / label
+            vault, state = root / "vault", root / "state"
+            vault.mkdir(parents=True)
+            store = runtime.MemoryStore(state, vault)
+            self.addCleanup(store.close)
+            return vault, state, store
+
+        def drain(store):
+            while core.fill(store) > 0:
+                pass
+
+        # Odd rowid (note=1): deleting an 8192-passage chat_trace must remove passages 1..8191.
+        vault1, state1, store1 = make_store("odd-rowid")
+        paras = ["p"] * (1 << core.BITS)
+        paras[500] = "gizlikelime500"
+        big_text = "\n\n".join(paras)
+        (vault1 / "trace.md").write_text(big_text, encoding="utf-8")
+        store1.ingest({"id": "trace", "source": "trace.md", "text": big_text, "facts": {}, "kind": "note",
+                       "chat_trace": True, "status": "active", "updated_at": "2026-10-11T10:00:00Z",
+                       "visibility": "private"})
+        drain(store1)
+        index1 = state1 / core.INDEX
+        self.assertIn(b"gizlikelime500", index1.read_bytes())
+        with closing(sqlite3.connect(store1.database)) as db, db:
+            db.execute("DELETE FROM records WHERE id='trace'")
+        drain(store1)
+        self.assertNotIn(b"gizlikelime500", index1.read_bytes())
+        (vault1 / "ic.md").write_text("Tek paragraf not.", encoding="utf-8")
+        store1.ingest({"id": "ic", "source": "ic.md", "text": "Tek paragraf not.", "facts": {}, "kind": "note",
+                       "status": "active", "updated_at": "2026-10-11T10:00:00Z", "visibility": "internal"})
+        drain(store1)
+        self.assertEqual(store1.context_for("claude", "gizlikelime500", explicit=True)["records"], [])
+        self.assertEqual(store1.context_for("claude", "gizlikelime500", strict=True)["records"], [])
+
+        # Even rowid (note=2): deleting an 8192-passage chat_trace must not delete note=3 passage 0.
+        vault2, state2, store2 = make_store("even-rowid")
+        paras2 = ["p"] * (1 << core.BITS)
+        paras2[0] = "ortakkelime999"
+        big_text2 = "\n\n".join(paras2)
+        for name, text, extra in (
+            ("n1.md", "ilk not", {}),
+            ("n2.md", big_text2, {"chat_trace": True}),
+            ("n3.md", "ortakkelime999 ucuncu notta", {}),
+        ):
+            (vault2 / name).write_text(text, encoding="utf-8")
+            store2.ingest({"id": name[:-3], "source": name, "text": text, "facts": {}, "kind": "note",
+                           "status": "active", "updated_at": "2026-10-11T10:00:00Z",
+                           "visibility": "internal", **extra})
+        drain(store2)
+        self.assertEqual(sorted(r["id"] for r in store2.context_for("claude", "ortakkelime999", explicit=True)["records"]),
+                         ["n2", "n3"])
+        with closing(sqlite3.connect(store2.database)) as db, db:
+            db.execute("DELETE FROM records WHERE id='n2'")
+        drain(store2)
+        self.assertEqual([r["id"] for r in store2.context_for("claude", "ortakkelime999", explicit=True)["records"]],
+                         ["n3"])
+
+    def test_limit_zero_returns_empty_without_leaking_unredacted_task_secrets(self):
+        (self.vault / ".beyin-preferences.json").write_text(
+            json.dumps({"secret_filter": True}), encoding="utf-8"
+        )
+        secret = "Hunter2SuperGizli99"
+        self.write(
+            "tasks/GizliGorev.md",
+            "Görev açıklaması.",
+            kind="task",
+            title="GizliGorev",
+            next_action=f"password: {secret}",
+        )
+        self.assertEqual(self.store.candidates("GizliGorev notunu göster", strict=True, limit=0), [])
+        self.assertEqual(core.search(self.store, "GizliGorev notunu göster", strict=True, limit=0)[0], [])
+        self.assertEqual(
+            self.store.context_for("claude", "GizliGorev notunu göster", strict=True, limit=0)["records"], []
+        )
+        ctx = self.store.context_for("claude", "GizliGorev", strict=False, limit=0, explicit=True)
+        self.assertEqual(ctx["records"], [])
+        self.assertGreaterEqual(ctx["omitted_count"], 1)
+        self.assertTrue(ctx["truncated"])
+        shown = [row[1] for row in core.search(self.store, "GizliGorev notunu göster", strict=True, limit=1)[0]]
+        self.assertEqual(len(shown), 1)
+        self.assertNotIn(secret, json.dumps(shown, ensure_ascii=False))
+
+    def test_grouped_number_in_strict_query_finds_dotted_amount(self):
+        self.write("knowledge/Fatura.md", "Toplam tutar 18.500 TL olarak belirlendi.", title="Fatura")
+        self.write("knowledge/DigerFatura.md", "Toplam tutar 185000 TL olarak belirlendi.", title="DigerFatura")
+        ctx = self.store.context_for("claude", "18500 TL ne kadardı?", strict=True)
+        self.assertFalse(ctx["abstained"])
+        self.assertEqual([r["source"] for r in ctx["records"]], ["knowledge/Fatura.md"])
+        self.assertEqual(self.ids("500 TL neydi"), [])  # the end of 18.500 is no amount of its own
 
 
 class CortexTest(unittest.TestCase):

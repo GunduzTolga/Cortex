@@ -86,7 +86,8 @@ class LegacySyncEngine(subject.SyncEngine):
                     records[record['id']] = record
                     owners.setdefault(record['id'], []).append(relative)
                 except (ValueError, OSError, UnicodeError) as exc:
-                    warnings.append({'source': relative, 'reason': str(exc)})
+                    private = {'kind': 'privacy_refused'} if subject._refused_says_private(self.root / relative) else {}
+                    warnings.append({'source': relative, **private, 'reason': str(exc)})
         for id in sorted(duplicate):
             records.pop(id, None)
             # The report names the copies since the conflict was scoped to its own sources.
@@ -329,7 +330,8 @@ class WarmSyncTest(unittest.TestCase):
         with patch.object(Path, 'read_bytes', read):
             records, warnings, _ = self.engine._scan()
         self.assertEqual(records, {})
-        self.assertEqual(warnings, [{'source': 'notes/note.md', 'reason': 'source missing or outside vault'}])
+        # A note that is gone by now may have been a private one: its name stays out of what an agent reads.
+        self.assertEqual(warnings, [{'source': 'notes/note.md', 'kind': 'privacy_refused', 'reason': 'source missing or outside vault'}])
 
     def test_symlink_swap_between_reads_matches_original(self):
         original_read = Path.read_bytes

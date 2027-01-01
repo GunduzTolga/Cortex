@@ -743,6 +743,51 @@ def _check_stored_receipt_refs(refs):
         raise ValueError('missing or invalid refs')
 
 
+def _refused_says_private(path):
+    """Whether a note that sync refused marks itself private, on any side of a git conflict: its name then stays out of
+    what an agent reads (agent_warnings). A file that cannot be read now may be a private one.
+    After AvenoxBeyin 3.43.2, MIT License, Copyright (c) 2026 Avenox."""
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return False  # a link or a pipe is refused for what it is, and not read for its name
+        with open(path, 'rb') as stream:
+            raw = stream.read(4 * 1024 * 1024)
+    except OSError:
+        return True
+    codes = ('utf-16',) if raw[:2] in (b'\xff\xfe', b'\xfe\xff') else ('utf-8', 'cp1254')
+    for text in {raw.decode(code, errors='replace') for code in codes}:
+        sides, side = ([], []), None  # the two notes a conflict is made of: a line outside it belongs to both
+        for line in text.splitlines(keepends=True):
+            if line.startswith(('<<<<<<<', '|||||||', '>>>>>>>')) or side is not None and line.rstrip() == '=======':
+                side = {'<': 0, '|': 2, '=': 1}.get(line[0])
+            else:
+                for number, lines in enumerate(sides):
+                    if side in (None, number):
+                        lines.append(line)
+        for lines in sides:
+            side = ''.join(lines)
+            try:
+                if effective_visibility(parse(side)[0]) == 'private':
+                    return True
+            except ValueError:
+                pass  # read line by line below
+            try:
+                head = (_frontmatter(side) or ((), ''))[0]
+            except ValueError:  # the header does not end: on the safe side, all of it is read as one
+                head = lines[1:]
+            if header_marks_private(head):
+                return True
+    return False
+
+
+def agent_warnings(result):
+    """The answer of a command without the names of refused private notes; `sync` itself tells the person which."""
+    if isinstance(result, dict):
+        private = result.get('kind') == 'privacy_refused'
+        return {key: agent_warnings(value) for key, value in result.items() if not (private and key == 'source')}
+    return [agent_warnings(value) for value in result] if isinstance(result, list) else result
+
+
 def _has_conflict_markers(text):
     """True when a merge left <<<<<<< / ======= / >>>>>>> in order (#205).
 
@@ -1380,7 +1425,8 @@ class SyncEngine:
                     if cache is not None:
                         cache.read(relative, st, record['id'])
                 except (ValueError, OSError, UnicodeError) as exc:
-                    warnings.append({'source': relative, 'reason': str(exc)})
+                    private = {'kind': 'privacy_refused'} if _refused_says_private(Path(directory) / name) else {}
+                    warnings.append({'source': relative, **private, 'reason': str(exc)})
                     unreadable.add(relative)
         for id in sorted(duplicate):
             records.pop(id, None)

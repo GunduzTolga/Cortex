@@ -34,7 +34,8 @@ _SECRET_WORD = (r"(?:api[_ -]?key|access[_ -]?token|token|secret[_ -]?(?:access[
 _SECRET_NAME = (r"(?:(?a:(?:[a-z_][a-z0-9_]*_|_)?)(?:" + _SECRET_WORD + r"|pass)"
                 # DbPassword and JwtSecret too: a capital first letter, and the seam behind a small letter or a digit,
                 # so MYSECRET stays text. After AvenoxBeyin 3.42.0, MIT License, Copyright (c) 2026 Avenox.
-                r"|(?-i:[a-z][a-zA-Z0-9]*(?=[A-Z])|[A-Z][a-zA-Z0-9]*(?<=[a-z0-9])(?=[A-Z]))" + _SECRET_WORD + ")")
+                # A field of a class may open with an underscore, _DbPassword (3.43.2).
+                r"|(?-i:_{0,2}(?:[a-z][a-zA-Z0-9]*(?=[A-Z])|[A-Z][a-zA-Z0-9]*(?<=[a-z0-9])(?=[A-Z])))" + _SECRET_WORD + ")")
 # A value that only names where the secret comes from is not the secret, whatever the name says: a
 # dotted reference (tokenizer.eos_token, settings.SECRET) or a call or subscript that closes and ends
 # the value (os.getenv(...), userdata.get(...), form.cleaned_data[...]). The reference starts with a
@@ -228,6 +229,14 @@ _HEADING_ASSIGNMENT = re.compile(
     + _BLANK + r"""*:?""" + _BLANK + r"""*\#{0,6}|(?P<bold>\*\*|__)(?:[^\r\n\\*_]{1,40}[ ])?""" + _LABEL_NAME + r"""(?P=bold))"""
     + _BLANK + "*(?:" + _BREAK + _BLANK + r"""*){1,3}(?:[-*+]""" + _BLANK + r"""+)?\x60{0,3}(?P<value>(?!\[\[|!\[|\#|\|)(?:"""
     + r"""(?!["\x60])""" + _VALUE_WORD + r"""){8,512})\x60{0,3}""" + _BLANK + r"""*(?=""" + _BREAK + r"""|\Z|\\{0,8}")""")
+# The value stands alone in a code block under its heading or its label: "Şifre:", a fence, "V", the closing fence.
+# After AvenoxBeyin 3.43.0, MIT License, Copyright (c) 2026 Avenox.
+_FENCED_ASSIGNMENT = re.compile(
+    r"""(?im)(?:^|(?<=\\n)|(?<="))[ \t>]{0,16}(?:\#{1,6}""" + _BLANK + r"""+(?:[^\r\n\\#]{1,40}[ ])?""" + _LABEL_NAME + _BLANK
+    + r"""*:?""" + _BLANK + r"""*\#{0,6}|(?:[-*+]""" + _BLANK + r"""+)?(?P<bold>\*\*|__)(?:[^\r\n\\*_]{1,40}[ ])?""" + _LABEL_NAME
+    + r""":?(?P=bold):?|(?:[-*+]""" + _BLANK + r"""+)?(?:[^\r\n\\:=]{1,40}[ ])?""" + _LABEL_NAME + _BLANK + r"""*:)""" + _BLANK
+    + "*(?:" + _BREAK + r"""[ \t>]{0,16}){1,3}(?P<fence>\x60{3,16}|~{3,16})[a-z+.-]{0,20}""" + _BLANK + "*" + _BREAK
+    + r"""[ \t>]{0,16}(?P<value>""" + _VALUE_WORD + r"""{8,512})""" + _BLANK + "*" + _BREAK + r"""[ \t>]{0,16}(?P=fence)""")
 # One label for a user name and a password ("Kullanıcı adı / şifre: ahmet / V", "username and password:
 # ahmet V"): the rules above take the first word behind it. Only the password is masked here.
 _LOGIN_PAIR = re.compile(
@@ -330,6 +339,8 @@ def _prefixed(prefix, rest):
     return re.compile(prefix + r"(?<![A-Za-z0-9_]" + prefix + ")" + rest)
 
 
+_MIXED = r"(?=[A-Za-z_-]*[0-9])(?=[a-z0-9_-]*[A-Z])"
+
 BUILTIN_PATTERNS = (
     re.compile(r"(?i)(?<=[?&])" + _SECRET_NAME + r"=[^&\s]{8,}"),
     # From AvenoxBeyin 3.20.0 (#1025), MIT License, Copyright (c) 2026 Avenox.
@@ -342,6 +353,9 @@ BUILTIN_PATTERNS = (
     _CURL_USER,
     _SHORT_PASSWORD_FLAG,
     re.compile(r"(?<=://)[^/\s?#:]*:[^/\s?#]*(?=@[^/\s?#@]+)"),
+    # GitHub App installation tokens since 2026 (also the GITHUB_TOKEN of Actions), ghs_APPID_JWT: before the short form,
+    # which would leave the rest of it readable. From AvenoxBeyin 3.42.3, MIT License, Copyright (c) 2026 Avenox.
+    _prefixed(r"ghs_", r"[A-Za-z0-9_-]{16,1000}(?:\.[A-Za-z0-9_-]{16,1000}){2}(?![A-Za-z0-9_-])"),
     re.compile(r"\bgh(?:p|o|u|s|r)_[A-Za-z0-9]{20,255}\b"),
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,255}\b"),
     # Hugging Face access token: hf_ plus exactly 34 letters or digits. A fixed length
@@ -467,11 +481,32 @@ BUILTIN_PATTERNS = (
     _prefixed(r"GOCSPX-", r"[A-Za-z0-9_-]{28}(?![A-Za-z0-9_-])"),
     _prefixed(r"whsec_", r"[A-Za-z0-9+/]{24,100}={0,2}(?![A-Za-z0-9+/=])"),
     _prefixed(r"sb_secret_", r"[A-Za-z0-9_-]{20,100}(?![A-Za-z0-9_-])"),
+    # From AvenoxBeyin 3.42.3, MIT License, Copyright (c) 2026 Avenox.
+    # The keys that Google AI Studio creates instead of AIza ones since 2026.
+    _prefixed(r"AQ\.Ab", r"[A-Za-z0-9_-]{40,}(?![A-Za-z0-9_-])"),
+    # Cloudflare, Vercel, Tavily, Figma, ElevenLabs, Resend, Pinecone, Cerebras, Neon, PostHog, LangSmith, Airtable,
+    # Tailscale and Amazon Bedrock. Where a key may hold _ and - it needs a digit and a capital too: vcr_, phx_ and
+    # figd_ also open long names in code.
+    _prefixed(r"cf", r"(?:ut|at|k|ast)_[A-Za-z0-9]{40}[a-f0-9]{8}(?![A-Za-z0-9])"),
+    _prefixed(r"vc", r"[aikpr]_" + _MIXED + r"[A-Za-z0-9_-]{56}(?![A-Za-z0-9_-])"),
+    _prefixed(r"tvly-", r"(?:[A-Za-z0-9]{3,6}-)?[A-Za-z0-9]{32,42}(?![A-Za-z0-9])"),
+    _prefixed(r"figd_", _MIXED + r"[A-Za-z0-9_-]{38,42}(?![A-Za-z0-9_-])"),
+    _prefixed(r"sk_", r"[a-f0-9]{48}(?![A-Za-z0-9_])"),
+    _prefixed(r"re_", r"[1-9A-HJ-NP-Za-km-z]{8}_[1-9A-HJ-NP-Za-km-z]{24}(?![A-Za-z0-9_])"),
+    _prefixed(r"pcsk_", r"[A-Za-z0-9]{5,6}_[A-Za-z0-9]{63}(?![A-Za-z0-9])"),
+    _prefixed(r"csk-", r"[a-z0-9]{48}(?![A-Za-z0-9])"),
+    _prefixed(r"napi_", r"[A-Za-z0-9]{64}(?![A-Za-z0-9])"),
+    _prefixed(r"phx_", _MIXED + r"[A-Za-z0-9_-]{41,49}(?![A-Za-z0-9_-])"),
+    _prefixed(r"lsv2_", r"(?:pt|sk)_[a-f0-9]{32}_[a-f0-9]{10}(?![A-Za-z0-9_])"),
+    _prefixed(r"pat", r"[A-Za-z0-9]{14}\.[a-f0-9]{64}(?![A-Za-z0-9])"),
+    _prefixed(r"tskey-", r"(?:[a-z]+-)?k[A-Za-z0-9]{4,16}CNTRL-[A-Za-z0-9]{20,40}(?![A-Za-z0-9])"),
+    _prefixed(r"ABSK", r"[A-Za-z0-9+/]{109,269}={0,2}(?![A-Za-z0-9+/=])"),
     # Last: a value taken here must not hide the first word of a form above ("**secret**: x/Bearer ...").
     _MARKED_ASSIGNMENT,
     _OTHER_ASSIGNMENT,
     _QUALIFIED_ASSIGNMENT,
     _HEADING_ASSIGNMENT,
+    _FENCED_ASSIGNMENT,
     _TABLE_ROW,
 )
 
@@ -732,7 +767,8 @@ def _table_value_is_not_secret(value):
 _VALUE_CHECKS = {_XML_SECRET: _xml_value_is_not_secret, _CURL_USER: _curl_value_is_not_secret,
                  _MARKED_ASSIGNMENT: _marked_value_is_not_secret, _OTHER_ASSIGNMENT: _marked_value_is_not_secret,
                  _QUALIFIED_ASSIGNMENT: _qualified_value_is_not_secret, _LOGIN_PAIR: _qualified_value_is_not_secret,
-                 _HEADING_ASSIGNMENT: _heading_value_is_not_secret, _TABLE_ROW: _table_value_is_not_secret}
+                 _HEADING_ASSIGNMENT: _heading_value_is_not_secret, _FENCED_ASSIGNMENT: _heading_value_is_not_secret,
+                 _TABLE_ROW: _table_value_is_not_secret}
 
 # From AvenoxBeyin 3.19.0 (#1019, #1171), MIT License, Copyright (c) 2026 Avenox.
 # A note line such as "Şifre: değiştirilmedi." reports the state of a password; it holds none. A
@@ -760,7 +796,8 @@ def _is_status_line(text, start, end):
 
 # Patterns that find a value by the name beside it. All the others know a credential by its own shape.
 _NAMED_PATTERNS = {BUILTIN_PATTERNS[0], _LOGIN_PAIR, _ASSIGNMENT, _XML_SECRET, _CURL_USER, _SHORT_PASSWORD_FLAG, _MARKED_ASSIGNMENT,
-                   _OTHER_ASSIGNMENT, _QUALIFIED_ASSIGNMENT, _HEADING_ASSIGNMENT, _TABLE_ROW, *VALUE_PATTERNS}
+                   _OTHER_ASSIGNMENT, _QUALIFIED_ASSIGNMENT, _HEADING_ASSIGNMENT, _FENCED_ASSIGNMENT, _TABLE_ROW,
+                   *VALUE_PATTERNS}
 _VALUE_BEHIND_NAME = re.compile(r"""[^:=>]*(?::=|=>|[:=])\s*""")
 _EXAMPLE = re.compile(r"(?i)x{3}|\.{3}|\u2026|example|[öo]rnek|placeholder|your[_-]|changeme|de[ğg]i[şs]tir")
 _CODE_MARKS = re.compile(r"[(){}<>\[\]]|::|->|\\")
@@ -823,7 +860,18 @@ def _custom_literals(state):
         values.append(value)
         if len(values) > 100:
             raise ValueError('secret-patterns.txt supports at most 100 literals')
-    return values
+    # The longest first: with "Ayşe" before it, "Ayşe Demir" kept the surname readable (AvenoxBeyin 3.45.2).
+    return sorted(values, key=len, reverse=True)
+
+
+# The variable that holds the credential names it only: `password: ${DB_PASSWORD}` stays. Beside another value
+# (`${NAME:-value}`, `|| "value"`) it is masked, and so is a name that does not end like one of a credential:
+# $UMMER2026 and $ECRET_2026 are passwords. From AvenoxBeyin 3.42.3, MIT License, Copyright (c) 2026 Avenox.
+_ENV_NAME = r"[A-Za-z_]\w*(?<=(?i:.key|oken|cret|word|pass|.pwd|sswd|rola|ifre))"
+_ENV_REFERENCE = re.compile(
+    r"""[^:=]{1,80}(?::=|=>|[:=])\s*\\{0,8}["']?(?:\$(?:env:""" + _ENV_NAME + r"""|(?=[A-Z0-9]+_[A-Z0-9_]+(?!\w))""" + _ENV_NAME + ")"
+    r"""|\$\{(?:env[:.])?""" + _ENV_NAME + r"""\}|\$\(""" + _ENV_NAME + r"""\))[.,;:)\]}"'\\]*""")
+_ENV_DEFAULT = re.compile(r"[ \t]*(?:\|\||[?+]|(?:\|[ \t]*default|or|if)\b)")
 
 
 def _mask_span(pattern, text, match, status):
@@ -841,6 +889,8 @@ def _mask_span(pattern, text, match, status):
             return None
         return start, stop
     start, stop = match.span()
+    if pattern is _ASSIGNMENT and _ENV_REFERENCE.fullmatch(text, start, stop) and not _ENV_DEFAULT.match(text, stop):
+        return None
     if status and pattern is _ASSIGNMENT and _is_status_line(text, start, stop):
         return None
     return start, stop

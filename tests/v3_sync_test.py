@@ -131,6 +131,31 @@ class SourceSyncTest(unittest.TestCase):
         self.assertEqual(report['warnings'], [])
         self.assertEqual([r['id'] for r in self.records()], ['nebula-task'])
 
+    def test_a_refused_private_note_is_named_to_the_person_and_to_no_agent(self):
+        # AvenoxBeyin 3.43.2: with the markers above its header the note looked like one that hides nothing.
+        with patch.object(sys, 'path', [str(MODULE.parent), *sys.path]):
+            from beyin_v3_hook import attention
+        agent_warnings = self.module.agent_warnings
+        secret = '---\ntitle: Zirkon\nvisibility: private\n---\nKova mor.\n'
+        folder = self.write().parent
+        cases = {'bas.md': f'<<<<<<< HEAD\n{secret}=======\n{secret}>>>>>>> x\n',
+                 'icinde.md': '---\ntitle: Zirkon\n<<<<<<< HEAD\nvisibility: private\n||||||| temel\n=======\nvisibility: internal\n>>>>>>> x\n---\nKova.\n',
+                 'json.md': '<<<<<<< HEAD\n---\n{"visibility": "private"}\n---\nKova.\n=======\nAçık.\n>>>>>>> x\n',
+                 'bitmeyen.md': '---\ntitle: Zirkon\ngizli: evet\nKova mor.\n'}
+        for name, text in cases.items():
+            (folder / name).write_text(text, encoding='utf-8')
+        (folder / 'acik.md').write_text('<<<<<<< HEAD\nbir\n=======\niki\n>>>>>>> x\n\nvisibility: private diye yazılır.\n', encoding='utf-8')
+        report = self.engine.sync()
+        self.assertEqual({w['source']: w.get('kind') for w in report['warnings']},
+                         {'notes/acik.md': None, **{'notes/' + name: 'privacy_refused' for name in cases}})
+        told = json.dumps(agent_warnings({'source_sync': {'warnings': report['warnings']}}))
+        self.assertIn('notes/acik.md', told)
+        self.assertEqual(told.count('privacy_refused'), 4)
+        for name in cases:
+            self.assertNotIn(name, told)
+            with patch.object(sys, 'path', [str(MODULE.parent), *sys.path]):
+                self.assertNotIn(name, attention({'warnings': [w for w in report['warnings'] if w['source'] == 'notes/' + name]}))
+
     def test_setext_heading_is_not_a_conflict_marker(self):
         body = 'Nebula calibration awaits owner Synthetic Reviewer.\n\nSetext heading\n=======\n\nMore text.\n'
         self.write(body=body)
